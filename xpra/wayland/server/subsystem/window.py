@@ -16,6 +16,7 @@ from xpra.server.common import get_sources_by_type
 from xpra.server.source.window import WindowsConnection
 from xpra.server.subsystem.window import WindowServer
 from xpra.util.objects import typedict
+from xpra.util.rectangle import rectangle
 from xpra.wayland.server.models.subsurface_window import SubsurfaceWindow
 from xpra.wayland.server.models.window import Window
 from xpra.wayland.server.popup import Popup
@@ -271,13 +272,7 @@ class WaylandWindowServer(WindowServer):
         self.update_content_types(window, surface)
         self.update_size(window, size)
         self.update_opaque_region(window, surface)
-        for sub_wid, sx, sy, logical_w, logical_h, native_w, native_h in subsurfaces:
-            self.subsurface_info[sub_wid] = (wid, sx, sy, logical_w, logical_h, native_w, native_h)
-            if facade := self.subsurface_facades.get(sub_wid):
-                facade.update_dimensions(logical_w, logical_h)
-            for ss in self.window_sources():
-                if sub_ws := ss.subsurface_sources.get(sub_wid):
-                    sub_ws.update_geometry(wid, sx, sy, logical_w, logical_h, native_w, native_h)
+        self.update_subsurface_tree(wid, window, subsurfaces)
         if mapped and not rects:
             window.schedule_empty_acknowledgement()
             return
@@ -292,25 +287,49 @@ class WaylandWindowServer(WindowServer):
             options["more"] = i != last
             self.refresh_window_area(window, x, y, w, h, options=options)
 
+    def update_subsurface_tree(self, wid: int, window,
+                               subsurfaces: Sequence[tuple[int, int, int, int, int, int, int]]) -> None:
+        for sub_wid, sx, sy, logical_w, logical_h, native_w, native_h in subsurfaces:
+            self.subsurface_info[sub_wid] = (wid, sx, sy, logical_w, logical_h, native_w, native_h)
+            if facade := self.subsurface_facades.get(sub_wid):
+                facade.update_dimensions(logical_w, logical_h)
+        self.update_subsurfaces(window, tuple(sub[0] for sub in subsurfaces))
+
+    def update_subsurfaces(self, window, sub_wids: Sequence[int] | None = None) -> None:
+        """
+        Paint these subsurfaces over the `window`, in this order,
+        and repaint the areas where they have changed.
+        """
+        if sub_wids is None:
+            sub_wids = tuple(sub[0] for sub in window.get_subsurfaces())
+        subsurfaces = tuple(
+            (sub_wid, self.subsurface_facades.get(sub_wid), *self.subsurface_info[sub_wid][1:5])
+            for sub_wid in sub_wids if sub_wid in self.subsurface_info
+        )
+        previous = window.set_subsurfaces(subsurfaces)
+        for i in range(max(len(previous), len(subsurfaces))):
+            before = previous[i:i + 1]
+            after = subsurfaces[i:i + 1]
+            if before != after:
+                for _wid, _facade, x, y, w, h in before + after:
+                    self.refresh_subsurface_area(window, x, y, w, h)
+
+    def refresh_subsurface_area(self, window, x: int, y: int, w: int, h: int) -> None:
+        # a subsurface can extend past its window, ie: into the shadow drawn around it
+        if area := rectangle(x, y, w, h).intersection(0, 0, *window.get_dimensions()):
+            self.refresh_window_area(window, area.x, area.y, area.width, area.height, options={"damage": True})
+
     def subsurface_image(self, wid: int, image: ImageWrapper,
                          logical_w: int, logical_h: int, native_w: int, native_h: int) -> None:
         """Handle ``subsurface-image`` signals dynamically connected in ``new_subsurface``.
 
-        ``Subsurface.commit`` emits this signal after capturing damaged child pixels.
+        ``Subsurface.commit`` emits this signal after capturing damaged child pixels,
+        which are painted into the parent window's pixels.
         """
-        info = self.subsurface_info.get(wid)
-        if not info:
-            log("subsurface-image: no parent info for wid=%i, dropping", wid)
-            return
-        parent_wid, ox, oy, old_logical_w, old_logical_h, old_native_w, old_native_h = info
-        if not self.get_window(parent_wid):
-            log("subsurface-image: no parent window for wid=%i (parent=%i)", wid, parent_wid)
-            return
-        native_w = native_w or old_native_w or image.get_width()
-        native_h = native_h or old_native_h or image.get_height()
-        logical_w = logical_w or old_logical_w or native_w
-        logical_h = logical_h or old_logical_h or native_h
-        self.subsurface_info[wid] = (parent_wid, ox, oy, logical_w, logical_h, native_w, native_h)
+        native_w = native_w or image.get_width()
+        native_h = native_h or image.get_height()
+        logical_w = logical_w or native_w
+        logical_h = logical_h or native_h
         facade = self.subsurface_facades.get(wid)
         if facade is None:
             facade = SubsurfaceWindow(logical_w, logical_h, has_alpha=True, depth=32,
@@ -323,10 +342,16 @@ class WaylandWindowServer(WindowServer):
         # this damage has to reach a client before the child's frame callback can be
         # answered - marking it before the damage, which can be sent synchronously:
         facade.mark_damage_frame_pending()
-        for ss in self.window_sources():
-            sub_ws = ss.make_subsurface_source(wid, parent_wid, ox, oy, facade,
-                                               logical_w, logical_h, native_w, native_h)
-            sub_ws.damage(0, 0, logical_w, logical_h, {})
+        surface = self.subsurfaces.get(wid)
+        parent = surface.get_parent() if surface else None
+        window = self.get_window(parent.wid) if parent else None
+        if not window or not hasattr(parent, "get_subsurfaces"):
+            log("subsurface-image: no parent window for wid=%i", wid)
+            return
+        # wlroots can map a synchronized child after emitting its parent's commit:
+        self.update_subsurface_tree(parent.wid, window, parent.get_subsurfaces())
+        if info := self.subsurface_info.get(wid):
+            self.refresh_subsurface_area(window, info[1], info[2], logical_w, logical_h)
 
     def subsurface_empty_commit(self, wid: int) -> None:
         # the child asked for another frame callback without damaging anything:
@@ -426,13 +451,12 @@ class WaylandWindowServer(WindowServer):
         # The wlroots xdg surface is being freed. Drop every server-side
         # surface reference before delayed focus or encoder callbacks can use it.
         self.subsurfaces.pop(wid, None)
-        if wid in self.subsurface_info:
-            self.subsurface_info.pop(wid, None)
-            if facade := self.subsurface_facades.pop(wid, None):
-                # drop the frame timeout: it holds a reference to the facade
-                facade.unmanage()
-            for ss in self.window_sources():
-                ss.cleanup_subsurface_source(wid)
+        if facade := self.subsurface_facades.pop(wid, None):
+            # drop the frame timeout: it holds a reference to the facade
+            facade.unmanage()
+        info = self.subsurface_info.pop(wid, None)
+        if info and (parent := self.get_window(info[0])):
+            self.update_subsurfaces(parent)
         window = self.get_window(wid)
         if window is not None:
             if surface := window.get_property("surface"):
@@ -460,6 +484,9 @@ class WaylandWindowServer(WindowServer):
                  wid, subsurface, width, height, native_width, native_height)
         self.subsurfaces[subsurface.wid] = subsurface
         self._register_surface_events(subsurface, PER_SUBSURFACE_EVENTS)
+        # the surface may already have a buffer, ie: when it is given a new parent:
+        if image := subsurface.capture_pixels():
+            self.subsurface_image(subsurface.wid, image, width, height, native_width, native_height)
 
     def move(self, wid: int, serial: int) -> None:
         log(f"move wid {wid}, serial={serial:#x}")

@@ -6,11 +6,13 @@
 
 import sys
 import unittest
+from functools import partial
 from types import ModuleType
 from unittest.mock import Mock, patch
 
 from xpra.common import is_covered_by_opaque_region
 from xpra.util.objects import typedict
+from xpra.codecs.image import ImageWrapper
 from xpra.net.common import Packet
 # `load_window_server_class` restores `sys.modules` wholesale, which drops every
 # module imported inside it - including `gi.repository.GObject`, which cannot be
@@ -218,18 +220,20 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
         server.subsurface_info = {}
         server.subsurface_facades = {}
         server.window_sources.return_value = ()
+        server.refresh_subsurface_area = lambda *args: WaylandWindowServer.refresh_subsurface_area(server, *args)
         return server
 
     def test_mapped_empty_damage_acknowledges_after_subsurface_updates(self):
         window = Mock()
         server = self.make_server(window)
         facade = Mock()
-        subsource = Mock()
-        source = Mock()
-        source.subsurface_sources = {2: subsource}
         server.subsurface_facades[2] = facade
-        server.window_sources.return_value = (source,)
         subsurface = (2, 3, 4, 5, 6, 10, 12)
+        # its pixels are part of the window's, where they have already been painted:
+        layers = ((2, facade, 3, 4, 5, 6), )
+        window.set_subsurfaces.return_value = layers
+        server.update_subsurface_tree = partial(WaylandWindowServer.update_subsurface_tree, server)
+        server.update_subsurfaces = partial(WaylandWindowServer.update_subsurfaces, server)
 
         def check_subsurface_updates():
             surface = server.get_surface.return_value
@@ -238,7 +242,7 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
             server.update_size.assert_called_once_with(window, (100, 80))
             self.assertEqual(server.subsurface_info[2], (7, 3, 4, 5, 6, 10, 12))
             facade.update_dimensions.assert_called_once_with(5, 6)
-            subsource.update_geometry.assert_called_once_with(7, 3, 4, 5, 6, 10, 12)
+            window.set_subsurfaces.assert_called_once_with(layers)
 
         window.schedule_empty_acknowledgement.side_effect = check_subsurface_updates
         WaylandWindowServer.commit(server, 7, True, (100, 80), (), [subsurface])
@@ -394,19 +398,18 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
 
     def test_subsurface_damage_is_marked_before_it_can_be_sent(self):
         window = Mock()
+        window.get_dimensions.return_value = (100, 80)
         server = self.make_server(window)
         facade = Mock()
         server.subsurface_facades[2] = facade
         server.subsurface_info[2] = (7, 0, 0, 5, 6, 5, 6)
-        source = Mock()
-        server.window_sources.return_value = (source,)
-        source.make_subsurface_source.return_value.damage.side_effect = (
-            lambda *_args: facade.mark_damage_frame_pending.assert_called_once_with()
+        server.refresh_window_area.side_effect = (
+            lambda *_args, **_kwargs: facade.mark_damage_frame_pending.assert_called_once_with()
         )
 
         WaylandWindowServer.subsurface_image(server, 2, Mock(), 5, 6, 5, 6)
 
-        source.make_subsurface_source.return_value.damage.assert_called_once()
+        server.refresh_window_area.assert_called_once_with(window, 0, 0, 5, 6, options={"damage": True})
 
     def test_unmapped_empty_damage_is_ignored(self):
         window = Mock()
@@ -439,6 +442,123 @@ class WaylandWindowServerCommitTest(unittest.TestCase):
             (("title", "New title"),),
             (("app-id", "com.example.Application"),),
         ])
+
+
+def bgra_image(width: int, height: int, pixel_format: str, *pixels: tuple[int, int, int, int]) -> ImageWrapper:
+    return ImageWrapper(0, 0, width, height, (b"".join(bytes(pixel) for pixel in pixels), ),
+                        pixel_format, 32, width * 4)
+
+
+def bgr(image: ImageWrapper) -> list[tuple[int, int, int]]:
+    data = bytes(image.get_pixels())
+    stride = image.get_rowstride()
+    return [tuple(data[y * stride + x * 4:y * stride + x * 4 + 3])
+            for y in range(image.get_height()) for x in range(image.get_width())]
+
+
+ROOT = (200, 100, 40, 255)
+# premultiplied, half transparent:
+LOWER = (60, 20, 10, 128)
+UPPER = (1, 2, 3, 255)
+
+
+class WaylandSubsurfaceCompositeTest(unittest.TestCase):
+    """ subsurfaces are painted into their parent's pixels, the way wlroots renders them """
+
+    def setUp(self):
+        self.glib = FakeGLib()
+        patcher = patch.object(frame_model, "GLib", self.glib)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.connection = Mock()
+        self.server = Mock()
+        self.manager = WaylandWindowServer(self.server)
+        surface = Mock(wid=7, toplevel_ptr=0)
+        surface.get_subsurfaces.return_value = []
+        surface.get_colourspace.return_value = {}
+        surface.get_content_types.return_value = ()
+        surface.get_opaque_region.return_value = ()
+        self.window = window_model.Window({
+            "surface": surface,
+            "geometry": (0, 0, 4, 1),
+            "image": bgra_image(4, 1, "BGRX", *(ROOT, ) * 4),
+        })
+        self.window.setup()
+        self.addCleanup(self.window.unmanage)
+        self.root_surface = surface
+        patcher = patch.object(WaylandWindowServer, "window_sources", return_value=(self.connection, ))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.manager.do_add_new_window_common(7, self.window)
+
+    def add_subsurface(self, wid: int, image: ImageWrapper, width: int, height: int, transform=0):
+        surface = Mock(wid=wid, buffer_transform=transform)
+        surface.get_parent.return_value = self.root_surface
+        surface.capture_pixels.return_value = None
+        self.manager.new_subsurface(7, surface, width, height, image.get_width(), image.get_height())
+        self.manager.subsurface_image(wid, image, width, height, image.get_width(), image.get_height())
+        return surface
+
+    def commit(self, *subsurfaces):
+        self.connection.damage.reset_mock()
+        self.manager.commit(7, True, (4, 1), (), list(subsurfaces))
+        return [call.args[2:6] for call in self.connection.damage.call_args_list]
+
+    def test_subsurfaces_are_painted_over_their_parent_in_order(self):
+        self.add_subsurface(2, bgra_image(2, 1, "BGRA", LOWER, LOWER), 2, 1)
+        self.add_subsurface(3, bgra_image(1, 1, "BGRA", UPPER), 1, 1)
+        self.commit((2, 1, 0, 2, 1, 2, 1), (3, 2, 0, 1, 1, 1, 1))
+        # 200 * (255 - 128) / 255 = 99.6
+        blended = (60 + 100, 20 + 50, 10 + 20)
+        self.assertEqual(bgr(self.window.get_image(0, 0, 4, 1)), [ROOT[:3], blended, UPPER[:3], ROOT[:3]])
+        self.assertEqual(bgr(self.window.get_image(2, 0, 2, 1)), [UPPER[:3], ROOT[:3]])
+
+    def test_buffer_scale_and_transform(self):
+        a = (10, 20, 30, 255)
+        b = (40, 50, 60, 255)
+        # a 2x1 surface with a buffer scale of 2, rotated by 180 degrees:
+        self.add_subsurface(2, bgra_image(4, 2, "BGRA", a, a, b, b, a, a, b, b), 2, 1, transform=2)
+        self.commit((2, 1, 0, 2, 1, 4, 2))
+        self.assertEqual(bgr(self.window.get_image(0, 0, 4, 1)), [ROOT[:3], b[:3], a[:3], ROOT[:3]])
+
+    def test_repaint_where_a_subsurface_was_and_is(self):
+        self.add_subsurface(2, bgra_image(1, 1, "BGRA", UPPER), 1, 1)
+        self.assertEqual(self.commit((2, 0, 0, 1, 1, 1, 1)), [(0, 0, 1, 1)])
+        # moved without a new buffer:
+        self.assertEqual(self.commit((2, 2, 0, 1, 1, 1, 1)), [(0, 0, 1, 1), (2, 0, 1, 1)])
+        self.connection.damage.reset_mock()
+        self.manager.destroy(2)
+        self.assertEqual([call.args[2:6] for call in self.connection.damage.call_args_list], [(2, 0, 1, 1)])
+        self.assertEqual(bgr(self.window.get_image(0, 0, 4, 1)), [ROOT[:3]] * 4)
+
+    def test_repaint_only_inside_the_window(self):
+        self.add_subsurface(2, bgra_image(2, 1, "BGRA", LOWER, UPPER), 2, 1)
+        self.assertEqual(self.commit((2, -1, 0, 2, 1, 2, 1)), [(0, 0, 1, 1)])
+        self.assertEqual(bgr(self.window.get_image(0, 0, 4, 1)), [UPPER[:3]] + [ROOT[:3]] * 3)
+        self.assertEqual(self.commit((2, 4, 0, 2, 1, 2, 1)), [(0, 0, 1, 1)])
+
+    def test_a_surface_which_already_has_a_buffer(self):
+        # ie: a surface given a new parent, which does not commit again:
+        surface = Mock(wid=3, buffer_transform=0)
+        surface.get_parent.return_value = self.root_surface
+        surface.capture_pixels.return_value = bgra_image(1, 1, "BGRA", UPPER)
+        self.manager.new_subsurface(7, surface, 1, 1, 1, 1)
+        self.commit((3, 3, 0, 1, 1, 1, 1))
+        self.assertEqual(bgr(self.window.get_image(0, 0, 4, 1)), [ROOT[:3]] * 3 + [UPPER[:3]])
+
+    def test_a_subsurface_mapped_after_its_parent_commit(self):
+        # wlroots can emit the parent's commit before it maps a synchronized child:
+        self.commit()
+        self.root_surface.get_subsurfaces.return_value = [(2, 3, 0, 1, 1, 1, 1)]
+        self.add_subsurface(2, bgra_image(1, 1, "BGRA", UPPER), 1, 1)
+        self.assertEqual(bgr(self.window.get_image(0, 0, 4, 1)), [ROOT[:3]] * 3 + [UPPER[:3]])
+
+    def test_sending_the_parent_answers_the_subsurface_frame(self):
+        surface = self.add_subsurface(2, bgra_image(1, 1, "BGRA", UPPER), 1, 1)
+        self.commit((2, 0, 0, 1, 1, 1, 1))
+        surface.frame_done.assert_not_called()
+        self.window.acknowledge_changes()
+        surface.frame_done.assert_called_once_with()
 
 
 class WaylandPopupOpaqueRegionTest(unittest.TestCase):

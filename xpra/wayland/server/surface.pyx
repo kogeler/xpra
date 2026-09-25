@@ -300,6 +300,12 @@ cdef class Surface(WaylandSurface):
         log("Surface %i SET APP_ID: %s", self.wid, self.app_id)
         self._emit("app-id", self.wid, self.app_id)
 
+    def get_subsurfaces(self) -> list:
+        """The mapped subsurfaces, in the order wlroots paints them, as listed by `commit`."""
+        if self.wlr_xdg_surface == NULL or self.wlr_xdg_surface.surface == NULL:
+            return []
+        return collect_surfaces(self.wlr_xdg_surface)
+
     def get_opaque_region(self) -> tuple:
         """Return the committed opaque region in Xpra window coordinates.
 
@@ -368,7 +374,7 @@ cdef class Surface(WaylandSurface):
         else:
             self.update_source_format(NULL)
 
-        subsurfaces = collect_surfaces(wlr_surf)
+        subsurfaces = collect_surfaces(xdg_surface)
         self._emit("commit", self.wid, bool(wlr_surf.mapped), size, rects, subsurfaces)
 
     cdef void capture_surface_pixels(self) noexcept:
@@ -476,7 +482,7 @@ cdef tuple get_clipped_opaque_region(pixman_region32_t *region,
 
 
 cdef struct collect_ctx:
-    wlr_surface *root
+    wlr_xdg_surface *root
     void *result_list
 
 
@@ -503,7 +509,7 @@ cdef void collect_surface_callback(wlr_surface *surface, int sx, int sy, void *u
     pointer to the registered WaylandSurface wid and skips the root
     (which is the parent toplevel itself, not a child)."""
     cdef collect_ctx *ctx = <collect_ctx*> user_data
-    if surface == ctx.root:
+    if surface == ctx.root.surface:
         return
     result = <object> ctx.result_list
     sub = surfaces.get(<uintptr_t> surface)
@@ -513,22 +519,22 @@ cdef void collect_surface_callback(wlr_surface *surface, int sx, int sy, void *u
     cdef int source_width = 0
     cdef int source_height = 0
     get_surface_source_size(surface, &source_width, &source_height)
-    result.append((sub.wid, sx, sy,
+    result.append((sub.wid, sx - ctx.root.geometry.x, sy - ctx.root.geometry.y,
                    surface.current.width, surface.current.height,
                    source_width, source_height))
 
 
-cdef list collect_surfaces(wlr_surface *surface):
+cdef list collect_surfaces(wlr_xdg_surface *xdg_surface):
     """
     Collect all subsurfaces of the given root surface (excluding the root).
 
     Returns a list of `(wid, sx, sy, logical_w, logical_h, native_w, native_h)`
     tuples — `wid` is the registered `WaylandSurface` wid for the subsurface,
-    `(sx, sy)` is its offset relative to `surface`.
+    `(sx, sy)` is its position in the window, which excludes the CSD margins of `xdg_surface`.
     """
     result = []
     cdef collect_ctx ctx
-    ctx.root = surface
+    ctx.root = xdg_surface
     ctx.result_list = <void*> result
-    wlr_surface_for_each_surface(surface, collect_surface_callback, <void*> &ctx)
+    wlr_surface_for_each_surface(xdg_surface.surface, collect_surface_callback, <void*> &ctx)
     return result

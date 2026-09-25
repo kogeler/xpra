@@ -193,6 +193,9 @@ class Window(FrameCallbackModel):
         super().__init__()
         for key, prop in props.items():
             self._internal_set_property(key, prop)
+        # the subsurfaces painted over this window, bottom to top:
+        # `(wid, model, x, y, width, height)`, see `set_subsurfaces`
+        self._subsurfaces: tuple = ()
 
     def __repr__(self) -> str:  # pylint: disable=arguments-differ
         surface = self._gproperties.get("surface", None)
@@ -215,15 +218,47 @@ class Window(FrameCallbackModel):
         self.cancel_empty_ack_timer()
         self.managed_disconnect()
 
+    def set_subsurfaces(self, subsurfaces: tuple) -> tuple:
+        """
+        Wayland clients can compose a window from several surfaces, which wlroots
+        paints in this order: the pixels of this window include those of its subsurfaces.
+        Returns the previous value.
+        """
+        previous = self._subsurfaces
+        self._subsurfaces = subsurfaces
+        return previous
+
+    def get_subsurfaces(self) -> tuple:
+        return self._subsurfaces
+
+    def acknowledge_changes(self) -> None:
+        super().acknowledge_changes()
+        # the pixels we are sending include those of the subsurfaces:
+        for subsurface in self._subsurfaces:
+            if (model := subsurface[1]) and model._damage_frame_timer:
+                model.acknowledge_changes()
+
     def get_image(self, x: int, y: int, width: int, height: int) -> ImageWrapper:
         image = self._gproperties["image"]
         w, h = self._gproperties["geometry"][2:4]
         if x >= w or y >= h:
             raise ValueError("invalid position %ix%i for window of size %ix%i" % (x, y, w, h))
-        if x == 0 and y == 0 and width == w and height == h:
-            return image
         iw = min(width, w - x)
         ih = min(height, h - y)
+        layers = []
+        for _wid, model, sx, sy, sw, sh in self._subsurfaces:
+            surface = model.get_property("surface") if model else None
+            if surface and (simage := model.get_image(0, 0, sw, sh)):
+                layers.append((simage, sx - x, sy - y, sw, sh, surface.buffer_transform))
+        if layers and image:
+            from xpra.wayland.server.wayland_surface import composite_images
+            layers.insert(0, (image, -x, -y, w, h, 0))
+            if composite := composite_images(iw, ih, image.get_pixel_format(), layers):
+                composite.set_target_x(x)
+                composite.set_target_y(y)
+                return composite
+        if x == 0 and y == 0 and width == w and height == h:
+            return image
         return image.get_sub_image(x, y, iw, ih)
 
     def get_dimensions(self) -> tuple[int, int]:

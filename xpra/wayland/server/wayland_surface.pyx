@@ -20,9 +20,16 @@ from libc.string cimport memset
 from libc.stdint cimport uintptr_t, uint32_t
 from libc.time cimport timespec
 
-from xpra.buffers.membuf cimport getbuf, MemBuf
+from xpra.buffers.membuf cimport getbuf, MemBuf, buffer_context
 from xpra.wayland.server.events cimport ListenerObject
-from xpra.wayland.server.pixman cimport pixman_region32_t, pixman_box32_t, pixman_region32_rectangles
+from xpra.wayland.server.pixman cimport (
+    pixman_region32_t, pixman_box32_t, pixman_region32_rectangles,
+    pixman_image_t, pixman_transform_t, pixman_format_code_t, pixman_op_t, pixman_double_to_fixed,
+    pixman_image_create_bits, pixman_image_unref, pixman_image_set_transform,
+    pixman_image_set_filter, pixman_image_set_repeat, pixman_image_composite32,
+    PIXMAN_a8r8g8b8, PIXMAN_x8r8g8b8, PIXMAN_a8b8g8r8, PIXMAN_x8b8g8r8,
+    PIXMAN_OP_SRC, PIXMAN_OP_OVER, PIXMAN_FILTER_BILINEAR, PIXMAN_REPEAT_PAD,
+)
 
 cdef extern from "time.h":
     int clock_gettime(int clk_id, timespec *tp)
@@ -94,6 +101,83 @@ def get_capture_pixel_format(read_format: int, source_format: int | None = None)
     return pixel_format
 
 
+PIXMAN_FORMATS: dict[str, int] = {
+    "BGRA": PIXMAN_a8r8g8b8,
+    "BGRX": PIXMAN_x8r8g8b8,
+    "RGBA": PIXMAN_a8b8g8r8,
+    "RGBX": PIXMAN_x8b8g8r8,
+}
+
+# For each `wl_output_transform` of a buffer, the point of the buffer which
+# renders at the point `(u, v)` of the surface, both in [0, 1] x [0, 1]:
+# `(a*u + b*v + c, d*u + e*v + f)`.
+# wlroots renders a buffer with the inverse of its transform,
+# which swaps the two quarter turns.
+BUFFER_TRANSFORMS: dict[int, tuple[int, int, int, int, int, int]] = {
+    0: (1, 0, 0, 0, 1, 0),          # normal
+    1: (0, 1, 0, -1, 0, 1),         # 90
+    2: (-1, 0, 1, 0, -1, 1),        # 180
+    3: (0, -1, 1, 1, 0, 0),         # 270
+    4: (-1, 0, 1, 0, 1, 0),         # flipped
+    5: (0, 1, 0, 1, 0, 0),          # flipped 90
+    6: (1, 0, 0, 0, -1, 1),         # flipped 180
+    7: (0, -1, 1, -1, 0, 1),        # flipped 270
+}
+
+
+def composite_images(int width, int height, str pixel_format, layers) -> ImageWrapper | None:
+    """
+    Paint the `layers` into a new `width` x `height` image, from the bottom up:
+    the first one replaces the pixels, the others are blended over them.
+    Each layer is an `(image, x, y, layer_width, layer_height, transform)` tuple:
+    the image is scaled to the size of the layer and placed at `x`, `y`,
+    `transform` is the `wl_output_transform` of the buffer it was captured from.
+    Like the buffers of wayland clients, the pixels are premultiplied.
+    """
+    if pixel_format not in PIXMAN_FORMATS:
+        log("cannot composite %r pixels", pixel_format)
+        return None
+    cdef int stride = width * 4
+    cdef MemBuf buf = getbuf(stride * height, 0)
+    memset(<void *> buf.get_mem(), 0, stride * height)
+    cdef pixman_image_t *dst = pixman_image_create_bits(<pixman_format_code_t> PIXMAN_FORMATS[pixel_format],
+                                                        width, height, <uint32_t *> buf.get_mem(), stride)
+    cdef pixman_image_t *src
+    cdef pixman_transform_t matrix
+    cdef pixman_op_t op = PIXMAN_OP_SRC
+    cdef int x, y, w, h, iw, ih
+    try:
+        for image, x, y, w, h, transform in layers:
+            iw = image.get_width()
+            ih = image.get_height()
+            src_format = PIXMAN_FORMATS.get(image.get_pixel_format())
+            if src_format is None or w <= 0 or h <= 0:
+                log("cannot composite %s", image)
+                return None
+            a, b, c, d, e, f = BUFFER_TRANSFORMS.get(transform, BUFFER_TRANSFORMS[0])
+            matrix.matrix[0][0] = pixman_double_to_fixed(iw * a / w)
+            matrix.matrix[0][1] = pixman_double_to_fixed(iw * b / h)
+            matrix.matrix[0][2] = pixman_double_to_fixed(iw * c)
+            matrix.matrix[1][0] = pixman_double_to_fixed(ih * d / w)
+            matrix.matrix[1][1] = pixman_double_to_fixed(ih * e / h)
+            matrix.matrix[1][2] = pixman_double_to_fixed(ih * f)
+            matrix.matrix[2][0] = 0
+            matrix.matrix[2][1] = 0
+            matrix.matrix[2][2] = pixman_double_to_fixed(1)
+            with buffer_context(image.get_pixels()) as bc:
+                src = pixman_image_create_bits(<pixman_format_code_t> src_format, iw, ih,
+                                               <uint32_t *> (<uintptr_t> int(bc)), image.get_rowstride())
+                pixman_image_set_transform(src, &matrix)
+                pixman_image_set_filter(src, PIXMAN_FILTER_BILINEAR, NULL, 0)
+                pixman_image_set_repeat(src, PIXMAN_REPEAT_PAD)
+                pixman_image_composite32(op, src, NULL, dst, 0, 0, 0, 0, x, y, w, h)
+                pixman_image_unref(src)
+            op = PIXMAN_OP_OVER
+    finally:
+        pixman_image_unref(dst)
+    return ImageWrapper(0, 0, width, height, (memoryview(buf),), pixel_format, 32, stride)
+
+
 # Single registry across every WaylandSurface subclass — keyed by the wl_surface
 # pointer (the only field common to xdg_surfaces and subsurfaces). Holds a
 # strong reference so wlroots-side listener pointers stay valid until the
@@ -162,6 +246,13 @@ cdef class WaylandSurface(ListenerObject):
     def wl_surface_ptr(self) -> int:
         """Raw wl_surface pointer; 0 once the surface has been destroyed."""
         return <uintptr_t> self.wlr_surface
+
+    @property
+    def buffer_transform(self) -> int:
+        """The `wl_output_transform` the client has applied to its current buffer."""
+        if self.wlr_surface == NULL:
+            return 0
+        return self.wlr_surface.current.transform
 
     @property
     def source_format(self) -> int | None:

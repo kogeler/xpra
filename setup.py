@@ -3895,7 +3895,7 @@ if wayland_server_ENABLED:
     ace("xpra.wayland.server.pointer",f"{WLROOTS_PKG_CONFIG},wayland-server", extra_compile_args=wlr_args)
     ace("xpra.wayland.server.keyboard",f"{WLROOTS_PKG_CONFIG},wayland-server", extra_compile_args=wlr_args)
     ace("xpra.wayland.server.clipboard",f"{WLROOTS_PKG_CONFIG},wayland-server", extra_compile_args=wlr_args)
-    ace("xpra.wayland.server.wayland_surface",f"{WLROOTS_PKG_CONFIG},wayland-server", extra_compile_args=wlr_args)
+    ace("xpra.wayland.server.wayland_surface",f"{WLROOTS_PKG_CONFIG},wayland-server,pixman-1", extra_compile_args=wlr_args)
     ace("xpra.wayland.server.cursor",f"{WLROOTS_PKG_CONFIG},wayland-server", extra_compile_args=wlr_args)
     ace("xpra.wayland.server.subsurface",f"{WLROOTS_PKG_CONFIG},wayland-server", extra_compile_args=wlr_args)
     ace("xpra.wayland.server.popup",f"{WLROOTS_PKG_CONFIG},wayland-server", extra_compile_args=wlr_args)
