@@ -47,12 +47,14 @@ static VAProfile g_h264_444_profile = VAProfileH264High;
 static int g_vp8_420_supported = 0;
 static int g_vp9_420_supported = 0;
 static int g_vp9_444_supported = 0;
+/* the decode thread cannot open the device again once its seccomp filter is installed,
+   so the display which the probe opens is kept, and all the decoders use it: */
+static VADisplay g_display = NULL;
 
 struct H264Params;
 struct VP8State;
 
 struct LibVADecoder {
-    int             fd;
     VADisplay       display;
     VAConfigID      config;
     VAContextID     context;
@@ -445,10 +447,8 @@ static int try_device(const char *device) {
     if (profile_supported(profiles, nprofiles, VAProfileVP9Profile1))
         vp9_444 = vld_supported(display, VAProfileVP9Profile1, VA_RT_FORMAT_YUV444);
 
-    vaTerminate(display);
-    if (fd >= 0)
-        close(fd);
     if (h264_420 || h264_444 || vp8_420 || vp9_420 || vp9_444) {
+        g_display = display;
         snprintf(g_device, sizeof(g_device), "%s", device);
         snprintf(g_vendor, sizeof(g_vendor), "%s", vendor);
         g_major = major;
@@ -462,6 +462,10 @@ static int try_device(const char *device) {
         g_vp9_444_supported = vp9_444;
         libva_log("libva decode: selected %s (%s), h264-420=%d h264-444=%d vp8-420=%d vp9-420=%d vp9-444=%d",
                   g_device, g_vendor, h264_420, h264_444, vp8_420, vp9_420, vp9_444);
+    } else {
+        vaTerminate(display);
+        if (fd >= 0)
+            close(fd);
     }
     return h264_420 || h264_444 || vp8_420 || vp9_420 || vp9_444;
 }
@@ -517,7 +521,7 @@ static LibVADecodeStatus probe_devices(void) {
 LibVADecodeStatus libva_decode_startup(void) {
     if (!g_probed) {
         g_probed = 1;
-        g_available = probe_devices() == LIBVA_DEC_OK;
+        g_available = g_display || probe_devices() == LIBVA_DEC_OK;
     }
     return g_available ? LIBVA_DEC_OK : LIBVA_DEC_NOT_AVAILABLE;
 }
@@ -593,7 +597,6 @@ LibVADecodeStatus libva_decoder_create(LibVADecoder **out, const char *encoding,
     VAStatus status;
     VAConfigAttrib attr;
     VASurfaceAttrib surface_attrs[2];
-    int major = 0, minor = 0;
 
     if (!out)
         return LIBVA_DEC_ERROR;
@@ -623,7 +626,7 @@ LibVADecodeStatus libva_decoder_create(LibVADecoder **out, const char *encoding,
         return LIBVA_DEC_ERROR;
     }
     init_vp8_state(dec->vp8_state);
-    dec->fd = -1;
+    dec->display = g_display;
     dec->config = VA_INVALID_ID;
     dec->context = VA_INVALID_ID;
     for (int i = 0; i < 4; i++)
@@ -656,13 +659,7 @@ LibVADecodeStatus libva_decoder_create(LibVADecoder **out, const char *encoding,
     }
     dec->last_status = VA_STATUS_SUCCESS;
     snprintf(dec->device, sizeof(dec->device), "%s", g_device);
-
-    if (!libva_open_display(dec->device, &dec->fd, &dec->display, &major, &minor,
-                            dec->vendor, sizeof(dec->vendor),
-                            g_error, sizeof(g_error))) {
-        libva_decoder_destroy(dec);
-        return LIBVA_DEC_NOT_AVAILABLE;
-    }
+    snprintf(dec->vendor, sizeof(dec->vendor), "%s", g_vendor);
 
     attr.type = VAConfigAttribRTFormat;
     attr.value = dec->rt_format;
@@ -734,10 +731,7 @@ void libva_decoder_destroy(LibVADecoder *dec) {
         }
         if (dec->config != VA_INVALID_ID)
             vaDestroyConfig(dec->display, dec->config);
-        vaTerminate(dec->display);
     }
-    if (dec->fd >= 0)
-        close(dec->fd);
     for (int i = 0; i < 3; i++)
         free(dec->planes[i]);
     free(dec->h264_params);

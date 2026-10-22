@@ -138,6 +138,8 @@ is not on its allow-list:
   The client says so when it starts:
   `hardware decoders disabled by seccomp: nvdec, vpl`.
   Use `--seccomp=no` (or a list without `decode`) to use them.
+  `libva` stays enabled: it keeps the display which it opens while the codecs are
+  loaded, and opens no file when it decodes.
 
 * **Codec self-test** must stay enabled (it is, by default). Xpra pre-loads and
   pre-warms every decoder at startup *before* the sandbox is installed; running
