@@ -133,11 +133,13 @@ is not on its allow-list:
   automatically turned off (with a warning) whenever seccomp is enabled - this covers
   `XPRA_SAVE_TO_FILE` (frames), `XPRA_SAVE_WINDOW_ICONS` and `XPRA_SAVE_CURSORS`.
 
-* **Hardware decoders** - `libva`, `nvdec`, `nvjpeg` and `vpl` - are disabled when the `decode`
+* **Hardware decoders** - `nvdec`, `nvjpeg` and `vpl` - are disabled when the `decode`
   filter is enabled, because they load their libraries on the decoding thread.
   The client says so when it starts:
-  `hardware decoders disabled by seccomp: libva, vpl`.
+  `hardware decoders disabled by seccomp: nvdec, vpl`.
   Use `--seccomp=no` (or a list without `decode`) to use them.
+  `libva` stays enabled: it keeps the display which it opens while the codecs are
+  loaded, and opens no file when it decodes.
 
 * **Codec self-test** must stay enabled (it is, by default). Xpra pre-loads and
   pre-warms every decoder at startup *before* the sandbox is installed; running
