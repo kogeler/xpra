@@ -297,6 +297,8 @@ class WindowSource(WindowIconSource):
         # mmap:
         # (this is a `BaseMmapArea` but we can't depend on the mmap module here)
         self._mmap = mmap_write_area
+        # the encode thread looks up encoders while `init_encoders` may be rebuilding them:
+        self._encoder_lock = Lock()
 
         self.init_vars()
 
@@ -767,7 +769,8 @@ class WindowSource(WindowIconSource):
             self._encoders[encoding] = encode_fn
 
     def init_encoders(self) -> None:
-        self.do_init_encoders()
+        with self._encoder_lock:
+            self.do_init_encoders()
         self.parse_csc_modes(self.encoding_options.dictget("full_csc_modes", default=None))
         self.update_encoding_selection(self.encoding, init=True)
 
@@ -3426,7 +3429,8 @@ class WindowSource(WindowIconSource):
         if self.cuda_device_context:
             options["cuda-device-context"] = self.cuda_device_context
         # by default, don't set rowstride (the container format will take care of providing it):
-        encoder = self._encoders.get(coding)
+        with self._encoder_lock:
+            encoder = self._encoders.get(coding)
         if encoder is None:
             if self.is_cancelled(sequence):
                 return nodata("cancelled")
