@@ -499,6 +499,7 @@ cdef extern from "wlr/render/pass.h":
 
 cdef extern from "wlr/render/pixman.h":
     wlr_renderer *wlr_pixman_renderer_create()
+    bint wlr_renderer_is_pixman(wlr_renderer *renderer)
 
 
 cdef extern from "wlr/types/wlr_output.h":

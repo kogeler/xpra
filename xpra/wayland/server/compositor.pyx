@@ -54,7 +54,7 @@ from xpra.wayland.server.wlroots cimport (
     wl_display_add_socket_auto,
     wl_event_loop, wl_display_get_event_loop, wl_event_loop_get_fd, wl_event_loop_dispatch,
     wlr_renderer, wlr_renderer_autocreate, wlr_renderer_destroy, wlr_renderer_init_wl_display,
-    wlr_renderer_get_drm_fd, wlr_gles2_renderer_create_with_drm_fd,
+    wlr_renderer_get_drm_fd, wlr_gles2_renderer_create_with_drm_fd, wlr_renderer_is_pixman,
     wlr_headless_backend_create,
     wlr_output,
     wlr_output_layout_add, wlr_output_layout_create, wlr_output_layout_destroy, wlr_cursor_attach_output_layout,
@@ -91,6 +91,91 @@ from xpra.wayland.server.pointer_protocols cimport (
     wlr_relative_pointer_manager_v1, wlr_relative_pointer_manager_v1_create,
     wlr_pointer_constraints_v1, wlr_pointer_constraints_v1_create,
 )
+
+
+cdef extern from *:
+    """
+    #include <stdlib.h>
+    #include <wlr/interfaces/wlr_buffer.h>
+    #include <wlr/render/allocator.h>
+
+    /*
+     * wlroots 0.19 before 0.19.3 frees the buffers of its shm allocator
+     * without their destroy signal, which the pixman renderer relies on:
+     * hand out buffers which emit it.
+     */
+    struct xpra_shm_buffer {
+        struct wlr_buffer base;
+        struct wlr_buffer *shm;
+    };
+
+    static void xpra_shm_buffer_destroy(struct wlr_buffer *wlr_buffer) {
+        struct xpra_shm_buffer *buffer = wl_container_of(wlr_buffer, buffer, base);
+        wlr_buffer_finish(wlr_buffer);
+        wlr_buffer_drop(buffer->shm);
+        free(buffer);
+    }
+
+    static bool xpra_shm_buffer_begin_data_ptr_access(struct wlr_buffer *wlr_buffer, uint32_t flags,
+            void **data, uint32_t *format, size_t *stride) {
+        struct xpra_shm_buffer *buffer = wl_container_of(wlr_buffer, buffer, base);
+        return wlr_buffer_begin_data_ptr_access(buffer->shm, flags, data, format, stride);
+    }
+
+    static void xpra_shm_buffer_end_data_ptr_access(struct wlr_buffer *wlr_buffer) {
+        struct xpra_shm_buffer *buffer = wl_container_of(wlr_buffer, buffer, base);
+        wlr_buffer_end_data_ptr_access(buffer->shm);
+    }
+
+    static const struct wlr_buffer_impl xpra_shm_buffer_impl = {
+        .destroy = xpra_shm_buffer_destroy,
+        .begin_data_ptr_access = xpra_shm_buffer_begin_data_ptr_access,
+        .end_data_ptr_access = xpra_shm_buffer_end_data_ptr_access,
+    };
+
+    struct xpra_shm_allocator {
+        struct wlr_allocator base;
+        struct wlr_allocator *shm;
+    };
+
+    static struct wlr_buffer *xpra_shm_allocator_create_buffer(struct wlr_allocator *wlr_allocator,
+            int width, int height, const struct wlr_drm_format *format) {
+        struct xpra_shm_allocator *allocator = wl_container_of(wlr_allocator, allocator, base);
+        struct xpra_shm_buffer *buffer = calloc(1, sizeof(*buffer));
+        if (buffer == NULL) {
+            return NULL;
+        }
+        buffer->shm = wlr_allocator_create_buffer(allocator->shm, width, height, format);
+        if (buffer->shm == NULL) {
+            free(buffer);
+            return NULL;
+        }
+        wlr_buffer_init(&buffer->base, &xpra_shm_buffer_impl, width, height);
+        return &buffer->base;
+    }
+
+    static void xpra_shm_allocator_destroy(struct wlr_allocator *wlr_allocator) {
+        struct xpra_shm_allocator *allocator = wl_container_of(wlr_allocator, allocator, base);
+        wlr_allocator_destroy(allocator->shm);
+        free(allocator);
+    }
+
+    static const struct wlr_allocator_interface xpra_shm_allocator_impl = {
+        .create_buffer = xpra_shm_allocator_create_buffer,
+        .destroy = xpra_shm_allocator_destroy,
+    };
+
+    static struct wlr_allocator *xpra_shm_allocator_create(struct wlr_allocator *shm) {
+        struct xpra_shm_allocator *allocator = calloc(1, sizeof(*allocator));
+        if (allocator == NULL) {
+            return NULL;
+        }
+        wlr_allocator_init(&allocator->base, &xpra_shm_allocator_impl, WLR_BUFFER_CAP_DATA_PTR);
+        allocator->shm = shm;
+        return &allocator->base;
+    }
+    """
+    wlr_allocator *xpra_shm_allocator_create(wlr_allocator *shm)
 
 
 log = Logger("wayland")
@@ -248,6 +333,9 @@ cdef class WaylandCompositor(ListenerObject):
             raise RuntimeError("Failed to initialize wayland renderer display")
 
         self.allocator = wlr_allocator_autocreate(self.backend, self.renderer)
+        if self.allocator and wlr_renderer_is_pixman(self.renderer):
+            # wlroots 0.19 frees the buffers of its shm allocator without their destroy signal:
+            self.allocator = xpra_shm_allocator_create(self.allocator)
         if not self.allocator:
             raise RuntimeError("Failed to create allocator")
 
