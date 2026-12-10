@@ -6,7 +6,7 @@
 
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from threading import current_thread
+from threading import Event, Lock, current_thread
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -375,6 +375,39 @@ class CompressTest(unittest.TestCase):
         source._maximized_changed(source.window)
         self.assertTrue(source.maximized)
         source.reconfigure.assert_called_once_with(True)
+
+    def test_encode_thread_waits_for_the_encoders(self) -> None:
+        # the encoders can be rebuilt from another thread while the encode thread needs one:
+        source = self.make_source()
+        source.update_encoding_selection = Mock()
+        for k, v in {
+            "wid": 1, "_damage_cancelled": 0, "suspended": False, "_mmap": None, "cuda_device_context": None,
+            "server_core_encodings": ("rgb32", ), "encoding_options": typedict(), "full_csc_modes": typedict(),
+            "_encoder_lock": Lock(),
+        }.items():
+            setattr(source, k, v)
+        rgb = Mock(**{"get_encodings.return_value": ("rgb32", ), "encode.return_value": None})
+        rebuilding = Event()
+        resume = Event()
+
+        def get_codec(name):
+            if name != "enc_rgb":
+                return None
+            # `do_init_encoders` has already cleared the encoders:
+            rebuilding.set()
+            resume.wait(5)
+            return rgb
+        image = Mock(**{"get_width.return_value": 10, "get_height.return_value": 10})
+        with patch.object(compress, "get_codec", get_codec), ThreadPoolExecutor(max_workers=2) as executor:
+            rebuild = executor.submit(source.init_encoders)
+            self.assertTrue(rebuilding.wait(5))
+            encode = executor.submit(source.make_data_packet, 0, 0, image, "rgb32", 1, typedict())
+            # it must wait for the encoders, not fail with "no encoder found":
+            self.assertRaises(TimeoutError, encode.result, timeout=0.1)
+            resume.set()
+            rebuild.result(timeout=5)
+            encode.result(timeout=5)
+        rgb.encode.assert_called_once()
 
 
 class EncodingPolicyWrapperTest(unittest.TestCase):
