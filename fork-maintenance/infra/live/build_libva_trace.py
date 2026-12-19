@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -59,10 +60,27 @@ def check_control_result(result: subprocess.CompletedProcess[str], *, clean: boo
         raise RuntimeError(f"libva trace {'clean' if clean else 'patched'} control failed: {result}")
 
 
+def trace_writer_defines(build: Path) -> list[str]:
+    """Return the preprocessor definitions meson compiles va_trace.c with.
+
+    libva passes its feature checks (for example ``HAVE_SECURE_GETENV``) as
+    project arguments rather than through a generated header, so a control
+    which includes ``va_trace.c`` must repeat them to see the same source.
+    """
+    entries = json.loads((build / "compile_commands.json").read_text(encoding="utf-8"))
+    commands = [entry for entry in entries if Path(entry.get("file", "")).name == "va_trace.c"]
+    if len(commands) != 1:
+        raise RuntimeError("expected one meson compile command for va_trace.c")
+    entry = commands[0]
+    arguments = entry["arguments"] if "arguments" in entry else shlex.split(entry["command"])
+    return [argument for argument in arguments if argument.startswith("-D")]
+
+
 def native_control(source: Path, build: Path, *, clean: bool) -> None:
     executable = WORK / ("trace-clean" if clean else "trace-patched")
     subprocess.run([
         "cc", "-std=gnu11", "-O2", "-ffunction-sections", "-fdata-sections",
+        *trace_writer_defines(build),
         "-I", str(build), "-I", str(build / "va"),
         "-I", str(source), "-I", str(source / "va"),
         str(HERE / "libva_trace_test.c"), "-Wl,--gc-sections", "-pthread", "-ldl",

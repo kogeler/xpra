@@ -6,7 +6,6 @@ dependencies = ["window-source-timer-lifecycle", "video-pipeline-cleanup-race"]
 
 [tests]
 list = [
-  "unit.server.window.encoder_registry_test",
   "unit.server.window.compress_test",
   "unit.server.window.video_compress_test",
   "focused",

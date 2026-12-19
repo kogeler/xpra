@@ -47,7 +47,8 @@ backings, poll their pixels, or create a new stateful child codec stream.
 ## Frozen source and refresh boundary
 
 The case resolves against embedded source commit
-`d2940c7ddc6edd65aadb00f55ac559045d0c94ed`. Since the previous base
+`a07b426259a2447ce6eb2773d40dac7b9df72257` (see the refresh note under adapted fixtures). Since the
+previous base
 `646b712d1b`, upstream rewrote the client draw ingress (`fa5cdfb366`,
 `0048520824`, `f39bb69b03`/`9d795d188c`/`89a9788dd3` #5122): `window-draw` is
 parsed and validated into a `DrawRequest` on the UI thread, video frames may be
@@ -2423,6 +2424,35 @@ Future work must preserve all of these invariants.
 - Diagnostics bind identities without logging raw pixel data.
 - The schema-6 live oracle remains independent of implementation summaries.
 - WIS, generic timer, VPC, and upstream frame-pacing ownership remain separate.
+
+### Refresh onto `a07b426259`
+
+Upstream added per-client window resize counters and pending application
+moves (`ede45b63d6`, `ed287609ed`, `031cebd8e9`, `2e2b493c43`, `ea41a9b476`,
+`fdfb4b4c56`), a per-client send backlog cap (`d03f4fbbde`), keyword-only
+`device_id`/`start_drag` for `get_pointer_target()` and the client video
+decoder-loss callback (`ff8f2636c9`). The case composes with them:
+
+- `new_window()` resets the client's counters inside the case's `announce()`
+  callback, so a refused window does not reset them;
+- `move_resize_window()`/`resize_window()` keep the case's model gate and
+  backing epoch, and use the upstream per-client counter and pending-move
+  bookkeeping (a refused window still clears its pending moves);
+  `preserve_pending_moves` stays keyword-only;
+- `unmap_window()` clears pending moves before the case's model gate, and
+  `remove_window()` drops the counters behind the case's model gates;
+- `send()` keeps the upstream backlog cap in front of the case's
+  `_notify_packet_queued()`; the cap counts only ordinary packets, never the
+  composite stages in `packet_queue`;
+- the Wayland pointer target keeps the case's body with the new signature;
+- the client backing keeps both `on_video_decoders_changed` and the case's
+  subsurface transaction state.
+
+The case's own regressions were adapted: `subsurface_source_test` calls
+`resize_window()`/`move_resize_window()` without the old positional counter
+and expects the first per-client counter (2), and the client `window_test`
+`new_backing()` fixture provides the window subsystem whose
+`video_decoders_changed` the real method now installs.
 
 ### Adapted upstream fixtures (refresh onto `d2940c7ddc`)
 

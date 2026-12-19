@@ -90,8 +90,16 @@ owns the cross-backend oracle, but acceptance requires all nine profiles through
 ## Upstream provenance
 
 The case is based on the source commit embedded in the current `develop`
-history, `d2940c7ddc6edd65aadb00f55ac559045d0c94ed`. It does not compare or
+history, `a07b426259a2447ce6eb2773d40dac7b9df72257`. It does not compare or
 follow moving master refs.
+
+In the refresh from `d2940c7ddc`, upstream #5212 (`78e9e36ab7`, `62aa9a0677`,
+`851ec13479`, `bbf42b9ccf`, `486aa327b1`) added a `clipboard-targets`
+allowlist whose `safe` default discards unknown targets. The case's product
+code and live fixture only use allowed targets (`TARGETS`, `UTF8_STRING`,
+`STRING`); its Wayland clipboard regression now uses the allowed but
+non-preferred `text/x-xpra-generation-test` target instead of an
+`application/` name the allowlist would discard.
 
 Since the previous base `646b712d1b`, upstream hardened and fixed parts of
 this boundary itself, and the case now defers to those owners:
