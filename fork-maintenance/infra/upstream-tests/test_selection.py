@@ -343,11 +343,29 @@ class GitModeSelectionTest(unittest.TestCase):
 
 
 class RepositorySelectionTest(unittest.TestCase):
-    """The real develop checkout: the inactive quarantine has no commit."""
+    """The real develop checkout, with the quarantine duty in its current state."""
 
     lab = Path(__file__).resolve().parents[2]
 
+    def quarantine_modules(self) -> list[str]:
+        import tomllib
+        manifest = self.lab / "cases" / "upstream-test-quarantine" / "case.toml"
+        return list(tomllib.loads(manifest.read_text(encoding="utf-8"))["quarantine"]["modules"])
+
+    def test_active_quarantine_is_selectable_and_in_the_stack(self) -> None:
+        modules = self.quarantine_modules()
+        if not modules:
+            self.skipTest("the quarantine duty is inactive")
+        source_state = selection.open_source(self.lab)
+        quarantine = selection.load_selection(source_state, "cases/upstream-test-quarantine")
+        self.assertEqual(list(selection.iter_quarantined_tests(quarantine)), modules)
+        selected = selection.load_selection(source_state, "stacks/develop")
+        self.assertIn("upstream-test-quarantine", selected.subjects)
+        self.assertEqual(list(selection.iter_quarantined_tests(selected)), modules)
+
     def test_inactive_quarantine_is_not_selectable_and_not_in_the_stack(self) -> None:
+        if self.quarantine_modules():
+            self.skipTest("the quarantine duty is active")
         source_state = selection.open_source(self.lab)
         with self.assertRaisesRegex(selection.SelectionError, "inactive test-quarantine case"):
             selection.load_selection(source_state, "cases/upstream-test-quarantine")

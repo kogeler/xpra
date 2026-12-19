@@ -9195,7 +9195,8 @@ def _h264_packet_chain_fields(
         re.search(
             rf"GLDrawingArea\({window_id}, \((?P<w>\d+), (?P<h>\d+)\)\)"
             rf"\.render_planar_update\({int(saved['x'])}, {int(saved['y'])}, "
-            rf"{encoded_width}, {encoded_height}, {width}, {height}, 'NV12_to_RGB'\) pixel_format=NV12$",
+            # the shader name carries the colour range the decoder signalled:
+            rf"{encoded_width}, {encoded_height}, {width}, {height}, 'NV12_to_RGB(?:_FULL)?'\) pixel_format=NV12$",
             renders[-1].group(0),
         )
         if renders

@@ -36,7 +36,8 @@ not grant the render node (the live failure ran under `systemd --user`).
 
 ## Embedded-source context
 
-Source: `d2940c7ddc6edd65aadb00f55ac559045d0c94ed`. The defect is in the
+Source: `a07b426259a2447ce6eb2773d40dac7b9df72257` (refreshed from `d2940c7ddc`;
+`compositor.pyx` is unchanged upstream in between). The defect is in the
 system wlroots 0.19.2 (`libwlroots-0.19` 0.19.2-1 in the Ubuntu 26.04 server
 image; Debian 13 ships 0.18, which this backend does not support), not in
 Xpra, but Xpra is what reaches it, and the fork cannot ship a wlroots fix:

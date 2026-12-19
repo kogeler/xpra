@@ -21,7 +21,8 @@ new resource and retain their existing behavior.
 
 ## Embedded-source context
 
-Source: `d2940c7ddc6edd65aadb00f55ac559045d0c94ed`. Our upstream PR #5161
+Source: `a07b426259a2447ce6eb2773d40dac7b9df72257` (refreshed from `d2940c7ddc`;
+`signalwatcher.py` is unchanged upstream in between). Our upstream PR #5161
 (`3aac0c3542`, "Close the signal watcher stdin when the exit request fails")
 now closes stdin in a `finally:` after the exit request. The case keeps only
 what that narrowed fix did not cover, both observed as leaks in our live runs
@@ -99,13 +100,14 @@ required to perform the wait.
 The case changes only the watcher cleanup module and adds
 `unit.client.signalwatcher_cleanup_test`. It has no case dependencies: the
 helpers and callers exist on the embedded base, and its diff is independent.
-The window manager's decoder-capability notification in
-`video-decoder-capability-loss` is a separate behavior in an unchanged caller.
+The window manager's decoder-capability notification (upstream
+`ff8f2636c9`, formerly a fork case) is a separate behavior in an unchanged
+caller.
 
 `ssh-tunnel-close-owner` collects a different child (the exec-SSH tunnel);
 this watcher already has an unfiltered UI owner, so no thread is added.
-`server-shutdown-disconnect-flush` owns an unrelated packet path. None
-establishes these watcher pipe/wait postconditions. Shared live/raw-output/process fixtures
+The detached-protocol packet path (upstream `86db566bf3`, formerly a fork
+case) is unrelated. None establishes these watcher pipe/wait postconditions. Shared live/raw-output/process fixtures
 remain fork control code, not part of this installed product commit.
 
 ## Commit scope and non-goals

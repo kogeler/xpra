@@ -54,8 +54,8 @@ that instruction.
 ## Embedded-source context
 
 The case resolves against source commit
-`d2940c7ddc6edd65aadb00f55ac559045d0c94ed`, embedded in the current `develop`
-history. Three upstream changes since `646b712d1b` meet this case directly.
+`a07b426259a2447ce6eb2773d40dac7b9df72257`, embedded in the current `develop`
+history (refreshed from `d2940c7ddc`, see the refresh note below). Three upstream changes since `646b712d1b` meet this case directly.
 `0a5ca065e9` (#5110) and its predecessors turned the inactivity watchdog into a
 per-frame idle timeout: `schedule_video_encoder_timer(ve, csce)` runs on the
 encode thread after each produced frame, uses `video_encoder_timeout_delay`
@@ -1253,6 +1253,31 @@ and are adapted in this case, without weakening what they check:
   `recalculate_delays()` directly, and fire the owned timer's callback instead
   of patching `GLib.timeout_add`. Their coverage and stacking assertions are
   unchanged.
+
+### Refresh onto `a07b426259`
+
+Upstream changes of this range that meet the case, none of which replaces it:
+
+- `5e537e3e1b` (hardware-encoder scaling) records `hardware_encoder` when a
+  pipeline is published. The case computes the flag before the publication
+  lock and assigns it inside the same `_video_state_lock` block as the other
+  pipeline limits, so a pipeline that loses the race to terminal teardown
+  never updates it. `video_context_clean()` keeps it, as upstream intends, and
+  the teardown `init_vars()` resets it. The case's own `setup_pipeline`
+  fixture in `video_compress_test` now gives its encoder spec a `cpu_cost`.
+- `fbcb693f58`, `a876cf484a` and `650b05e77b` (CUDA context users and
+  deferred `free()`, the per-connection context leak and nvenc init failures)
+  make nvenc encoders register as context users and defer `free()` until the
+  last one is gone. The case still queues `free_cuda_device_context()` at the
+  end of the encode thread unconditionally (the upstream comment is kept); an
+  unpublished candidate context has no users and is freed at once.
+- `d03f4fbbde` (send backlog cap) disconnects through `idle_add`, which reaches
+  the case's existing terminal cleanup.
+
+The defect is still reachable on clean `a07b426259`: CUDA allocation and
+`reinit_encodings()` have no lock or closed check, background recalculation
+is not awaited, and `setup_pipeline_option()` publishes without a closed check
+and leaks the local pair when `init_context()` raises.
 
 ## Required validation
 

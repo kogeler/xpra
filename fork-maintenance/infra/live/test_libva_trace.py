@@ -56,6 +56,27 @@ class TraceBuildTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             trace.check_control_result(clean, clean=False)
 
+    def test_native_control_uses_the_meson_defines_of_the_trace_writer(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            build = Path(temporary)
+            compile_commands = build / "compile_commands.json"
+            compile_commands.write_text(json.dumps([
+                {"file": "../source/va/va.c", "command": "cc -DOTHER=1 -c va.c"},
+                {"file": "../source/va/va_trace.c",
+                 "command": "cc -Iva -DHAVE_SECURE_GETENV '-DSYSCONFDIR=\"/etc\"' -O2 -c ../source/va/va_trace.c"},
+            ]), encoding="utf-8")
+            self.assertEqual(trace.trace_writer_defines(build), ["-DHAVE_SECURE_GETENV", '-DSYSCONFDIR="/etc"'])
+            compile_commands.write_text(json.dumps([
+                {"file": "/abs/va/va_trace.c", "arguments": ["cc", "-DHAVE_SECURE_GETENV", "-c", "va_trace.c"]},
+            ]), encoding="utf-8")
+            self.assertEqual(trace.trace_writer_defines(build), ["-DHAVE_SECURE_GETENV"])
+            for entries in ([], [{"file": "va.c", "command": "cc"}], [
+                {"file": "a/va_trace.c", "command": "cc"}, {"file": "b/va_trace.c", "command": "cc"},
+            ]):
+                compile_commands.write_text(json.dumps(entries), encoding="utf-8")
+                with self.subTest(entries=entries), self.assertRaises(RuntimeError):
+                    trace.trace_writer_defines(build)
+
     def test_runtime_rejects_package_library_and_loader_mismatch(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)

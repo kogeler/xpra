@@ -52,8 +52,9 @@ that source; manual review found no residual native conversion fix. The
 separate production case is therefore retired, with runtime confirmation
 still required through this maintained boundary.
 
-Client GTK event admission remains owned by
-[`gtk-client-scroll-deduplication`](../../../cases/gtk-client-scroll-deduplication/README.md).
+Client GTK event admission is upstream behavior since
+`1b4a8f450f`/`e116fc12aa` (Xpra-org/xpra#5183, formerly a fork case) and is covered by upstream
+`unit.client.gtk3.client_window_test`.
 One admitted packet's native conversion is independent of choosing one client
 representation: a duplicate packet still means a duplicate native operation.
 
