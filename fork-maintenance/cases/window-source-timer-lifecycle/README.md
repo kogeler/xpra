@@ -34,8 +34,10 @@ leaving a direct assignment there would bypass the base lease contract.
 ## Embedded-source context
 
 The case resolves against source commit
-`d2940c7ddc6edd65aadb00f55ac559045d0c94ed`, embedded in the current `develop`
-history. Upstream still creates and removes every generic window-source
+`a07b426259a2447ce6eb2773d40dac7b9df72257`, embedded in the current `develop`
+history (refreshed from `d2940c7ddc`; the `compress.py` changes in between,
+`c07830f4cf` stale render sizes, `d265ba2204` packet accessors and
+`5e537e3e1b` hardware-encoder scaling, add no window-source timer). Upstream still creates and removes every generic window-source
 timeout with bare `GLib.timeout_add()` / `GLib.source_remove()` and no
 ownership lock, so the pending-publication, stale-callback and
 callback-versus-cleanup races below remain reachable.

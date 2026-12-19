@@ -21,11 +21,36 @@ or make unsupported encodings available. The demonstrated live trigger was
 SSH detach churn on a native-Wayland server; the owning Python registry and
 worker route are shared with other display and transport backends.
 
+## Upstream status
+
+The fix was proposed upstream as Xpra-org/xpra#5218 and closed without merge
+on 2026-12-18: the maintainer does not want a lock in `do_init_encoders()`.
+The fork keeps it permanently. Since that refresh the case commit is the
+exact submitted variant: lock created once in `WindowSource.__init__()`, held
+around the dynamic `do_init_encoders()` and both worker lookups, and the
+regression lives in the existing `unit.server.window.compress_test` module.
+The only difference from the submitted diff is the `threading` import lines
+in `compress.py` and `compress_test.py`: the declared dependency
+`window-source-timer-lifecycle` already imports `Lock` and `Event` there, so a
+second import would be a redefinition.
+
+The commit is a fork-only permanent case: it is not expected to disappear
+through a later upstream merge, and every refresh replays and reviews it like
+any other case.
+
+Known accepted limitation: with threaded nvenc initialization disabled
+(`XPRA_NVENC_THREADED_INIT=0` / `threaded-init=no`) an encoder destructor
+running inside the rebuild may wait for the CUDA lock while holding
+`_encoder_lock`, and the encode worker then waits with it. With the default
+threaded initialization there is no such wait.
+
 ## Embedded-source context
 
-The embedded source is `d2940c7ddc6edd65aadb00f55ac559045d0c94ed` (refreshed from
-`646b712d1b`; the registry construction, `encode_ended()` and the encode
-lookups this case locks are unchanged upstream, and the diff replays as is).
+The embedded source is `a07b426259a2447ce6eb2773d40dac7b9df72257` (refreshed
+from `d2940c7ddc`). Upstream changes in between (`c07830f4cf` render-size
+scaling, `5e537e3e1b` hardware encoder scaling, `ff8f2636c9` decoder loss)
+do not touch the registry construction, `encode_ended()` or the two encode
+lookups: `do_init_encoders()` still starts from empty dictionaries.
 Antoine Martin's `984ebb8a03` ([issue #3382](https://github.com/Xpra-org/xpra/issues/3382))
 introduced late encoder reinitialization after slower threaded setup. Its
 actual diff reinitializes existing window sources and updates selection after
@@ -60,9 +85,10 @@ not a substitute for those boundaries.
 
 ## Mechanism and lifecycle
 
-`WindowSource.init_vars()` allocates one `_encoder_lock` before the source is
-published. Because cleanup also calls `init_vars()`, its existence guard keeps
-the same lock rather than replacing a lock retained by another thread.
+`WindowSource.__init__()` allocates one `_encoder_lock` before `init_vars()`
+and before the source is published. Cleanup calls `init_vars()` again but not
+the constructor, so the lock held or awaited by another thread is never
+replaced.
 
 `init_encoders()` holds that lock only across the dynamic
 `self.do_init_encoders()` call. This includes the complete subclass extension,
@@ -74,9 +100,11 @@ The encode worker holds the same lock only while obtaining the callable in
 It releases the lock before invoking the callable. A queued frame therefore
 waits for a registry rebuild to finish instead of observing a partially empty
 map. Slow native encoding cannot itself hold up another registry rebuild.
-Terminal `encode_ended()` clears the map under the same lock and posts UI
-cleanup after releasing it; ordinary FIFO and cancellation checks still own
-whether a terminal frame is allowed to run.
+Terminal `encode_ended()` runs on the encode worker itself, after the last
+queued frame, and replaces the map without the lock: no other lookup can run
+concurrently on that worker, and a late `init_encoders()` after it only
+rebuilds a registry nobody reads. Ordinary FIFO and cancellation checks still
+own whether a terminal frame is allowed to run.
 
 The registry lock is distinct from timer, image, codec and video lifecycle
 locks. `WindowVideoSource.video_context_clean()` runs before the base registry
@@ -93,12 +121,12 @@ missing-encoder diagnostics and picture/video fallback behavior meaningful.
 
 ## Case-commit and integration ownership
 
-The case changes the two real lookup sites, the base rebuild and terminal
-clear, and the lock's persistent initialization. The new focused module uses
-real source constructors and the native RGB encoder. The existing
-`VideoPipelineLifecycleTest` synthetic resource factory gains the corresponding
-private lock field because it deliberately bypasses the owning constructor.
-That fixture adaptation belongs to its owning `video-pipeline-cleanup-race`
+The case changes the two real lookup sites, the base rebuild and the lock's
+constructor initialization, and adds one regression to
+`unit.server.window.compress_test`. The existing
+`VideoPipelineLifecycleTest` synthetic resource factory provides the private
+lock field because it deliberately bypasses the owning constructor. That
+fixture adaptation belongs to its owning `video-pipeline-cleanup-race`
 commit; this case does not edit the dependency's tests. It is an explicit
 fixture contract, not an optional production lookup, and preserves independent
 removal of each case's diff.
@@ -128,21 +156,36 @@ demonstrated race without changing those policies or extension interfaces.
 
 ## Regression design and clean control
 
-`unit.server.window.encoder_registry_test` pauses real codec discovery inside
-reinitialization after the registry reset, while a second thread constructs an
-actual RGB32 draw packet. It covers both `WindowSource` and the video subclass.
-Both threads must finish and produce a nonempty real RGB packet without an
-exception; the oracle also permits a consistent registry snapshot. The
-tests-only clean control reaches the old lookup gap
-and fails behaviorally, rather than depending on a new API or private field.
-A second regression holds actual RGB encoder execution and proves that another
-rebuild can finish, rejecting an overly broad lock around codec execution.
+`CompressTest.test_encode_thread_waits_for_the_encoders` in
+`unit.server.window.compress_test` pauses codec lookup inside
+`init_encoders()` after `do_init_encoders()` has cleared the registry, then
+submits `make_data_packet()` for `rgb32` from a second thread. The packet
+must still be pending after 100ms (waiting for the registry, not failing with
+`no encoder found`), and once the rebuild resumes it must complete and call
+the encoder exactly once. On clean upstream the lookup runs into the empty
+registry at once and raises `RuntimeError("BUG: no encoder found for
+'rgb32' ...")` instead of waiting, so the pending-packet assertion fails.
 
-The source model supplies ordinary property values; the source constructors,
-registry construction, image wrapper, packet path and native RGB encoder are
-real. Synchronization controls the interleaving, not the subject's outcome.
+The test sets `_encoder_lock` on its fixture because `make_source()` bypasses
+the constructor; on clean upstream that attribute is simply unused. The
+encoder is a mock: the test controls the interleaving, not the codec. It
+covers the base `WindowSource` path only; the subclass scroll-fallback lookup
+and the subclass registry extension are covered by code review and the
+complete-stack live boundary. It does not prove that codec execution stays
+outside the lock; that is established by reading both lookup sites.
 The test does not exhaust every configuration change, codec backend, or native
-window lifecycle. Existing compression, video cleanup and full-stack native
+window lifecycle.
+
+Known control limitation: the `tests-only` focused control applies the
+declared dependency `window-source-timer-lifecycle` too, whose `load_tests()`
+in the same module runs its own clean-source control first under
+`failfast`. On clean source that dependency regression therefore fails first
+and this case's test is not reached, so the automated control does not show
+this case's own failure. The refresh onto `a07b426259` checked it separately
+(diagnostic, not acceptance): clean `a07b426259` plus only the submitted test
+hunk, running `CompressTest.test_encode_thread_waits_for_the_encoders` alone
+in the upstream-test image, fails with `RuntimeError: BUG: no encoder found
+for 'rgb32'`. Existing compression, video cleanup and full-stack native
 regressions cover adjacent paths; physical profiles remain mandatory.
 
 ## Durable live or package boundary
@@ -159,7 +202,7 @@ runtime proof; no installed-source build hook is added.
 
 ## Invariants not to simplify
 
-- Preserve one registry lock across reusable and terminal state reset.
+- Preserve one registry lock for the lifetime of the source (constructor only).
 - Protect the entire dynamic rebuild, including subclass registrations.
 - Release the lock before selection updates and pixel encoder invocation.
 - Keep both ordinary packet and scroll-fallback lookups protected.

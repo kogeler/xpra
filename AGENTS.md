@@ -270,20 +270,17 @@ The currently retained active cases, in stack order, are:
 - `wayland-initial-window-state`;
 - `wayland-client-keymap-sync`;
 - `x11-client-clipboard-events`;
-- `gtk-client-scroll-deduplication`;
-- `server-shutdown-disconnect-flush`;
 - `libva-decoder-display-lifetime`;
-- `video-decoder-capability-loss`;
 - `signalwatcher-resource-lifecycle`;
 - `ssh-proxy-final-delivery`;
 - `window-encoder-registry-rebuild`;
 - `window-debug-snapshot-lifetime`;
 - `ssh-tunnel-close-owner`;
 - `wayland-software-buffer-lifetime`;
-- `server-signal-quit-logging`;
-- `cython-window-factory-metadata`.
+- `upstream-test-quarantine` (test duty, see below).
 
-There is currently no active quarantine duty case, but
+The quarantine duty case is currently active with one upstream module
+(`unit.auth.auth_email_test`, see its README), and
 `fork-maintenance/cases/upstream-test-quarantine/` is permanent infrastructure.
 Never delete its directory, manifest, README, or supporting gates and runbook
 merely because no upstream tests are broken. Inactive means no

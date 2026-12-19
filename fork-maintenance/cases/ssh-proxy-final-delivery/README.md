@@ -31,8 +31,8 @@ motion, draw acknowledgements, window events) at the moment the server closes:
 Before the write fails the relay is healthy; afterwards nothing it does can
 reach the server, but everything the server sent before closing must still
 reach the client. The defect is in the relay process, independent of the
-server's own disconnect ordering (`server-shutdown-disconnect-flush` keeps a
-late client packet from closing a detached protocol) and of the client's ssh
+server's own disconnect ordering (upstream `86db566bf3`, formerly a fork case, keeps a late client packet
+from closing a detached protocol) and of the client's ssh
 child management (`ssh-tunnel-close-owner` collects it; upstream `defd56fa8c`
 keeps its termination off filtered threads).
 
@@ -45,15 +45,16 @@ traceback on its stderr, which ssh carries back to the client's terminal.
 Unaffected: direct TCP/unix/WebSocket/SSL connections (no relay), Xpra's own
 `bind-ssh` server (it connects the channel internally), and the client-side
 ssh transport. The deterministic regression below demonstrates the loss with
-the actual relay; the detach incidents also had a server-side cause (see
-`server-shutdown-disconnect-flush`), so a successful detach on one transport
+the actual relay; the detach incidents also had a server-side cause (fixed upstream in
+`86db566bf3`), so a successful detach on one transport
 does not prove either case.
 
 ## Embedded-source context
 
-The embedded source is `d2940c7ddc6edd65aadb00f55ac559045d0c94ed`; upstream
+The embedded source is `a07b426259a2447ce6eb2773d40dac7b9df72257`; upstream
 did not change `xpra/scripts/fdproxy.py` since `646b712d1b`, and the diff
-replays unchanged.
+replays unchanged. The protocol-level shutdown changes of that range
+(`b098d4a406`, `dbca65a3e8`) do not involve the relay process.
 
 The relay's teardown was changed by the main maintainer in `d4b64ee15b`
 ("better error handling in fdproxy"): an error in either copy loop now tears
@@ -149,10 +150,10 @@ The commit changes only `xpra/scripts/fdproxy.py` and adds
 `tests/unittests/unit/scripts/fdproxy_test.py`. It has no dependency. Related
 cases own different steps of the same disconnect:
 
-- `server-shutdown-disconnect-flush`: a late client packet no longer closes
-  a detached protocol before its disconnect packet is written. Without it the
-  relay may have nothing to deliver; without this case the written packet can
-  still be lost in the relay.
+- upstream `86db566bf3` (formerly a fork case): a late client packet no longer closes a detached protocol before its
+  disconnect packet is written. Without it the relay may have nothing to
+  deliver; without this case the written packet can still be lost in the
+  relay.
 - `ssh-tunnel-close-owner`: the *client* side collects its own ssh child
   after the transport closes; unrelated to the remote relay.
 

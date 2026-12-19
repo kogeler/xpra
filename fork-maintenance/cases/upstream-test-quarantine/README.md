@@ -5,9 +5,19 @@ Code: the `Fork-Case: upstream-test-quarantine` commit on `develop`
 
 ## Status and lifetime
 
-The quarantine is currently inactive: there are no assigned upstream test
-modules and no `Fork-Case: upstream-test-quarantine` commit exists on
-`develop`. The manifest keeps its `[tests]`, `[quarantine]`,
+The quarantine is active since the refresh onto `a07b426259`. One module is
+assigned in all three legs:
+
+| Module | Gates | Current failure |
+| --- | --- | --- |
+| `unit.auth.auth_email_test` | `quarantine`, `quarantine-cython`, `quarantine-no-compat` | Upstream `02d6ee10c1` ("Use a uniform delayed disconnect for authentication failures") makes `AuthenticationManager.auth_failed()` return early when `proto.authentication_failed` is set, and real protocols get `authentication_failed = False` from `network_util`. The same commit updated `auth_server_test`'s `MagicMock` protocols with `authentication_failed=False`, but not `EmailAuthTest.manager_flow()`, whose bare `MagicMock()` proto has a truthy attribute. `test_manager_rejects_bad_code` and `test_manager_does_not_send_before_primary_passes` therefore see no delayed disconnect (`failed` count 0 instead of 1). The production path is not affected. |
+
+The commit skips only those two test methods; the rest of the module still
+runs. Drop the assignment once upstream fixes the test fixture. When no
+assignment remains, return to the inactive state below.
+
+Inactive state: no `Fork-Case: upstream-test-quarantine` commit exists on
+`develop`, and the manifest keeps its `[tests]`, `[quarantine]`,
 `[quarantine.gates]` and `[evidence]` tables with an empty `tests.list`, empty
 `[quarantine].modules`, three empty gate arrays and empty `required_gates`.
 The inactive case is not selectable; its gates are enabled only when currently

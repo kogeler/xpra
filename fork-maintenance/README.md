@@ -32,24 +32,21 @@ The active case commits, in stack order, are:
 4. `wayland-initial-window-state`;
 5. `wayland-client-keymap-sync`;
 6. `x11-client-clipboard-events`;
-7. `gtk-client-scroll-deduplication`;
-8. `server-shutdown-disconnect-flush`;
-9. `libva-decoder-display-lifetime`;
-10. `video-decoder-capability-loss`;
-11. `signalwatcher-resource-lifecycle`;
-12. `ssh-proxy-final-delivery`;
-13. `window-encoder-registry-rebuild`;
-14. `window-debug-snapshot-lifetime`;
-15. `ssh-tunnel-close-owner`;
-16. `wayland-software-buffer-lifetime`;
-17. `server-signal-quit-logging`;
-18. `cython-window-factory-metadata`.
+7. `libva-decoder-display-lifetime`;
+8. `signalwatcher-resource-lifecycle`;
+9. `ssh-proxy-final-delivery`;
+10. `window-encoder-registry-rebuild`;
+11. `window-debug-snapshot-lifetime`;
+12. `ssh-tunnel-close-owner`;
+13. `wayland-software-buffer-lifetime`;
+14. `upstream-test-quarantine` (test duty).
 
-No quarantine duty case is currently active. The permanent
-[`upstream-test-quarantine` scaffold](cases/upstream-test-quarantine/README.md)
-retains its manifest and description without a commit: empty module, gate and
-test lists, not selectable, ready for future clean-source-proven upstream
-failures. Never delete this infrastructure when all tests pass or restore
+The quarantine duty case is currently active: it skips two tests of the
+upstream `unit.auth.auth_email_test` module in all three legs (see
+[`upstream-test-quarantine`](cases/upstream-test-quarantine/README.md)). When
+inactive, the permanent scaffold retains its manifest and description without
+a commit: empty module, gate and test lists, not selectable, ready for future
+clean-source-proven upstream failures. Never delete this infrastructure when all tests pass or restore
 obsolete skips merely to activate it.
 
 Each case is exactly one commit with a `Fork-Case: <slug>` trailer, and the

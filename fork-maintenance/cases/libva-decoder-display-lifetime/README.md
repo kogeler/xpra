@@ -21,7 +21,10 @@ case does not make a failed GPU infallible or prevent unrelated invalid streams.
 
 ## Embedded-source context
 
-The embedded source is `d2940c7ddc6edd65aadb00f55ac559045d0c94ed`. Since
+The embedded source is `a07b426259a2447ce6eb2773d40dac7b9df72257` (refreshed from `d2940c7ddc`;
+in between `61ac0b601f` only changed H.264 slice-header reference parsing in
+`va_decode.c`, and `4412c66b84`/`cd8fd68fbf` are encoder-only; the display is
+still closed after the probe and reopened in `libva_decoder_create`). Since
 `646b712d1b` upstream changed these paths only through documentation
 (`a7d06ed0c3`, which also touched `docs/Usage/Seccomp.md`), moving
 `parse_seccomp_option` next to the landlock parser (`1b4b5dd843`) and skipping

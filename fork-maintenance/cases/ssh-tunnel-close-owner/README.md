@@ -21,7 +21,9 @@ behavior: they are not signalled.
 
 ## Embedded-source context
 
-Source: `d2940c7ddc6edd65aadb00f55ac559045d0c94ed`. The case used to own two
+Source: `a07b426259a2447ce6eb2773d40dac7b9df72257` (refreshed from `d2940c7ddc`;
+`exec_client.py` is unchanged upstream in between, `e97e0bd4fd` only fixes
+the upstream test child). The case used to own two
 things. Its primary defect, `terminate()` failing with `EPERM` when
 `Protocol.close()` ran on the seccomp-filtered parse thread, is now fixed
 upstream by `defd56fa8c` (#622, "Close filtered protocols on the main thread
