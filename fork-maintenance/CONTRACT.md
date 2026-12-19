@@ -314,18 +314,14 @@ Only these case commits exist, in this stack order:
 4. `wayland-initial-window-state`;
 5. `wayland-client-keymap-sync`;
 6. `x11-client-clipboard-events`;
-7. `gtk-client-scroll-deduplication`;
-8. `server-shutdown-disconnect-flush`;
-9. `libva-decoder-display-lifetime`;
-10. `video-decoder-capability-loss`;
-11. `signalwatcher-resource-lifecycle`;
-12. `ssh-proxy-final-delivery`;
-13. `window-encoder-registry-rebuild`;
-14. `window-debug-snapshot-lifetime`;
-15. `ssh-tunnel-close-owner`;
-16. `wayland-software-buffer-lifetime`;
-17. `server-signal-quit-logging`;
-18. `cython-window-factory-metadata`.
+7. `libva-decoder-display-lifetime`;
+8. `signalwatcher-resource-lifecycle`;
+9. `ssh-proxy-final-delivery`;
+10. `window-encoder-registry-rebuild`;
+11. `window-debug-snapshot-lifetime`;
+12. `ssh-tunnel-close-owner`;
+13. `wayland-software-buffer-lifetime`;
+14. `upstream-test-quarantine` (test duty, active while upstream tests are broken).
 
 ## Stack contract
 

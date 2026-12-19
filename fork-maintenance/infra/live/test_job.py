@@ -14554,6 +14554,19 @@ class H264EvidenceTest(unittest.TestCase):
                     self.assertEqual(result["complete"], accepted)
                     self.assertEqual(result["size"], [1596, 1172])
                     self.assertEqual(result["encoded_size"], [1064, 780])
+            # full-range streams are painted with the full-range shader variant,
+            # but another planar conversion is not this packet's NV12 paint:
+            for shader, accepted in (
+                ("NV12_to_RGB_FULL", True),
+                ("NV12_to_RGB_LIMITED", False),
+                ("YUV420P_to_RGB", False),
+            ):
+                candidate = log.replace("'NV12_to_RGB')", f"'{shader}')")
+                (directory / "client.stdout").write_text(candidate + "\n", encoding="utf-8")
+                result = live_run.h264_client_packet_chain(directory, updates, {"first_sequence": 3})
+                with self.subTest(shader=shader):
+                    self.assertEqual(result["complete"], accepted)
+                    self.assertEqual(result["nv12_painted"], accepted)
 
     def test_packet_chain_follows_exact_successors_to_the_first_presented_frame(self) -> None:
         # the first decode includes the libva decoder setup, so the frame queued

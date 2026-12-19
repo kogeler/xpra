@@ -22,7 +22,11 @@ promotion, and release/repeat identity therefore form one atomic behavior.
 
 ## Current upstream boundary and retained necessity
 
-At source `d2940c7ddc6edd65aadb00f55ac559045d0c94ed` (refreshed from
+At source `a07b426259a2447ce6eb2773d40dac7b9df72257` (refreshed from `d2940c7ddc`: `ede45b63d6`
+only adds keyword arguments to `get_pointer_target`, `fdfb4b4c56` touches
+configure render sizes, `5957a517a0` validates `readonly` as a bool which the
+case sends, and `d085e66295` adds a readonly check only on the button path,
+so Wayland `_update_modifiers` still needs the case's guard; before that, refreshed from
 `646b712d1b`; the upstream changes to these paths since then are refactors:
 packet handler decorators and constants `a07d12eb1b`/`c0ca32d409`, the client
 `is_readonly()` decision `1334162f8f`/`2c63ca39f1`, shared `ShortcutTarget`

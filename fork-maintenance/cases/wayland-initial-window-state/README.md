@@ -39,7 +39,12 @@ coding, not a second fanout implementation.
 
 ## Embedded-source context
 
-The current source is `d2940c7ddc6edd65aadb00f55ac559045d0c94ed`. Two
+The current source is `a07b426259a2447ce6eb2773d40dac7b9df72257` (refreshed from `d2940c7ddc`; the
+changes in between are disjoint: `5e537e3e1b` hardware-encoder scaling,
+`c07830f4cf` stale render sizes which only apply to a non-zero render size,
+`d265ba2204` packet accessors, and `fdfb4b4c56`, which drops only
+`encoding.render-size` from stale configures, not the map event or
+`encoding.full_csc_modes` used by the CSC-ready latch). Two
 upstream changes since `646b712d1b` touch this case. `1ea13aac2e` added
 `"frame-has-alpha": False` to the metadata `DEFAULT_VALUES` (so that `xpra
 info` stops reporting an unhandled model property); the case's own
