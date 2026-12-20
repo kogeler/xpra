@@ -49,6 +49,20 @@ difference requires a production fix. Distinguish a demonstrated mechanism
 from an inference about an incident with incomplete logs. Name unaffected
 configurations and the atomic scope; not every similar warning has this cause.
 
+### What breaks without the case
+
+A separate section, right after the boundary, answers why the case exists at
+all, for a reader who has not seen the code: what an application or user
+observes on the embedded upstream source without the case commit, and which
+live gate, phase and check of the current suite fails because of it (or, for
+a case no live gate reaches, which recorded failure shows it). Name the
+application behavior, not the internal mechanism, and keep it short.
+
+If nothing breaks directly without the case and another case depends on it,
+name that case and explain which of its user-visible behaviors needs this
+one. A case for which neither can be stated is a candidate for removal, not
+for a vaguer section.
+
 ### Embedded-source context
 
 Bind reasoning to the exact source embedded in `develop`. Identify relevant

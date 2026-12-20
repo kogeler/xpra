@@ -277,6 +277,7 @@ The currently retained active cases, in stack order, are:
 - `window-debug-snapshot-lifetime`;
 - `ssh-tunnel-close-owner`;
 - `wayland-software-buffer-lifetime`;
+- `wayland-pointer-surface-target`;
 - `upstream-test-quarantine` (test duty, see below).
 
 The quarantine duty case is currently active with one upstream module
@@ -720,36 +721,17 @@ warning or request timeout; all native consumer requests must be drained.
 
 The `live-wayland-subsurface` gate likewise applies the complete stack to
 both the native-Wayland server and GTK X11 client. Its schema-6 fixture keeps
-two parent windows and stable child identities, exercises scale-2 and transform-180
-buffers, stacking, move, detach, destroy, same-surface reparent, native leaf
-pointer input, and a callback-gated continuous child producer. Retained raw RGB
-packet payloads are checked against independent deterministic source pixels
-and then replayed into the parent; asynchronous source screenshots cannot
-replace either authority. Initial damage and client-map refresh have a bounded
-one-or-two-capture startup ledger for each root; all initial transactions and
-ordinary secondary packets retain exact pixel, draw, ACK, and sequence checks.
-While the producer is active, at least two complete
-distinct transactions must finish. Generated commits/callbacks and captured
-transactions are counted separately: pending damage may coalesce, but each
-captured transaction requires exact packet/ACK accounting. After stop, no
-pending region, partial transaction, or ACK owner may remain, and the final
-parent must match the last committed source state exactly. The live client uses the
-profile's fixed Cairo renderer; real mapped GTK OpenGL replacement/close
-semantics remain a focused Xvfb regression in the case.
-
-Continuous fixture commits require both the real frame callback and a 50 ms
-monotonic cadence floor, without catch-up bursts or blocking input/stop handling.
-The active observation must finish within five seconds of continuous-start,
-including packet collection, while the unchanged 256-generation cap has not
-been reached. Retain the initial observation and prove a later source generation;
-compare captured transactions with the fresh post-transfer generation prefix.
-The schema-3 active/drain record fixes a packet frontier from the first primary
-inventory before collecting the other streams. Its exact prefix and single
-root-stage tail must match the final immutable packet ledger; later packets
-remain mandatory drain and global-accounting evidence. Bounded observation
-diagnostics record stages and timing, never pixel payloads.
-This is fixture/observer timing, not an Xpra production throttle or one-packet-
-per-commit requirement.
+two parent windows, exercises scale-2 and transform-180 buffers, stacking,
+move, detach, destroy, same-surface reparent, pointer input on a child, and a
+callback-gated continuous child producer. For every phase both client windows
+must show exactly the composite the runner computes from the fixture's own
+pixel patterns, and both wire windows must drain their encoding and ACK queues.
+While the producer is active, the client must show the composite of both
+continuous lower states; after stop, the fixture's callback counts must agree
+and the client must show the last committed state. Continuous fixture commits
+require both the real frame callback and a 50 ms monotonic cadence floor,
+without catch-up bursts or blocking input/stop handling. The live client uses
+the profile's fixed Cairo renderer.
 
 All nine gates belong to one mandatory complete-stack suite. The Make wrappers
 fix every acceptance dimension and require exactly `STACK=develop`,

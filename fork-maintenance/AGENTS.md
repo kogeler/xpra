@@ -366,8 +366,7 @@ takeover and compositor confirmation; the same XFixes monitor covers the two
 forward takeovers, allowed reverse transfer, controlled client exit and event
 drain. Only a bound shutdown-only zero-owner event may be classified separately;
 late nonzero takeover fails. Subsurface composition retains its independent
-packet/pixel/ACK and continuous-producer oracle, now with upstream's frame-callback
-pacing and the rest of the stack present.
+client-pixel and continuous-producer oracle.
 
 Their fixed Make wrappers require the
 complete `stacks/develop` selection on both endpoints. `profiles.yml` alone
