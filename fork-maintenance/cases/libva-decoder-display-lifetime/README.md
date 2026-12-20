@@ -128,8 +128,7 @@ C/Python regression pair and the corresponding hardware-decoder explanation in
 not change the syscall policy. It does not modify the encoder or common open helper:
 encoder contexts remain independently owned and are not decode-thread consumers.
 There is no case dependency. `video-pipeline-cleanup-race` protects server-side
-encoder publication; it does not own client VA displays. The subsurface case
-owns backing transactions and per-context operations, which this case preserves.
+encoder publication; it does not own client VA displays.
 The packet error and shutdown cases likewise retain their distinct boundaries.
 
 Live image build/filter verification and test-image dependencies are shared
