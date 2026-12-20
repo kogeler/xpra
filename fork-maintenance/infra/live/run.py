@@ -217,8 +217,6 @@ SUBSURFACE_PHASE_CHILD_LAYOUTS = {
     "upper-detached": (),
     "reparented": (("reparented-upper", "secondary", SUBSURFACE_REPARENT_OFFSET),),
 }
-# cases whose server allocates one damage packet sequence for the whole connection
-GLOBAL_PACKET_SEQUENCE_CASES: frozenset[str] = frozenset()
 SUBSURFACE_LOWER_PATTERNS = {
     "initial": "lower-one", "changed": "lower-two", "restored": "lower-one",
     "moved": "lower-one", "stacked": "lower-one", "lower-updated": "lower-two",
@@ -5760,169 +5758,11 @@ def finish_ssh_transport(server: str, client: str, directory: Path, transport: d
     return transport
 
 
-def packet_sequence_authority(
-    info_path: Path,
-    *,
-    run_id: str,
-    selected_case_slugs: tuple[str, ...],
-    selection_sha256: str,
-    expected_window_ids: tuple[int, ...],
-) -> dict[str, Any]:
-    """Bind the allocator namespace to frozen source and one real connection."""
-    if not re.fullmatch(r"[0-9a-f]{64}", selection_sha256):
-        raise LabFailure("packet sequence authority has no frozen selection")
-    values: dict[str, str] = {}
-    for line in info_path.read_text(encoding="utf-8").splitlines():
-        key, separator, value = line.partition("=")
-        if separator and (key.startswith("client.") or key == "uuid"):
-            if key in values:
-                raise LabFailure(f"duplicate connection information: {key}")
-            values[key] = value
-    connections = {
-        key.removesuffix(".uuid"): value
-        for key, value in values.items()
-        if re.fullmatch(r"client\.[0-9]+\.uuid", key)
-    }
-    client_prefixes = {
-        match.group(1)
-        for key in values
-        if (match := re.match(r"(client\.[0-9]+)\.", key))
-    }
-    if len(connections) != 1 or client_prefixes != set(connections):
-        raise LabFailure("packet sequence authority needs one owned connection")
-    connection, connection_uuid = next(iter(connections.items()))
-    if (
-        not connection_uuid
-        or not run_id
-        or not values.get("uuid")
-        or not values.get(f"{connection}.session-id")
-        or not values.get(f"{connection}.connection.endpoint")
-        or re.fullmatch(r"[0-9]+", values.get(f"{connection}.connection_time", "")) is None
-        or values.get(f"{connection}.connection.active") != "True"
-        or values.get(f"{connection}.connection.closed") != "False"
-        or not expected_window_ids
-        or len(set(expected_window_ids)) != len(expected_window_ids)
-        or any(_exact_int(wid, positive=True) is None for wid in expected_window_ids)
-        or set(server_xpra_window_inventory(info_path)) != set(expected_window_ids)
-    ):
-        raise LabFailure("packet sequence authority has ambiguous connection/windows")
-    global_source = bool(GLOBAL_PACKET_SEQUENCE_CASES.intersection(selected_case_slugs))
-    counter_key = f"{connection}.window.damage.next-packet-sequence"
-    owners_key = f"{connection}.window.damage.ack-owners"
-    counter = values.get(counter_key)
-    owners = values.get(owners_key)
-    if global_source:
-        if (
-            counter is None or re.fullmatch(r"[1-9][0-9]*", counter) is None
-            or owners is None or re.fullmatch(r"0|[1-9][0-9]*", owners) is None
-        ):
-            raise LabFailure("selected global allocator lacks its runtime authority")
-    elif counter is not None or owners is not None:
-        raise LabFailure("unexpected global allocator on a per-window source selection")
-    return {
-        "schema": 1,
-        "namespace": "connection-v1" if global_source else "window-v1",
-        "source_selection_sha256": selection_sha256,
-        "connection": connection,
-        "connection_uuid": connection_uuid,
-        "run_id": run_id,
-        "server_uuid": values["uuid"],
-        "client_session_id": values[f"{connection}.session-id"],
-        "connection_time": int(values[f"{connection}.connection_time"]),
-        "endpoint": values[f"{connection}.connection.endpoint"],
-        "server_info_sha256": sha256_file(info_path),
-        "window_ids": sorted(expected_window_ids),
-        "next_packet_sequence": int(counter) if counter is not None else None,
-    }
-
-
-def _packet_sequence_fingerprint(packet: dict[str, Any]) -> str:
-    return hashlib.sha256(
-        json.dumps(packet, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
-
-
-def _packet_sequence_rows(ledger: Any) -> dict[int, dict[str, Any]] | None:
-    """Validate a finite global prefix; missing IDs are never presumed cancelled."""
-    if not isinstance(ledger, dict) or set(ledger) != {
-        "schema", "authority", "frontier", "packets",
-    } or _exact_int(ledger.get("schema")) != 1:
-        return None
-    authority = ledger.get("authority")
-    if not isinstance(authority, dict) or set(authority) != {
-        "schema", "namespace", "source_selection_sha256", "connection",
-        "connection_uuid", "server_info_sha256", "window_ids", "next_packet_sequence",
-        "run_id", "server_uuid", "client_session_id", "connection_time", "endpoint",
-    }:
-        return None
-    window_ids = authority.get("window_ids")
-    if (
-        _exact_int(authority.get("schema")) != 1
-        or authority.get("namespace") != "connection-v1"
-        or not isinstance(window_ids, list) or not window_ids
-        or any(_exact_int(wid, positive=True) is None for wid in window_ids)
-        or window_ids != sorted(set(window_ids))
-        or not isinstance(authority.get("connection"), str)
-        or not re.fullmatch(r"client\.[0-9]+", authority["connection"])
-        or not isinstance(authority.get("connection_uuid"), str)
-        or not authority["connection_uuid"]
-        or any(
-            not isinstance(authority.get(key), str) or not authority[key]
-            for key in ("run_id", "server_uuid", "client_session_id", "endpoint")
-        )
-        or _exact_int(authority.get("connection_time")) is None
-        or authority["connection_time"] < 0
-        or _exact_int(authority.get("next_packet_sequence"), positive=True) is None
-        or any(
-            not isinstance(authority.get(key), str)
-            or not re.fullmatch(r"[0-9a-f]{64}", authority[key])
-            for key in ("source_selection_sha256", "server_info_sha256")
-        )
-    ):
-        return None
-    rows = ledger.get("packets")
-    frontier = _exact_int(ledger.get("frontier"), positive=True)
-    if not isinstance(rows, list) or not rows or frontier != len(rows) + 1:
-        return None
-    result: dict[int, dict[str, Any]] = {}
-    paths: set[str] = set()
-    for sequence, row in enumerate(rows, 1):
-        if not isinstance(row, dict) or set(row) != {
-            "sequence", "window_id", "relative_info", "payload_bytes",
-            "payload_sha256", "packet_sha256",
-        }:
-            return None
-        wid = _exact_int(row.get("window_id"), positive=True)
-        if (
-            _exact_int(row.get("sequence"), positive=True) != sequence
-            or wid not in window_ids
-            or _exact_int(row.get("payload_bytes"), positive=True) is None
-            or not isinstance(row.get("relative_info"), str)
-            or row.get("relative_info") in paths
-            or not re.fullmatch(
-                rf"screen-updates/{wid}/(?:0|[1-9][0-9]*)/(?:0|[1-9][0-9]*)\.info",
-                row["relative_info"],
-            )
-            or any(
-                not isinstance(row.get(key), str)
-                or not re.fullmatch(r"[0-9a-f]{64}", row[key])
-                for key in ("payload_sha256", "packet_sha256")
-            )
-        ):
-            return None
-        paths.add(row["relative_info"])
-        result[sequence] = row
-    return result
-
-
 def _packet_sequence_range_valid(
     packets: list[dict[str, Any]],
-    window_id: int,
-    ledger: dict[str, Any] | None = None,
     *,
     first: int | None = None,
     last: int | None = None,
-    rows: dict[int, dict[str, Any]] | None = None,
 ) -> bool:
     if not packets or any(not isinstance(packet, dict) for packet in packets):
         return False
@@ -5937,27 +5777,7 @@ def _packet_sequence_range_valid(
         or first > last
     ):
         return False
-    if ledger is None:
-        return len(sequences) == last - first + 1 and sequences == list(range(first, last + 1))
-    if rows is None:
-        rows = _packet_sequence_rows(ledger)
-    if rows is None or window_id not in ledger["authority"]["window_ids"]:
-        return False
-    if last >= ledger["frontier"]:
-        return False
-    expected = [
-        sequence for sequence, row in rows.items()
-        if first <= sequence <= last and row["window_id"] == window_id
-    ]
-    if sequences != expected:
-        return False
-    return all(
-        (row := rows[int(packet["sequence"])])["relative_info"] == packet.get("relative_info")
-        and row["payload_bytes"] == packet.get("payload_bytes")
-        and row["payload_sha256"] == packet.get("payload_sha256")
-        and row["packet_sha256"] == _packet_sequence_fingerprint(packet)
-        for packet in packets
-    )
+    return len(sequences) == last - first + 1 and sequences == list(range(first, last + 1))
 
 
 def _packet_sequence_updates_valid(updates: dict[str, Any]) -> bool:
@@ -5965,82 +5785,17 @@ def _packet_sequence_updates_valid(updates: dict[str, Any]) -> bool:
     window_id = _exact_int(updates.get("window_id"), positive=True)
     if not isinstance(packets, list) or window_id is None:
         return False
-    ledger = updates.get("packet_sequence_ledger")
-    span = updates.get("packet_sequence_span")
-    if ledger is not None:
-        if not isinstance(span, list) or len(span) != 2:
-            return False
-        return _packet_sequence_range_valid(
-            packets, window_id, ledger, first=span[0], last=span[1],
-        )
-    return span is None and _packet_sequence_range_valid(packets, window_id)
+    return _packet_sequence_range_valid(packets)
 
 
 def _packet_sequence_subset(
     updates: dict[str, Any], packets: list[dict[str, Any]],
-    *, first: int | None = None, last: int | None = None,
 ) -> dict[str, Any]:
-    result = {
+    return {
         **updates, "count": len(packets),
         "encodings": sorted({str(packet.get("encoding")) for packet in packets}),
         "updates": packets,
     }
-    if updates.get("packet_sequence_ledger") is not None and packets:
-        result["packet_sequence_span"] = [
-            packets[0]["sequence"] if first is None else first,
-            packets[-1]["sequence"] if last is None else last,
-        ]
-    return result
-
-
-def bind_packet_sequence_ledger(
-    windows: dict[int, dict[str, Any]],
-    authority: dict[str, Any],
-    *, frontier: int | None = None,
-) -> dict[int, dict[str, Any]]:
-    """Bind parsed owned ordinary-root packets without changing their wire IDs."""
-    if set(windows) != set(authority.get("window_ids", ())):
-        raise LabFailure("packet ledger has an unexpected source-window inventory")
-    if authority.get("namespace") == "window-v1":
-        if any(not _packet_sequence_updates_valid(window) for window in windows.values()):
-            raise LabFailure("legacy per-window packet history is not dense")
-        return windows
-    rows = []
-    for wid, window in windows.items():
-        packets = window.get("updates")
-        if window.get("window_id") != wid or not isinstance(packets, list):
-            raise LabFailure("packet ledger source-window identity mismatch")
-        for packet in packets:
-            sequence = _exact_int(packet.get("sequence"), positive=True)
-            if sequence is None:
-                raise LabFailure("packet ledger has an invalid sequence")
-            if frontier is not None and sequence >= frontier:
-                continue
-            rows.append({
-                "sequence": sequence, "window_id": wid,
-                "relative_info": packet.get("relative_info"),
-                "payload_bytes": packet.get("payload_bytes"),
-                "payload_sha256": packet.get("payload_sha256"),
-                "packet_sha256": _packet_sequence_fingerprint(packet),
-            })
-    rows.sort(key=lambda row: row["sequence"])
-    if not rows:
-        raise LabFailure("packet ledger has no published packets")
-    if frontier is None:
-        frontier = rows[-1]["sequence"] + 1
-    ledger = {"schema": 1, "authority": authority, "frontier": frontier, "packets": rows}
-    if _packet_sequence_rows(ledger) is None:
-        raise LabFailure("packet ledger has a missing, duplicate, or unowned global ID")
-    result = {}
-    for wid, window in windows.items():
-        packets = [packet for packet in window["updates"] if packet["sequence"] < frontier]
-        result[wid] = {
-            **_packet_sequence_subset(window, packets),
-            "packet_sequence_ledger": ledger, "packet_sequence_span": [1, frontier - 1],
-        }
-        if packets and not _packet_sequence_updates_valid(result[wid]):
-            raise LabFailure("packet ledger does not bind its full source projection")
-    return result
 
 
 def parse_saved_updates(directory: Path, xpra_wid: int) -> dict[str, Any]:
@@ -6165,150 +5920,6 @@ def saved_window_initial_pixel_format(directory: Path, xpra_wid: int) -> str:
     return pixel_format
 
 
-def _complete_packet_sequence_prefix(packets: list[dict[str, Any]], wid: int) -> int:
-    """Seal whole damage groups; only a genuine unpublished final edge tail waits."""
-    locations = _saved_packet_bucket_locations(packets, wid)
-    if locations is None:
-        raise LabFailure("packet snapshot has malformed saved bucket/index order")
-    offset = 0
-    previous_sequence = 0
-    while offset < len(packets):
-        first = packets[offset]
-        location = locations[offset]
-        options = first.get("options")
-        flush = _exact_int(options.get("flush")) if isinstance(options, dict) else None
-        if flush is None or flush < 0:
-            raise LabFailure("packet snapshot has malformed damage-group order")
-        group = packets[offset:offset + flush + 1]
-        for index, packet in enumerate(group):
-            packet_location = locations[offset + index]
-            packet_options = packet.get("options")
-            sequence = _exact_int(packet.get("sequence"), positive=True)
-            if (
-                packet_location != (location[0], location[1] + index)
-                or sequence is None or sequence <= previous_sequence
-                or not isinstance(packet_options, dict)
-                or _exact_int(packet_options.get("flush")) != flush - index
-                or _exact_int(packet.get("payload_bytes"), positive=True) is None
-            ):
-                raise LabFailure("packet snapshot has a malformed or missing group member")
-            previous_sequence = sequence
-        if len(group) != flush + 1:
-            if not all(_lossless_rgb_edge_kind(packet) is not None for packet in group):
-                raise LabFailure("packet snapshot has an invalid unpublished tail")
-            return offset
-        offset += len(group)
-    return offset
-
-
-def synchronize_packet_sequence_projection(
-    server: str,
-    directory: Path,
-    wid: int,
-    authority: dict[str, Any] | None,
-    *, primary: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Freeze the first source cut before sampling any other ordinary root."""
-    primary = primary if primary is not None else synchronize_saved_updates(server, directory, wid)
-    if authority is None or authority.get("namespace") == "window-v1":
-        return primary
-    packets = primary["updates"]
-    end = _complete_packet_sequence_prefix(packets, wid)
-    if not end:
-        raise LabFailure("packet snapshot has no complete primary damage group yet")
-    frontier = packets[end - 1]["sequence"] + 1
-    observed_frontier = packets[-1]["sequence"] + 1
-    unsealed_primary = [
-        {"sequence": packet["sequence"], "relative_info": packet["relative_info"],
-         "packet_sha256": _packet_sequence_fingerprint(packet)}
-        for packet in packets[end:]
-    ]
-    windows = {wid: primary}
-    for other_wid in authority["window_ids"]:
-        if other_wid != wid:
-            windows[other_wid] = synchronize_saved_updates(server, directory, other_wid)
-    result = bind_packet_sequence_ledger(windows, authority, frontier=frontier)[wid]
-    result["packet_sequence_observation"] = {
-        "observed_frontier": observed_frontier,
-        "sealed_frontier": frontier,
-        "unsealed_primary": unsealed_primary,
-    }
-    return result
-
-
-def retain_packet_sequence_observation(directory: Path, label: str, updates: dict[str, Any]) -> None:
-    ledger = updates.get("packet_sequence_ledger")
-    if ledger is None:
-        return
-    if not _packet_sequence_updates_valid(updates):
-        raise LabFailure("cannot retain an invalid packet sequence observation")
-    path = directory / "h264-sequence-observations.json"
-    value = json.loads(path.read_text()) if path.is_file() else {"schema": 1, "observations": {}}
-    observations = value["observations"]
-    if label in observations or len(observations) >= 8:
-        raise LabFailure("packet sequence observation label is repeated or unbounded")
-    observations[label] = {
-        "window_id": updates["window_id"], "ledger": ledger,
-        "observation": updates["packet_sequence_observation"],
-    }
-    replace_private_json(path, value)
-
-
-def validate_packet_sequence_observations(directory: Path, windows: dict[int, dict[str, Any]]) -> None:
-    path = directory / "h264-sequence-observations.json"
-    if not path.is_file():
-        raise LabFailure("global packet sequence readiness evidence is missing")
-    value = json.loads(path.read_text())
-    if (
-        not isinstance(value, dict) or set(value) != {"schema", "observations"}
-        or _exact_int(value.get("schema")) != 1
-        or not isinstance(value.get("observations"), dict)
-        or not 1 <= len(value["observations"]) <= 8
-        or "readiness" not in value["observations"]
-    ):
-        raise LabFailure("invalid packet sequence observations")
-    for retained in value["observations"].values():
-        if (
-            not isinstance(retained, dict) or set(retained) != {"window_id", "ledger", "observation"}
-            or retained.get("window_id") not in windows
-        ):
-            raise LabFailure("packet sequence observation has an unknown owner")
-        ledger = retained.get("ledger")
-        rows = _packet_sequence_rows(ledger)
-        final = windows[retained["window_id"]]["packet_sequence_ledger"]
-        if rows is None or ledger["authority"] != final["authority"] or ledger["packets"] != final["packets"][:len(rows)]:
-            raise LabFailure("final saved packets do not preserve the observed prefix")
-        observation = retained.get("observation")
-        if (
-            not isinstance(observation, dict)
-            or set(observation) != {"observed_frontier", "sealed_frontier", "unsealed_primary"}
-            or observation.get("sealed_frontier") != ledger["frontier"]
-            or _exact_int(observation.get("observed_frontier"), positive=True) is None
-            or observation["observed_frontier"] < ledger["frontier"]
-            or not isinstance(observation.get("unsealed_primary"), list)
-        ):
-            raise LabFailure("invalid sealed packet observation frontier")
-        final_rows = _packet_sequence_rows(final)
-        if final_rows is None:
-            raise LabFailure("final packet sequence ledger is invalid")
-        previous_sequence = ledger["frontier"] - 1
-        for tail in observation["unsealed_primary"]:
-            if (
-                not isinstance(tail, dict) or set(tail) != {"sequence", "relative_info", "packet_sha256"}
-                or _exact_int(tail.get("sequence"), positive=True) is None
-                or not previous_sequence < tail["sequence"] < observation["observed_frontier"]
-            ):
-                raise LabFailure("invalid unpublished primary tail")
-            row = final_rows.get(tail.get("sequence"))
-            if row is None or row["window_id"] != retained["window_id"] or any(
-                row[key] != tail.get(key) for key in ("relative_info", "packet_sha256")
-            ):
-                raise LabFailure("final history lost an observed unpublished primary tail")
-            previous_sequence = tail["sequence"]
-        if previous_sequence != observation["observed_frontier"] - 1:
-            raise LabFailure("observed packet frontier does not match its retained tail")
-
-
 def only_positive_h264_packets(updates: dict[str, Any] | None) -> bool:
     """Return whether one exact window produced only non-empty H.264 updates."""
     if not isinstance(updates, dict):
@@ -6365,7 +5976,7 @@ def only_positive_alpha_capable_packets(updates: dict[str, Any] | None) -> bool:
     if not _packet_sequence_updates_valid(updates):
         return False
     return _alpha_safe_warmup_groups_valid(
-        packets, window_id, updates.get("packet_sequence_ledger"),
+        packets, window_id,
     )
 
 
@@ -6526,11 +6137,7 @@ def _saved_packet_bucket_locations(
 def _ordered_saved_damage_groups(
     packets: list[dict[str, Any]],
     window_id: int,
-    sequence_ledger: dict[str, Any] | None = None,
 ) -> list[list[dict[str, Any]]] | None:
-    rows = _packet_sequence_rows(sequence_ledger) if sequence_ledger is not None else None
-    if sequence_ledger is not None and rows is None:
-        return None
     locations = _saved_packet_bucket_locations(packets, window_id)
     if locations is None:
         return None
@@ -6557,9 +6164,7 @@ def _ordered_saved_damage_groups(
             for location in locations[offset:offset + group_length]
         ):
             return None
-        if not _packet_sequence_range_valid(
-            group_packets, window_id, sequence_ledger, rows=rows,
-        ):
+        if not _packet_sequence_range_valid(group_packets):
             return None
         flushes: list[int] = []
         for packet in group_packets:
@@ -6578,9 +6183,8 @@ def _ordered_saved_damage_groups(
 def _alpha_safe_warmup_groups_valid(
     packets: list[dict[str, Any]],
     window_id: int,
-    sequence_ledger: dict[str, Any] | None = None,
 ) -> bool:
-    groups = _ordered_saved_damage_groups(packets, window_id, sequence_ledger)
+    groups = _ordered_saved_damage_groups(packets, window_id)
     if groups is None:
         return False
     for group in groups:
@@ -6756,7 +6360,7 @@ def adaptive_h264_frame_readiness_valid(
         return False
     if not _packet_sequence_updates_valid(updates):
         return False
-    groups = _ordered_saved_damage_groups(packets, window_id, updates.get("packet_sequence_ledger"))
+    groups = _ordered_saved_damage_groups(packets, window_id)
     if groups is None:
         return False
     h264_group_seen = False
@@ -6780,7 +6384,7 @@ def _h264_damage_groups_valid(updates: dict[str, Any]) -> bool:
         return False
     if not all(isinstance(packet, dict) for packet in packets):
         return False
-    groups = _ordered_saved_damage_groups(packets, window_id, updates.get("packet_sequence_ledger"))
+    groups = _ordered_saved_damage_groups(packets, window_id)
     return groups is not None and _h264_packet_groups_valid(groups)
 
 
@@ -6856,14 +6460,14 @@ def adaptive_h264_production_updates(
         return None
     if not _packet_sequence_updates_valid(updates):
         return None
-    groups = _ordered_saved_damage_groups(packets, window_id, updates.get("packet_sequence_ledger"))
+    groups = _ordered_saved_damage_groups(packets, window_id)
     if groups is None:
         return None
     h264_groups: list[list[dict[str, Any]]] = []
     for group in groups:
         group_encodings = {str(packet["encoding"]) for packet in group}
         if group_encodings <= {"webp", "rgb32"}:
-            if not _alpha_safe_warmup_groups_valid(group, window_id, updates.get("packet_sequence_ledger")):
+            if not _alpha_safe_warmup_groups_valid(group, window_id):
                 return None
             continue
         if not _h264_readiness_group_valid(group):
@@ -6927,8 +6531,7 @@ def zed_h264_stimulus_updates(
     if (
         not selected
         or not _packet_sequence_range_valid(
-            selected, updates.get("window_id"), updates.get("packet_sequence_ledger"),
-            first=baseline + 1, last=last_sequence,
+            selected, first=baseline + 1, last=last_sequence,
         )
         or any(
             _packet_window_size(packet) != (window_width, window_height)
@@ -6936,7 +6539,7 @@ def zed_h264_stimulus_updates(
         )
     ):
         return None
-    return _packet_sequence_subset(updates, selected, first=baseline + 1, last=last_sequence)
+    return _packet_sequence_subset(updates, selected)
 
 
 def hardware_h264_stimulus_updates(
@@ -6984,8 +6587,7 @@ def hardware_h264_stimulus_updates(
     if (
         not selected
         or not _packet_sequence_range_valid(
-            selected, updates.get("window_id"), updates.get("packet_sequence_ledger"),
-            first=first_sequence, last=last_sequence,
+            selected, first=first_sequence, last=last_sequence,
         )
         or any(
             _packet_window_size(packet) != (window_width, window_height)
@@ -6993,7 +6595,7 @@ def hardware_h264_stimulus_updates(
         )
     ):
         return None
-    return _packet_sequence_subset(updates, selected, first=first_sequence, last=last_sequence)
+    return _packet_sequence_subset(updates, selected)
 
 
 def _hardware_complete_packet_prefix(
@@ -7012,7 +6614,7 @@ def _hardware_complete_packet_prefix(
         return None
     for end in range(len(packets), 0, -1):
         prefix = packets[:end]
-        groups = _ordered_saved_damage_groups(prefix, window_id, updates.get("packet_sequence_ledger"))
+        groups = _ordered_saved_damage_groups(prefix, window_id)
         if groups is None:
             continue
         tail = packets[end:]
@@ -7147,10 +6749,7 @@ def hardware_h264_context_updates(
     ]
     if (
         not selected
-        or not _packet_sequence_range_valid(
-            selected, updates.get("window_id"), updates.get("packet_sequence_ledger"),
-            first=first_sequence,
-        )
+        or not _packet_sequence_range_valid(selected, first=first_sequence)
         or any(
             _exact_int(packet.get("payload_bytes"), positive=True) is None
             or _packet_geometry(packet) is None
@@ -7163,7 +6762,7 @@ def hardware_h264_context_updates(
         )
     ):
         return None
-    return _packet_sequence_subset(updates, selected, first=first_sequence)
+    return _packet_sequence_subset(updates, selected)
 
 
 def hardware_h264_production_updates(
@@ -7207,7 +6806,7 @@ def hardware_h264_production_updates(
     window_id = _exact_int(exact_updates.get("window_id"), positive=True)
     if window_id is None:
         return None
-    groups = _ordered_saved_damage_groups(packets, window_id, exact_updates.get("packet_sequence_ledger"))
+    groups = _ordered_saved_damage_groups(packets, window_id)
     if groups is None:
         return None
     first_h264_group = next(
@@ -7222,7 +6821,7 @@ def hardware_h264_production_updates(
     warmup_packets = [
         packet for group in groups[:first_h264_group] for packet in group
     ]
-    if not _alpha_safe_warmup_groups_valid(warmup_packets, window_id, exact_updates.get("packet_sequence_ledger")):
+    if not _alpha_safe_warmup_groups_valid(warmup_packets, window_id):
         return None
     production_packets = [
         packet for group in groups[first_h264_group:] for packet in group
@@ -7247,7 +6846,7 @@ def hardware_h264_phase_start_sequence(
         or window_id is None
     ):
         return None
-    groups = _ordered_saved_damage_groups(packets, window_id, updates.get("packet_sequence_ledger"))
+    groups = _ordered_saved_damage_groups(packets, window_id)
     if groups is None:
         return None
     for index in range(len(groups) - 1, -1, -1):
@@ -7278,7 +6877,6 @@ def begin_hardware_h264_stimulus(
     server: str,
     directory: Path,
     xpra_wid: int,
-    *, sequence_authority: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Bind the already-running stable primary stream before auxiliary input."""
     interval: dict[str, Any] | None = None
@@ -7287,7 +6885,7 @@ def begin_hardware_h264_stimulus(
     def stable_phase_ready() -> bool:
         nonlocal interval, snapshot_error
         try:
-            updates = synchronize_packet_sequence_projection(server, directory, xpra_wid, sequence_authority)
+            updates = synchronize_saved_updates(server, directory, xpra_wid)
         except (LabFailure, OSError, ValueError) as error:
             snapshot_error = str(error)[:500]
             return False
@@ -7324,7 +6922,6 @@ def begin_hardware_h264_stimulus(
             "first_sequence": first_sequence,
             "window_size": list(window_size),
         }
-        retain_packet_sequence_observation(directory, "hardware-baseline", updates)
         return True
 
     try:
@@ -7342,7 +6939,6 @@ def finish_hardware_h264_stimulus(
     directory: Path,
     xpra_wid: int,
     interval: dict[str, Any],
-    *, sequence_authority: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Close the exact primary interval while the auxiliary window is alive."""
     completed: dict[str, Any] | None = None
@@ -7351,7 +6947,7 @@ def finish_hardware_h264_stimulus(
     def sustained_phase_ready() -> bool:
         nonlocal completed, snapshot_error
         try:
-            updates = synchronize_packet_sequence_projection(server, directory, xpra_wid, sequence_authority)
+            updates = synchronize_saved_updates(server, directory, xpra_wid)
         except (LabFailure, OSError, ValueError) as error:
             snapshot_error = str(error)[:500]
             return False
@@ -7379,7 +6975,6 @@ def finish_hardware_h264_stimulus(
             "dominance_checks": checks,
             "metrics": metrics,
         }
-        retain_packet_sequence_observation(directory, "hardware-stimulus", updates)
         return True
 
     try:
@@ -8319,13 +7914,7 @@ def h264_packet_streams(
 ) -> list[dict[str, Any]]:
     alpha_mode = allow_alpha_gaps
     edge_mode = allow_lossless_rgb_edges
-    ledger = updates.get("packet_sequence_ledger")
-    sequence_rows = _packet_sequence_rows(ledger) if ledger is not None else None
     window_id = _exact_int(updates.get("window_id"), positive=True)
-    if ledger is not None and (
-        sequence_rows is None or not _packet_sequence_updates_valid(updates)
-    ):
-        return []
     packets_by_sequence = {
         int(update["sequence"]): update
         for update in updates["updates"]
@@ -8340,13 +7929,6 @@ def h264_packet_streams(
         if sequence <= previous_sequence + 1:
             return False
         owned_intermediate = list(range(previous_sequence + 1, sequence))
-        if sequence_rows is not None:
-            owned_intermediate = [
-                intermediate for intermediate in owned_intermediate
-                if sequence_rows[intermediate]["window_id"] == window_id
-            ]
-            if not owned_intermediate:
-                return True
         if not edge_mode:
             return False
         window_size = _packet_window_size(packet)
@@ -8465,11 +8047,6 @@ def h264_packet_streams(
                 "transport_sequences": transport_sequences,
             }
         )
-        if sequence_rows is not None:
-            streams[-1]["other_window_sequences"] = [
-                sequence for sequence in transport_sequences
-                if sequence_rows[sequence]["window_id"] != window_id
-            ]
     return streams
 
 
@@ -9684,7 +9261,6 @@ def wait_for_frame_boundary(
     *,
     application: str,
     expected_xpra_wid: int,
-    sequence_authority: dict[str, Any] | None = None,
     decoder_loss: bool = False,
 ) -> str:
     if _exact_int(expected_xpra_wid, positive=True) is None:
@@ -9868,9 +9444,6 @@ def wait_for_frame_boundary(
                 updates["initial_pixel_format"] = saved_window_initial_pixel_format(
                     directory, expected_xpra_wid
                 )
-                updates = synchronize_packet_sequence_projection(
-                    server, directory, expected_xpra_wid, sequence_authority, primary=updates,
-                )
                 sequence_snapshot_error = ""
             except (LabFailure, OSError, ValueError, json.JSONDecodeError) as error:
                 sequence_snapshot_error = str(error)[:500]
@@ -9896,7 +9469,6 @@ def wait_for_frame_boundary(
                         packets=updates["updates"], window_id=expected_xpra_wid, client_pid=client_pid,
                     )
                     if all(proof["checks"].values()):
-                        retain_packet_sequence_observation(directory, "readiness", updates)
                         outcome = "decoder-recovered"
                         return True
                 if not container_process_exists(server, server_pid) or not container_process_exists(client, client_pid):
@@ -9938,7 +9510,6 @@ def wait_for_frame_boundary(
                 and "do_present_fbo(" in after_draw
             )
             if presented:
-                retain_packet_sequence_observation(directory, "readiness", updates)
                 outcome = "success"
                 return True
             if failed:
@@ -10460,7 +10031,6 @@ def exercise_zed_h264_stability(
     geometry: dict[str, int],
     directory: Path,
     interaction: dict[str, Any],
-    *, sequence_authority: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Alternate the real Zed theme controls and prove sustained H.264."""
 
@@ -10485,8 +10055,7 @@ def exercise_zed_h264_stability(
     # Let the initial dark-theme transition and its lossless refresh finish before
     # recording the exact owned production interval.
     time.sleep(2.0)
-    baseline_updates = synchronize_packet_sequence_projection(server, directory, xpra_wid, sequence_authority)
-    retain_packet_sequence_observation(directory, "zed-baseline", baseline_updates)
+    baseline_updates = synchronize_saved_updates(server, directory, xpra_wid)
     baseline_sequences = [
         _exact_int(packet.get("sequence"), positive=True)
         for packet in baseline_updates["updates"]
@@ -10559,7 +10128,7 @@ def exercise_zed_h264_stability(
             announce=False,
         )
         dark = convert_xwd(directory, dark_stem)
-        updates = synchronize_packet_sequence_projection(server, directory, xpra_wid, sequence_authority)
+        updates = synchronize_saved_updates(server, directory, xpra_wid)
         sequences = [
             _exact_int(packet.get("sequence"), positive=True)
             for packet in updates["updates"]
@@ -10590,7 +10159,6 @@ def exercise_zed_h264_stability(
             final_updates = updates
             final_metrics = metrics
             final_checks = checks
-            retain_packet_sequence_observation(directory, "zed-stimulus", updates)
             break
     if final_updates is None or final_metrics is None or final_checks is None:
         raise LabFailure("Zed theme toggles did not produce sustained dominant H.264")
@@ -16956,19 +16524,6 @@ def run_scenario(
             check=False,
         )
         xpra_wid = server_xpra_window_id(directory / "server-info.txt", title_patterns)
-        sequence_authority = None
-        if args.encoding == "h264":
-            sequence_window_ids = (xpra_wid,)
-            if args.application in MULTIWINDOW_HARDWARE_APPLICATIONS:
-                sequence_window_ids += (server_xpra_window_id(
-                    directory / "server-info.txt", (INTERACTION_READY_TITLE,),
-                ),)
-            sequence_authority = packet_sequence_authority(
-                directory / "server-info.txt", run_id=run_id,
-                selected_case_slugs=args.selected_case_slugs,
-                selection_sha256=args.selected_selection_sha256,
-                expected_window_ids=sequence_window_ids,
-            )
         frame_outcome = wait_for_frame_boundary(
             server,
             server_pid,
@@ -16979,7 +16534,6 @@ def run_scenario(
             args.h264_client_policy,
             application=args.application,
             expected_xpra_wid=xpra_wid,
-            sequence_authority=sequence_authority,
             decoder_loss=decoder_loss,
         )
         geometry = window_geometry(client, window_id)
@@ -17184,7 +16738,6 @@ def run_scenario(
                     geometry,
                     directory,
                     interaction,
-                    sequence_authority=sequence_authority,
                 )
             elif args.lifecycle == "application-exit":
                 interaction["empty_damage_fixture"] = exercise_empty_damage_fixture(
@@ -17205,7 +16758,6 @@ def run_scenario(
                     server,
                     directory,
                     xpra_wid,
-                    sequence_authority=sequence_authority,
                 )
 
         interaction_window: tuple[str, str] | None = None
@@ -17256,7 +16808,6 @@ def run_scenario(
                     directory,
                     xpra_wid,
                     hardware_h264_interval,
-                    sequence_authority=sequence_authority,
                 )
             podman_exec(
                 client,
@@ -17683,29 +17234,11 @@ def run_scenario(
             application_activity["opengl"] = load_opengl_evidence(
                 directory / "opengl.stdout"
             )
-        final_sequence_windows = None
-        if sequence_authority is not None and sequence_authority["namespace"] == "connection-v1":
-            observed_windows = {
-                int(path.name) for path in (directory / "screen-updates").iterdir()
-                if path.is_dir() and re.fullmatch(r"[1-9][0-9]*", path.name)
-            }
-            if observed_windows != set(sequence_authority["window_ids"]):
-                raise LabFailure("final packet history contains an undeclared source window")
-            sequence_windows = {}
-            for wid in sequence_authority["window_ids"]:
-                window_updates = parse_saved_updates(directory, wid)
-                window_updates["initial_pixel_format"] = saved_window_initial_pixel_format(directory, wid)
-                sequence_windows[wid] = window_updates
-            final_sequence_windows = bind_packet_sequence_ledger(sequence_windows, sequence_authority)
-            validate_packet_sequence_observations(directory, final_sequence_windows)
-        if final_sequence_windows is not None:
-            updates = final_sequence_windows[xpra_wid]
-        else:
-            updates = parse_saved_updates(directory, xpra_wid)
-            updates["initial_pixel_format"] = saved_window_initial_pixel_format(
-                directory,
-                xpra_wid,
-            )
+        updates = parse_saved_updates(directory, xpra_wid)
+        updates["initial_pixel_format"] = saved_window_initial_pixel_format(
+            directory,
+            xpra_wid,
+        )
         if args.application == "zed" and args.encoding == "h264":
             stimulus = interaction.get("h264_stimulus")
             if not isinstance(stimulus, dict):
@@ -17730,11 +17263,7 @@ def run_scenario(
                 "window_size": stimulus.get("window_size"),
             }
         interaction_updates = (
-            (
-                final_sequence_windows[interaction_xpra_wid]
-                if final_sequence_windows is not None
-                else parse_saved_updates(directory, interaction_xpra_wid)
-            )
+            parse_saved_updates(directory, interaction_xpra_wid)
             if interaction_xpra_wid is not None
             else None
         )
@@ -17969,8 +17498,6 @@ def run_scenario(
                 "title": window_title,
             },
         }
-        if sequence_authority is not None:
-            report["packet_sequence_authority"] = sequence_authority
         if recovery is not None:
             report["decoder_recovery"] = recovery
         if interaction_window is not None:
@@ -18391,8 +17918,6 @@ def main() -> int:
         raise LabFailure("frozen live input manifest is invalid JSON") from error
     if not isinstance(input_provenance, dict) or input_provenance.get("schema") != 2:
         raise LabFailure("frozen live input manifest has an unsupported schema")
-    args.selected_case_slugs = server_selection.case_slugs
-    args.selected_selection_sha256 = server_selection.digest
     args.package_provenance = input_provenance["packages"]
     commit = snapshot.commit
     server_context_digest = server_context.digest
