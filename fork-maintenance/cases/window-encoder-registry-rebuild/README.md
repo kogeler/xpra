@@ -73,10 +73,9 @@ codec execution under the configuration lock.
 | Owner or caller | Responsibility |
 | --- | --- |
 | `server/subsystem/encoding.py` | Handles protocol-thread configuration and UI codec-discovery completion; asks each window connection to reinitialize its sources. |
-| `server/source/window.py` | Creates and initializes window sources before admitting damage; `reinit_encoders()` revisits active ordinary and internal sources. |
+| `server/source/window.py` | Creates and initializes window sources before admitting damage; `reinit_encoders()` revisits the active sources. |
 | `server/window/compress.py:WindowSource` | Owns encoder registries, registry lock, packet construction and the worker's terminal `encode_ended()` barrier. |
 | `server/window/video_compress.py:WindowVideoSource` | Extends the registry with video, auto, stream and scroll functions; preserves existing video-context cleanup before rebuilding. |
-| `server/window/subsurface_source.py:SubsurfaceWindowSource` | Extends base initialization for the raw picture-only child policy, inheriting the same registry lock. |
 | `server/source/client_connection.py` | Owns FIFO encode work and its terminal sentinel; this case does not change queue admission or resource cleanup ownership. |
 
 The separate timer lifecycle and video-pipeline cases retain their terminal
@@ -136,8 +135,6 @@ lifecycle and its terminal barrier, including the shared `Lock` import.
 The dependency on `video-pipeline-cleanup-race` supplies that initialized
 fixture and its pipeline reinitialization regressions. The production
 registry mechanism does not replace the dependency's native-resource fences.
-WSSO remains separately owned: its raw sources inherit base initialization;
-the complete-stack focused and native gates retain its composition coverage.
 No application, driver or transport-specific exception is added.
 
 ## Commit scope and non-goals
