@@ -40,10 +40,9 @@ terminal transitions:
 - the dynamic connection muxer attempts every selected mixin cleanup even when
   one raises, after which the base client connection owns shared encode-tail
   callbacks and the sole worker sentinel. Accepted per-window cleanup, CUDA
-  release, and connection mmap closes precede worker termination. Traversal of
-  every individual window source is a separate owner in
-  `wayland-subsurface-stream-ownership`; exhaustive mixin traversal alone does
-  not make an arbitrary mixin's internal loop exception-complete.
+  release, and connection mmap closes precede worker termination. Exhaustive
+  mixin traversal alone does not make an arbitrary mixin's internal loop
+  exception-complete.
 
 The guarantee is ownership and ordering at the Xpra layer. Codec backends may
 release native resources synchronously or asynchronously behind their
@@ -176,14 +175,12 @@ mappings does not release a codec, detaching a codec does not free delayed
 images, and cancelling an A/V timeout does not remove mandatory work already
 accepted by the connection worker.
 
-An ordinary toplevel has one `WindowVideoSource`. The independently selectable
-`wayland-subsurface-stream-ownership` case constructs its internal
-`SubsurfaceWindowSource` directly from `WindowSource` and uses those sources
-only as raw RGB32 layer producers for a connection-owned parent-backing
-transaction. A child therefore never enters the video lifecycle described
-here, never owns a decoder stream, and never needs a child-specific EOS rule.
-This case remains authoritative for every actual `WindowVideoSource`, including
-ordinary Wayland toplevels used by the complete-stack hardware gates.
+An ordinary toplevel has one `WindowVideoSource`. In the complete stack,
+`wayland-subsurface-stream-ownership` composites Wayland subsurfaces into their
+toplevel's pixels, so a child has no window source, never enters the video
+lifecycle described here and needs no child-specific EOS rule. This case is
+authoritative for every `WindowVideoSource`, including ordinary Wayland
+toplevels used by the complete-stack hardware gates.
 
 ## One-time lifetime and repeatable policy
 
@@ -711,9 +708,8 @@ used for release.
 Cleanup first closes admission under the state lock, cancels the owned GLib
 source, and waits for the calculation execution lock without holding the state
 lock. This order matters when a
-draw ACK still owns a per-window operation claim and calls `may_recalculate()`:
-the ACK must not wait for the active calculator that source removal is itself
-waiting to drain. Once the active calculation completes, cleanup clears its
+draw ACK calls `may_recalculate()` during close: the ACK must not wait for the
+active calculator that cleanup is itself waiting to drain. Once the active calculation completes, cleanup clears its
 pending IDs/pixels and registers CUDA release even if timer destruction raised.
 The error remains visible after later owners have received their cleanup.
 
@@ -721,14 +717,7 @@ The factory deliberately places `EncodingsConnection` after `WindowsConnection`
 for initialization. Its reverse cleanup order consequently drains calculation
 before window-source cleanup or base statistics reset. Keep that relationship
 when changing mixin composition. It is a connection-close fence, not a promise
-that merely copying a window-source dictionary pins each source. Individual
-parent/child removal and exact-object claim providers belong to the separately
-composable `wayland-subsurface-stream-ownership` case. This case owns the whole
-calculator consumer: when `window_source_items`, `get_pixel_source` and
-`pixel_source_operation` are available, it borrows each exact source across
-statistics/batch/reconfigure and each final root-only weight sample. Without
-those providers it retains ordinary upstream sources and a null context.
-The two case commits do not separately replace the same calculation body.
+that merely copying a window-source dictionary pins each source.
 
 CUDA publication has its own local-construction boundary. Both capability
 negotiation and later codec initialization/configuration may request a context.
@@ -741,10 +730,8 @@ owns its eventual native context through the backend's existing enter/free
 contract. The published owner remains available to accepted window encodes
 until its tail callback detaches the field and invokes `free()`. Late
 `reinit_encodings()` checks closure before publishing policy and again under
-the same state lock before copying the context into existing window sources.
-It uses an optional `all_pixel_sources` view for this propagation, preserving
-already assigned contexts. The subsurface case provides that view without
-rewriting this publication fence.
+the same state lock before copying the context into existing window sources,
+preserving already assigned contexts.
 
 The independent `EncoderServer` service also calls the allocator, so its
 construction receives the same publication guard. Its packet-thread encoder
@@ -811,12 +798,7 @@ cleanup. EOS is queued only after `ve.clean()` succeeds.
 
 After successful encoder cleanup, `ve_clean()` emits the established
 `WINDOW_EOS, self.wid` packet directly when the captured intent says that the
-current decoder stream is being retired. The separately owned
-`wayland-subsurface-stream-ownership` case has no EOS specialization: its
-internal child source is not a `WindowVideoSource`, cannot create a decoder
-stream, and never enters this method. Stack composition must preserve that
-type boundary instead of adding a virtual EOS hook solely for a non-video
-producer.
+current decoder stream is being retired.
 
 ## Threading and lock order
 
@@ -825,23 +807,19 @@ unnested at their crossing points rather than treated as one global lock:
 
 | Domain | What may run while held | Crossing rule |
 | --- | --- | --- |
-| Connection damage-packet lock | Exact packet publication, ACK ownership, or source deactivation from the subsurface case. | Source maps and ACK identities are detached under the connection lock; source cleanup runs after releasing it. |
 | Generic `WindowSource._timer_lock` | Lease-map, epoch, slot, and active-callback accounting from `window-source-timer-lifecycle`. | A callback claims under the lock, increments the active count, then runs its body outside the lock. Cleanup closes leases and waits on the condition. |
 | Connection `_cleanup_lock` / `encode_thread_lock` | One terminal mixin traversal / exact encode admission and final tail publication. | Queue acceptance never calls back into a window owner; window handoffs may take the encode lock, not the reverse. No worker join is performed under either lock. |
-| Encoding `_encoding_state_lock` / `_calculate_execution_lock` | Short terminal/scheduler/CUDA publication / one active background calculation. | Cleanup releases the state lock before waiting for execution; `may_recalculate` never takes the execution lock. Per-source operation claims belong to WSSO. |
+| Encoding `_encoding_state_lock` / `_calculate_execution_lock` | Short terminal/scheduler/CUDA publication / one active background calculation. | Cleanup releases the state lock before waiting for execution; `may_recalculate` never takes the execution lock. |
 | `WindowVideoSource._video_state_lock` | Video terminal bit, pair publication/detachment, queue transfer, and video timer generations. | Do not call generic timer scheduling while held; `update_av_sync_delay()` is deliberately outside it. Native codec teardown and detached-list cleanup occur outside it; cancelled UI-list items cannot be concurrently worker-owned. |
 | `VideoSubregion._lifecycle_lock` | Region state, timer generation claim, and one claimed `refresh_cb`. | Video-source cleanup marks video state under its lock, releases it, then closes the subregion. Timer registration/removal occurs outside the subregion lock. |
 | `_video_refresh_lock` | One claimed A/V drain or x264 fallback UI refresh and cancellation fence. | Claim video state briefly, then release its lock before calling generic `refresh`; video cleanup releases its state lock before waiting for this fence. |
 | Connection encode FIFO | Native codec construction/use/cleanup and scroll release. | No caller-thread join. Mandatory cleanup and end callbacks precede the sentinel. |
 
 The generic timer callback body running outside `_timer_lock` is essential for
-composition. The subsurface ACK path claims its exact packet owner and active
-operation under the connection condition, releases that condition before it
-calls `damage_packet_acked()`, and reacquires it only to finish the claim. A
-timer callback similarly claims its lease under `_timer_lock`, releases the
+composition. A timer callback claims its lease under `_timer_lock`, releases the
 lock before packet publication, and reacquires it only to complete its active
-callback. Those two completion fences let teardown wait for in-flight work
-without nesting the connection and timer synchronization domains.
+callback. That completion fence lets teardown wait for in-flight work without
+nesting the connection and timer synchronization domains.
 
 The corresponding video edge is removed in `encode_from_queue()`:
 `update_av_sync_delay()` may acquire the generic timer lock, so it executes
@@ -872,21 +850,13 @@ Responsibility is divided as follows:
 | `video-pipeline-cleanup-race` | Native pair publication/retirement, video images/sources, flush/fallback/watchdog generations, `VideoSubregion`, scroll/saved-stream cleanup, terminal connection calculation/CUDA publication, exhaustive muxer close, ordinary EOS intent, and sealing/drain of the upstream base connection encode tail. |
 | `window-source-timer-lifecycle` | Generic `WindowSource` timer leases, callback completion accounting, terminal idempotence, icon timer, and exception-complete generic cleanup. |
 | `wayland-initial-window-state` | Current Wayland buffer format, frame-alpha selector, CSC readiness, popup publication order, and opaque-region/dimension rebinding. |
-| `wayland-subsurface-stream-ownership` | Retained normalized root/child rasters, stable surface identity, authoritative topology, ordered raw RGB32 parent-backing transactions, exact packet ownership and client draw-ACK routing, atomic Cairo/OpenGL staging, native pointer targeting, composite-root acknowledgement, child frame completion, and its live gate. |
+| `wayland-subsurface-stream-ownership` | Composition of Wayland subsurfaces into their toplevel's pixels on the server; no window or video source exists for a child. |
 | Upstream `FrameCallbackModel` (formerly `wayland-empty-damage-throttle`) | Ordinary toplevel frame-callback acknowledgement, pending-damage guard and paced empty acknowledgement; not a fork case. |
 
 The timer case and this case both modify video call sites, but neither is a
 production dependency of the other. The timer case must retain the inherited
 `expire_timer` producer; this case must retain its separate video generations
-and the unlocked A/V-delay update. The subsurface case overlaps
-`xpra/server/source/client_connection.py`: this case seals and drains the upstream connection-wide
-end-callback registry and sole sentinel, while WSSO owns safe packet-enqueue
-notification, composite packet filtering, ordinary-packet priority, and exact
-ACK claims. It also overlaps `xpra/server/source/encoding.py`: WSSO fans generic
-configuration across `all_pixel_sources`, but video encoder cleanup continues
-to traverse only `all_window_sources` because a WSSO child is a direct
-`WindowSource` and cannot own a video pipeline. That type boundary must remain
-intact.
+and the unlocked A/V-delay update.
 
 Refresh or conflict resolution changes only this case's commit: resolve a
 rebase conflict inside it while it is replayed, or add a fixup and run
@@ -937,8 +907,8 @@ It does not:
 - change mmap negotiation, ring/descriptors, or per-packet lease semantics;
   the unchanged upstream mmap code owns its at-end registration;
 - synthesize EOS for an unpublished encoder;
-- create a child decoder identity or own subsurface transaction, packet, ACK,
-  client-backing, input, or frame-callback behavior;
+- create a child decoder identity or own subsurface composition, input, or
+  frame-callback behavior;
 - own generic `WindowSource` timer leases;
 - change Wayland frame-alpha or empty-damage policy;
 - add application-specific production logic; or
@@ -1074,13 +1044,6 @@ inert after closure. Additional controls exercise immediate/timed admission
 failures, a callback queued before rejection, failed Source publication,
 retained pixel totals and active-batch isolation.
 
-The optional pixel-source CUDA propagation control gives each source double
-its normal `cleanup()` boundary. In the complete stack, WSSO's window owner
-also consumes that view during connection close. The control still closes the
-real muxer, joins the worker, requires an empty encode queue and checks exactly
-one shared-context release; incomplete doubles must not turn that legitimate
-cross-case cleanup into a fixture error.
-
 The existing `unit.server.encoder_server_test` also belongs to the focused
 selection. Its cleanup-order control constructs the real factory muxer with
 the connection and encoding subsystems initialized, then closes that muxer.
@@ -1133,8 +1096,7 @@ These profiles prove that the composed lifetime operates with real libyuv,
 libva, Mesa, and client presentation. The focused threaded module remains the
 direct proof for forced constructor, timer, exception, and sentinel
 interleavings. The full-stack `live-wayland-subsurface` gate belongs to the
-subsurface stream case and verifies ordered raw parent-backing composition by
-non-video child sources; it is not a substitute for either hardware profile.
+subsurface case; it is not a substitute for either hardware profile.
 
 For every case validation, the complete stack must pass all nine fixed positive
 stack profiles. Their rendering, RGB/H.264, detach, transport-loss, input,
@@ -1209,9 +1171,6 @@ does not regress unrelated live ownership.
   treat file close as native codec completion.
 - Send EOS only for the stream explicitly or identity-wise being retired, and
   only after successful encoder cleanup.
-- Keep subsurface layer producers outside `WindowVideoSource`; do not add a
-  video EOS hook or defensive video cleanup for a source that cannot own a
-  decoder stream.
 - Keep generic timer callback bodies outside `_timer_lock`; use active-callback
   accounting for cleanup completion.
 - Never call generic timer scheduling while `_video_state_lock` is held.
