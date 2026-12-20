@@ -83,8 +83,7 @@ dimension method is already required by ordinary source construction.
 `window-source-timer-lifecycle` owns production damage/timer admission and
 terminal barriers; this case neither replaces that protocol nor claims to
 cancel every queued diagnostic callback. `video-pipeline-cleanup-race` owns
-native encode resources, and WSSO owns retained surface snapshots and wrapper
-leases. This callback consumes the existing capture contract without changing
+native encode resources. This callback consumes the existing capture contract without changing
 those owners or destroying their borrowed rasters.
 
 ## Commit scope and non-goals
