@@ -16,7 +16,7 @@ from xpra.wayland.server.wlroots cimport (
     wlr_seat_pointer_notify_motion, wlr_seat_pointer_notify_button, wlr_seat_pointer_notify_axis,
     wlr_seat_pointer_notify_enter, wlr_seat_pointer_notify_frame,
     wlr_seat_pointer_notify_clear_focus,
-    wlr_button_state,
+    wlr_surface_surface_at,
     WLR_BUTTON_PRESSED, WLR_BUTTON_RELEASED,
     WL_POINTER_AXIS_VERTICAL_SCROLL, WL_POINTER_AXIS_HORIZONTAL_SCROLL,
     WL_POINTER_AXIS_SOURCE_WHEEL, WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL,
@@ -90,8 +90,9 @@ cdef class WaylandPointer(ListenerObject):
     cdef wlr_surface *focused_surface
     cdef wlr_xdg_surface *focused_xdg_surface
     cdef wlr_pointer_constraint_v1 *active_constraint
-    cdef uint32_t offset_x
-    cdef uint32_t offset_y
+    # from the window coordinates the client sends to those of the focused surface:
+    cdef int offset_x
+    cdef int offset_y
     cdef int last_x
     cdef int last_y
     cdef bint have_last
@@ -173,8 +174,8 @@ cdef class WaylandPointer(ListenerObject):
         self.cursor.x = sx
         self.cursor.y = sy
         # wlr_cursor_warp(self.cursor, NULL, sx, sy)
-        cdef uint32_t relx = sx + self.offset_x
-        cdef uint32_t rely = sy + self.offset_y
+        cdef int relx = sx + self.offset_x
+        cdef int rely = sy + self.offset_y
         wlr_seat_pointer_notify_motion(self.seat, time, relx, rely)
         wlr_seat_pointer_notify_frame(self.seat)
         # requires a device?
@@ -182,27 +183,34 @@ cdef class WaylandPointer(ListenerObject):
 
     def enter_surface(self, uintptr_t xdg_surface_ptr, x: int, y: int) -> bool:
         cdef wlr_xdg_surface *xdg_surface = <wlr_xdg_surface*> xdg_surface_ptr
-        cdef wlr_surface *surface = xdg_surface.surface
-        if not surface:
+        cdef wlr_surface *root = xdg_surface.surface
+        if not root:
             log("surface is NULL")
             return False
-        if not surface.mapped:
+        if not root.mapped:
             log("surface is not mapped")
             return False
+        # the pointer may be over one of the window's subsurfaces:
+        cdef double sx = 0
+        cdef double sy = 0
+        cdef wlr_surface *surface = wlr_surface_surface_at(root, x + xdg_surface.geometry.x,
+                                                           y + xdg_surface.geometry.y, &sx, &sy)
+        if not surface:
+            log("no surface at %i,%i", x, y)
+            return False
+        self.offset_x = <int> sx - x
+        self.offset_y = <int> sy - y
+        if surface == self.seat.pointer_state.focused_surface:
+            return True
         log("enter_surface(%#x, %i, %i) seat=%#x, surface=%#x",
             xdg_surface_ptr, x, y, <uintptr_t> self.seat, <uintptr_t> surface)
-        if self.focused_surface != surface:
-            self.deactivate_constraint()
+        self.deactivate_constraint()
         self.focused_xdg_surface = xdg_surface
         self.focused_surface = surface
-        self.offset_x = xdg_surface.geometry.x
-        self.offset_y = xdg_surface.geometry.y
         self.last_x = x
         self.last_y = y
         self.have_last = True
-        cdef uint32_t relx = x + self.offset_x
-        cdef uint32_t rely = y + self.offset_y
-        wlr_seat_pointer_notify_enter(self.seat, surface, relx, rely)
+        wlr_seat_pointer_notify_enter(self.seat, surface, sx, sy)
         wlr_seat_pointer_notify_frame(self.seat)
         self.activate_constraint()
         return True
