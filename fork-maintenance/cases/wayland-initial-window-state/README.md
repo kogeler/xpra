@@ -31,9 +31,9 @@ reconfiguration. The video resize hook refreshes UI-owned state and rebinds the
 selector before the same damage can enter batching. Encoder reconfiguration
 uses cached values and never reads a GObject model on a worker.
 
-WSSO separately owns normalized retained snapshots, surface identity/topology,
-raw RGB32 transactions and atomic client backing composition. Those raw stages
-bypass this case's ordinary codec/CSC policy. VPC owns video resources and the
+`wayland-subsurface-stream-ownership` composites subsurfaces into their
+toplevel's pixels; the composite carries the toplevel's format and goes
+through this case's ordinary codec/CSC policy like any toplevel image. VPC owns video resources and the
 exact edge-image fanout/handoff; WIS owns whether masks apply to the selected
 coding, not a second fanout implementation.
 
@@ -77,8 +77,7 @@ not reimplemented here.
 The newer upstream main-thread dropped-damage acknowledgement (`c9e167ee48`)
 changes completion dispatch, not alpha admission or map negotiation. Its
 OpenGL viewport fixes and wlroots 0.20 support remain intact in their native
-owners. WSSO adapts the shared renderer's offscreen/presentation distinction;
-WIS introduces no viewport, native ABI or packet-vocabulary workaround.
+owners. WIS introduces no viewport, native ABI or packet-vocabulary workaround.
 
 The remaining necessity follows concrete current paths: the popup commit
 precedes image publication, internal metadata names are unhandled, initial CSC
@@ -100,12 +99,12 @@ negotiation, generic compression, and the video selector:
 | Layer | Responsibility |
 | --- | --- |
 | `xpra/wayland/server/wayland_surface.pyx` | Captures wlroots texture or DMA-BUF content, downloads when required, and maps the native read format to an Xpra pixel format. |
-| `xpra/wayland/server/surface.pyx` | Emits the standalone mapped-toplevel image before its commit/damage event; with WSSO selected, emits a borrowed normalized `surface-snapshot` whose synchronous consumer must copy it. |
+| `xpra/wayland/server/surface.pyx` | Emits the mapped-toplevel image before its commit/damage event. |
 | `xpra/wayland/server/popup.pyx` | Emits popup commit metadata before the separately captured image; the Python bridge must therefore defer popup damage until image publication. |
-| `xpra/wayland/server/subsurface.pyx` | Emits a child image plus logical/native geometry through the standalone route; with WSSO selected, emits one borrowed atomic `subsurface-commit` carrying image, damage, colourspace, geometry, and authoritative tree state together. |
+| `xpra/wayland/server/subsurface.pyx` | Emits a child image plus logical/native geometry. |
 | `xpra/wayland/server/subsystem/window.py` | Creates Wayland models, publishes current format and image, orders popup damage, and performs the map-time refresh. |
 | `xpra/wayland/server/models/window.py` | Owns toplevel/popup properties; `pixel-format` is internal encoding state and `has-alpha` remains public capability. |
-| `xpra/wayland/server/models/subsurface_window.py` | Stores the current child image and its internal format before the child source is damaged; WSSO extends this model with retained normalized snapshots and a content generation. |
+| `xpra/wayland/server/models/subsurface_window.py` | Stores the current child image and its internal format before the child's damage is scheduled. |
 | `xpra/server/window/metadata.py` | Serializes the internal current format for server information requests without adding a client window property. |
 | `xpra/server/source/window.py` | Creates one source per client/window and carries map properties to the source. |
 | `xpra/client/gui/window/backing.py` | Derives backing-specific `encoding.full_csc_modes`, possibly omitting values equal to connection defaults. |
@@ -152,34 +151,12 @@ extracted wrapper format remains the final authority for alpha admission, CSC,
 and pipeline validation. A wrapper which was captured before a later model
 notification is not reinterpreted using that newer model class.
 
-When WSSO is composed in the stack, native toplevel ingest instead emits
-`surface-snapshot`. The synchronous Python callback copies the borrowed,
-already normalized logical raster into the same retained `Window` model and
-publishes its matching internal format before the retained image. Native child
-ingest emits one `subsurface-commit` carrying the borrowed normalized raster,
-authoritative tree generation, geometry, damage, and colourspace together; the
-child facade installs a coherent retained image/format generation before any
-child damage is reconciled. In both routes the native emitter remains the sole
-owner of the borrowed wrapper and frees it after all callbacks return.
-
-WSSO then captures every intersecting root and child wrapper synchronously and
-emits exact uncompressed RGB32 stages. Those stages deliberately bypass this
-case's frame-alpha selector and CSC-readiness barrier, including the root
-stage. The parent remains a `WindowVideoSource` for ordinary root-only damage
-and the generic raw capture machinery, but a composite transaction cannot be
-redirected into picture/video selection without losing its atomicity and
-premultiplied layer semantics.
-
-The shared model seam does not transfer transaction ownership to WIS. For a
-root, WSSO extends `Window.set_image()` with private retained-byte ownership,
-generation counting, clear semantics, and rollback of a partially notified
-replacement; the WIS-owned `pixel-format` update remains part of the same
-publication. For a child, WSSO's retained replacement calls the WIS-owned
-`SubsurfaceWindow.set_image()` seam only after it has copied and normalized the
-borrowed raster. WSSO then exposes topology and schedules transaction damage.
-The combined native tuple, borrow/free lifetime, topology epoch, content
-generation, raw packet set, client staging, and final swap are never WIS
-state.
+When `wayland-subsurface-stream-ownership` is composed, a child's image and
+format are stored in its `SubsurfaceWindow` facade through the same
+`set_image()` seam, and the child's damage becomes damage of its parent's
+area. The parent's model hands out the composite in the toplevel's own format,
+so the parent's `pixel-format` and `frame-has-alpha` stay those of the
+toplevel buffer and this case's selector applies to the composite unchanged.
 
 ## Capability, frame, and client state
 
@@ -228,9 +205,8 @@ FourCC. Readback byte order maps as follows:
 | `DRM_FORMAT_XRGB8888` | `BGRX` |
 
 A known opaque XRGB/XBGR source narrows an alpha-bearing readback to its X
-variant. Unsupported preferred read formats use the existing ABGR fallback;
-WSSO also preserves the known source-format narrowing on that fallback and its
-direct normalized capture route. DMA-BUF readback still publishes a CPU image,
+variant. Unsupported preferred read formats use the existing ABGR fallback.
+DMA-BUF readback still publishes a CPU image,
 not an opaque DMA-BUF token. WIS changes neither native format mapping nor
 capture allocation.
 
@@ -294,23 +270,10 @@ owners.
 ### Subsurface
 
 `SubsurfaceWindow.set_image()` stores the exact child image and its matching
-internal format before the server can damage the dedicated child source. When
-WSSO is composed, the standalone `subsurface_image()` compatibility entry
-point remains the WIS publication route, but native WSSO ingest does not split
-a generation across that event and a later commit. It emits one
-`subsurface-commit`; the replacement helper first copies the borrowed
-normalized raster, then calls the same `set_image()` seam to publish a coherent
-image/format/frame-alpha generation before topology exposure or child damage
-reconciliation. Both models can emit GObject notifications; consumers must not
-mistake an individual notification for acceptance of a complete WSSO snapshot.
-WSSO restores all three cached values and rejects the capture if publication fails.
-
-WSSO does not run the child through `WindowVideoSource` or this case's
-frame-alpha selector: it uses a direct `WindowSource` only to capture exact
-uncompressed RGB32 layers for a connection-owned parent-backing transaction.
-Snapshot retention, content and topology generations, layer order,
-sequence/ACK ownership, client staging, input routing, frame callbacks, and
-child teardown all remain WSSO responsibilities.
+internal format before the server schedules the child's damage: a dedicated
+child source on the clean source, the parent's area when the subsurface case
+composites the child into its parent. Composition, layer order and child frame
+callbacks remain that case's responsibility.
 
 ## Client CSC readiness
 
@@ -351,8 +314,6 @@ and no selected candidate has a client CSC mode
 
 Override-redirect, tray, shadow, popup, and parented subsurface lifecycles do
 not receive the ordinary toplevel map handshake and are not stalled by it.
-WSSO negotiates its independent exact raw-composite capability against the
-parent client backing; it does not borrow this video CSC barrier for children.
 
 When the conjunction holds, `damage()` returns before batching or image
 capture. Once map properties are applied, the existing sequence
@@ -485,11 +446,9 @@ This case adds state ordering but no independent worker or resource owner:
   instances, and encode-worker teardown retain their established owners.
 
 The standalone WIS `surface_image()` and popup routes continue to replace
-`image.free` with `noop` because encode workers may retain those wrappers. WSSO
-does not extend that convention to its root or child callbacks: the native
-emitter owns each borrowed wrapper, and the Python callback makes a synchronous
-retained copy before returning. Neither case weakens the `ImageWrapper`
-locking rules or introduces a zero-copy lifetime.
+`image.free` with `noop` because encode workers may retain those wrappers.
+This case neither weakens the `ImageWrapper` locking rules nor introduces a
+zero-copy lifetime.
 
 Generic timer closure belongs to `window-source-timer-lifecycle`. Codec-pair,
 queued-image, B-frame, and video-subregion cleanup belongs to
@@ -514,12 +473,12 @@ The case commit changes exactly these paths:
 Both new test files carry the required `Copyright (C) 2026 kogeler` notice.
 The case has no downstream dependency: its commit must keep applying alone on
 the clean embedded source and stay removable from `HEAD` (`case-check`). In the
-complete stack its commit follows the VPC and WSSO commits; WSSO overlaps both
-Wayland model paths and the Wayland window subsystem while VPC overlaps
+complete stack its commit follows the VPC and subsurface commits; the subsurface
+case overlaps both Wayland model paths and the Wayland window subsystem while VPC overlaps
 `video_compress.py`; upstream's `FrameCallbackModel` (which replaced the
 retired `wayland-empty-damage-throttle` case) shares the Wayland subsystem and
 `window_test.py`. Complete-stack resolution must preserve this case's
-format/image/damage order, WSSO's retained generation and composition state,
+format/image/damage order, the subsurface case's layers and composition,
 upstream's ordinary-root acknowledgement path, and VPC's video resource
 lifecycle.
 
@@ -528,7 +487,7 @@ Responsibility is split as follows:
 | Case | Owned boundary |
 | --- | --- |
 | `wayland-initial-window-state` | Current format publication, frame-alpha policy, CSC startup barrier, popup damage order, opaque-region/resize rebinding. |
-| `wayland-subsurface-stream-ownership` | Normalized retained snapshots, stable surface identity, authoritative topology and colourspace, ordered raw RGB32 parent-backing transactions, exact packet ownership and client draw-ACK routing, atomic Cairo/OpenGL staging, native input, composite-root acknowledgement, child frame completion, and live subsurface proof. |
+| `wayland-subsurface-stream-ownership` | Composition of subsurfaces into their toplevel's pixels, repaint of changed layers, child frame completion, and live subsurface proof. |
 | Upstream `FrameCallbackModel` (formerly `wayland-empty-damage-throttle`) | Ordinary toplevel frame-callback acknowledgement, pending-damage guard and paced empty acknowledgement; not a fork case. |
 | `window-source-timer-lifecycle` | Generic window-source GLib timer leases and terminal close. |
 | `video-pipeline-cleanup-race` | Codec, video queue, exact disjoint edge fanout, flush/watchdog, and video-subregion resources. |
@@ -593,8 +552,7 @@ It does not:
 - change native DRM format mapping or add zero-copy capture;
 - queue, poll, or replay startup damage;
 - create synthetic map negotiation for non-toplevel surfaces;
-- own subsurface snapshot, topology, transaction, packet/ACK, client-backing,
-  input, frame-callback, or teardown behavior;
+- own subsurface composition, input, frame-callback, or teardown behavior;
 - own codec construction, cleanup, delayed B-frame, or video timer behavior;
 - own the upstream `0x0` model readiness rule or empty-damage pacing; or
 - special-case vkcube, glmark2, GTK, a title, or any application in production
@@ -659,16 +617,15 @@ native-extension stubs. Its case-owned boundaries include:
 - `surface_image()` publishes current format and upstream frame alpha before image;
 - repeated popup format transitions damage only after the matching image and
   format are visible; and
-- a subsurface facade receives its exact image and format before its source is
-  damaged.
+- a subsurface facade receives its exact image and format before its damage is
+  scheduled.
 
 The map-order case uses the constructor-free fixture documented above and
 patches generic base operations only at the terminal boundary. The initial
 damage module separately proves the real signal lifecycle. Existing
 `unit.server.window.compress_test` is also required: the new generic cache
 must preserve upstream capability narrowing, no-frame-property behavior and
-adaptive encoding policy. None of these tests replaces WSSO's native capture,
-snapshot rollback or atomic backing-transaction controls.
+adaptive encoding policy.
 
 The clean tests-only selection must fail non-vacuously at these behavior
 assertions on the frozen source. The patched standalone selection must pass
@@ -732,23 +689,16 @@ WebP or alpha-bearing RGB32; H.264, RGB24, and non-alpha RGB32 are failures.
 Those source screenshots are asynchronous window samples and do not replace
 packet-to-frame-state correlation.
 
-Packet completeness follows the source's allocator, not the selected codec.
-The standalone WIS source retains legacy dense per-window packet IDs. With
-WSSO in the complete stack, the same ordinary primary and auxiliary instead
-share one connection-global allocator, even without an active subsurface.
-The shared [H.264 observer](../../docs/runbooks/live-tests.md#h264-packet-sequence-authority)
-binds that namespace to the frozen selection and exact live connection,
-accounts for every other-window ID through the complete declared-window
-ledger, and requires the sealed startup prefix to match the final history.
-It never renumbers packets or accepts an unexplained gap. The primary's
+Packet IDs are dense per window. The shared
+[H.264 observer](../../docs/runbooks/live-tests.md#h264-packet-sequence-authority)
+never renumbers packets or accepts an unexplained gap; the primary's
 frame-state, crop, VA-API, and pixel proof and the auxiliary's alpha-safe
-picture proof still use their original IDs. WIS owns neither sequence
-allocation nor the separate WSSO raw RGB composition ledger.
+picture proof use those IDs. WIS does not own sequence allocation.
 
 Startup layout, an isolated H.264 packet, a format log, or a fallback picture
 diagnostic is not acceptance. Both profiles run only with the complete stack
 on both endpoints as members of the mandatory nine-profile live suite. The separate
-`live-wayland-subsurface` profile belongs to the subsurface stream case and is
+`live-wayland-subsurface` profile belongs to the subsurface case and is
 not a substitute for either frame-aware hardware profile.
 
 ## Invariants not to simplify
@@ -763,12 +713,8 @@ not a substitute for either frame-aware hardware profile.
 - Preserve the native toplevel order and the distinct popup order; do not add
   duplicate damage to make them look alike.
 - Publish one coherent subsurface image/format generation before child damage,
-  while leaving normalized snapshot retention and raw transaction ownership to
-  the subsurface case; do not invent a separately observable child property
-  order.
-- Keep the standalone WIS `subsurface_image()` publication seam distinct from
-  WSSO's combined native `subsurface-commit`; sharing `set_image()` does not
-  share snapshot, topology, transaction, or callback ownership.
+  leaving composition to the subsurface case; do not invent a separately
+  observable child property order.
 - Preserve the constructor-owned frame signal and its inherited disconnection;
   damage and resize resample through the same generic owner.
 - Never read the model from `init_encoders()` or another protocol/codec worker.
@@ -800,7 +746,7 @@ not a substitute for either frame-aware hardware profile.
 - Do not stall surface classes which never receive the toplevel map handshake.
 - Preserve `ImageWrapper` and encode-queue lifetime ownership.
 - Keep diagnostics to identifiers, format, and policy state; never log pixels.
-- Do not absorb timer, subsurface stream, empty-damage, or codec-cleanup
+- Do not absorb timer, subsurface composition, empty-damage, or codec-cleanup
   ownership into this case commit.
 
 ## Required validation
