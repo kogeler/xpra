@@ -154,10 +154,9 @@ the compositor; there is no new state, lock or callback into Python.
 
 The commit changes `xpra/wayland/server/compositor.pyx` (C block and
 allocator choice) and adds `tests/unittests/unit/wayland/software_allocator_test.py`.
-No dependency: it applies to the upstream base alone. The subsurface
-case (`wayland-subsurface-stream-ownership`) also edits `compositor.pyx`
-(`connect()`/`disconnect()`, `discover_subsurfaces()`, `emit()` snapshotting)
-in unrelated hunks. The keymap case (`wayland-client-keymap-sync`) owns the
+No dependency: it applies to the upstream base alone.
+`x11-client-clipboard-events` also edits `compositor.pyx` in unrelated hunks.
+The keymap case (`wayland-client-keymap-sync`) owns the
 keyboard devices which are torn down before the compositor; neither changes
 renderer, allocator or output ownership. Composed risk: every case which
 captures or encodes surface pixels uses client buffers and texture readback,
@@ -184,7 +183,7 @@ would hide the defect from the only profile which exercises software rendering.
 ## Regression design and clean control
 
 `unit.wayland.software_allocator_test` runs the real compositor in a fresh
-interpreter (as `unit.wayland.subsurface_discovery_test` does) with
+interpreter with
 `XPRA_WAYLAND_GPU=no` and `WLR_RENDERER=pixman`, so the real
 `create_renderer()` → pixman → allocator route is used. It starts the backend,
 takes the real `Output` from the `new-output` signal, resizes it twelve times
