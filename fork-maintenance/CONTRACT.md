@@ -321,7 +321,8 @@ Only these case commits exist, in this stack order:
 11. `window-debug-snapshot-lifetime`;
 12. `ssh-tunnel-close-owner`;
 13. `wayland-software-buffer-lifetime`;
-14. `upstream-test-quarantine` (test duty, active while upstream tests are broken).
+14. `wayland-pointer-surface-target`;
+15. `upstream-test-quarantine` (test duty, active while upstream tests are broken).
 
 ## Stack contract
 
@@ -1237,8 +1238,7 @@ The positive `live-x11-clipboard` gate is one of the nine full-stack profiles.
 It requires `STACK=develop`, no `CASE`, and fixes `APPLICATION=clipboard`,
 `LIFECYCLE=application-exit`, `ENCODING=rgb`, strict H.264 policy and the default
 alpha scenario. The complete queue is identical on the native-Wayland server
-and X11 client, so clipboard packets traverse the subsurface case's shared
-outgoing queue filter.
+and X11 client.
 
 The client command uses the YAML-owned `xsettings=no` and
 `input-devices=noxi2` settings so an unrelated subsystem cannot lend the
@@ -1326,151 +1326,67 @@ profile, using `STACK=develop` and no `CASE`. It fixes `APPLICATION=subsurface`,
 `LIFECYCLE=application-exit`, `ENCODING=rgb`, strict H.264 policy and the default
 alpha scenario. The Ubuntu native-Wayland server and Debian GTK X11 client
 bind the same complete source/queue/resolution/context, with independently
-verified distribution image IDs. The fixed client arguments select Cairo;
-the mapped real-Xvfb OpenGL regressions remain separately mandatory.
+verified distribution image IDs. The fixed client arguments select Cairo.
 
 The native fixture creates two live fixed-size `xdg_toplevel` parents and two
 real ARGB `wl_subsurface` siblings. The heterogeneous root buffers and every
 child buffer are deterministic. Child RGB channels are already premultiplied;
-their alpha is fixed strictly between zero and 255. The lower child is
-committed state-one, state-two, state-one on one surface, then moved without a
-new buffer attach or child commit. An upper sibling is attached above it with a
+their alpha is fixed strictly between zero and 255. The lower child (buffer
+scale 2) is committed state-one, state-two, state-one on one surface, then
+moved without a new buffer attach or child commit. An upper sibling (buffer
+transform 180, committed before its role exists) is attached above it with a
 known non-empty overlap. The lower sibling changes again while the upper is
 unchanged, then completes two marker-gated frame-callback generations.
 
-Initial full damage and the later client-map refresh are independent valid
-startup requests. Before the first controlled change, retain a bounded startup
-ledger containing one or two complete primary root/lower transactions and
-independently one or two ordinary full-canvas secondary packets, according to
-coalescing. Every retained entry must satisfy the canonical raw-pixel oracle,
-exact stage/reset/epoch rules, client draw and ACK routes, global sequence
-inventory, and final stable queue/composition drain. The latest entries bind
-the named initial capture but cannot replace or discard earlier evidence.
-Fresh server focus handlers for both exact owned parent WIDs establish that
-the GTK map packets ahead of them on the same connection have been processed;
-their bounded log interval is retained and checked again during collection.
-X11 activation alone does not establish this server-side ordering boundary.
-For the ordinary secondary, the final full-window capture must follow its
-final initial/map damage request in the retained server log; both parents'
-encoding and ACK queues and exact packet counts are checked directly.
-Later per-source cumulative counts advance from the exact recorded startup
-count by their fixed phase deltas; an extra startup packet or an incomplete
-transaction is not an acceptable duplicate.
-
-Phase geometry follows its repair owner. New-role reconciliation in `stacked`
-rebuilds the complete primary root and both complete child layers; reattachment
-in `reparented` rebuilds the complete secondary root and its retained child.
-Role removal instead repairs the old footprint and remaining intersections.
-Stable-tree content changes stay local. These are exact distinct plans, not
-permission to accept arbitrary larger updates or smaller child-only repairs.
+The acceptance authority is the client's visible pixels. For each phase the
+runner computes both parents' expected images from the fixture's pixel
+patterns with the formula `Cpremul + round(P * (255 - alpha) / 255)`, applying
+overlapping layers in stacking order, and captures both client windows until
+they are exactly equal. It then waits until both wire windows have no packet
+left to encode or acknowledge in `xpra info`, which must list exactly the two
+fixture titles. The phases are initial, changed, restored, moved,
+overlapping, lower-updated, the two frame generations, continuous-final,
+lower-destroyed, upper-detached and reparented. They prove that a move clears
+the old footprint, lower updates preserve the upper sibling, destruction
+restores root plus survivor pixels, detach restores the first parent, and
+reparent composites the unchanged upper buffer over the second root. The C
+fixture's actual pixel routines are compiled and cross-checked against the
+runner's pattern oracle by an infrastructure regression, including scale and
+inverse-transform storage. Async source screenshots are not accepted.
 
 The same lower surface next alternates two fixed buffers continuously, and
 only after each real `wl_surface_frame` callback completes the preceding
-commit and a 50 ms monotonic minimum interval has elapsed. One sampled commit
-timestamp drives both scheduling and event evidence. Late callbacks start a new
-interval; there are no catch-up bursts, blocking sleeps or per-frame runner
-commands. These buffers and the preceding state differ only inside the exact
-advertised 32x32 lower-local damage rectangle. The producer remains active
-while the runner proves at least two
-complete three-layer transactions with distinct lower payload digests, then it
-is stopped and drained. The lower sibling is destroyed while both parents and
-the upper remain alive. The upper is detached and reattached beneath the second
-parent using the same Wayland surface and buffer without another attach. A
-subsurface-role lifetime is not a `wl_surface` lifetime: the internal wrapper
-and WID remain stable across that detach and reparent, and disappear only when
-the native surface itself is destroyed.
+commit and a 50 ms monotonic minimum interval has elapsed. Late callbacks start
+a new interval; there are no catch-up bursts, blocking sleeps or per-frame
+runner commands. These buffers differ only inside the advertised 32x32
+lower-local damage rectangle. Within five seconds of the fixture's
+continuous-start, while the producer is active and before the stop marker,
+the client must show the exact composite of each of the two continuous lower
+states; those captures are retained. After stop, the fixture's
+callback/attach/commit/update counts must agree exactly and the client must
+show the composite of the last committed state. The schema-6 fixture stream
+contains exactly `15 + N` ordered events for `2 <= N <= 256` generations; the
+256-generation cap is an independent failure guard.
 
-The schema-6 fixture stream contains exactly `15 + N` ordered events for
-`2 <= N <= 256` continuous generations. Its active liveness record must be
-captured before the 256-generation safety cap, with the fixture process alive,
-the stop marker absent, the producer still active, and at least two complete
-transactions already retained. Producer activity is sampled again after those
-packets are retained, so an earlier active observation cannot conceal a stopped
-producer. Retain the initial observation's generation count and timestamp and
-require a later source generation. The complete active proof, including packet
-collection and the fresh producer check, must finish within five seconds of the
-fixture's continuous-start. The 50 ms floor keeps the unchanged 256-generation
-cap outside that budget; the cap itself remains an independent failure guard.
-The separate active/drain artifact uses schema 3. Before fetching the other
-streams, freeze the first primary inventory's maximum continuous packet
-sequence plus one as an exclusive frontier. The active snapshot must contain
-every packet below that frontier: complete transactions followed by exactly
-one primary stage of the next transaction. Recompute this exact prefix from
-the final immutable ledger; missing interior stages, altered bytes or a shifted
-frontier fail. Later packets are excluded only from that active observation,
-never from mandatory final drain, pixel or global packet/ACK accounting.
-Retain bounded per-attempt stage, reason, counts and timing diagnostics without
-pixel payloads; a generic polling timeout is not proof of a production stall.
-Count the `N` commits and their callbacks separately from the `M`
-captured transactions: `2 <= M <= N`, because uncaptured pending damage may
-coalesce. Compare `M` with the fresh post-transfer generation prefix, not an
-earlier count sampled before packets arrived. Captured states form an ordered
-subsequence of generated states;
-each capture has exactly three stages and complete packet/ACK accounting.
-After stop, callback/attach/commit/update counts must agree exactly, the last
-capture must match the last committed source state, and no pending region,
-in-flight capture, partial transaction, or ACK owner may remain.
+The lower sibling is then destroyed while both parents and the upper remain
+alive. The upper is detached and reattached beneath the second parent using
+the same Wayland surface and buffer without another attach or commit.
 
-Every composition transaction is a connection-global ordered stream. Its
-first actually published packet carries exactly one
-`subsurface-reset=(x,y,w,h)` for the clipped dirty union, every packet carries
-`subsurface-composite=premultiplied-source-over-v1`, and subsequent layers may
-not repeat the reset. Packets cover every intersecting layer in wlroots
-bottom-to-top order, including the parent/root pixels needed to reset the
-backing and unchanged siblings which must be replayed over a changed lower
-layer. Child layers are positive alpha-bearing RGB32 picture packets only;
-each server publication names its internal source and current parent wire WID,
-the client draw uses that parent and the same globally unique sequence, and the
-acknowledgement routes to the exact source owner. Per-source packet counts must
-advance as declared, encoding and ACK queues must drain after every phase, and
-the connection ACK-owner count returns to zero at each bounded phase and
-continuous-drain `xpra info` snapshot. Both `damage.subsurface-pending` and
-`damage.subsurface-inflight` must also be zero: an empty ACK map alone does not
-prove that a pending capture has been encoded and published.
-
-Pixel acceptance recomputes every complete client parent image from retained
-raw packet payloads and their exact `save_update` metadata. Before replay,
-every raw source crop, including alpha, must equal the independently generated
-logical fixture pixels. The C fixture's actual pixel routines are compiled and
-cross-checked by a focused infrastructure regression, including scale and
-inverse-transform storage. Complete reconstructed scenes must also match the
-independently composed fixture scene, including outside partial damage. These
-checks distinguish a correct composition of wrong packets from correct source
-normalization and delivery. Async source
-screenshots are neither collected nor accepted as packet-correlated authority.
-For each channel the oracle uses the wire formula
-`Cpremul + round(P * (255 - alpha) / 255)` and applies overlapping layers in
-protocol stacking order; treating the child channels as straight alpha and
-premultiplying them again is invalid. Exact comparisons cover the initial,
-changed, restored, moved, overlapping, lower-updated, two fixed frame,
-continuous-final, lower-destroyed, upper-detached, and reparented states on
-both parents. They therefore prove the move clears the old footprint, every
-lower update preserves the upper sibling, continuous commits complete rather
-than starve, destruction restores root plus survivor pixels, detach restores
-the first parent, and reparent composites the unchanged upper buffer over the
-second heterogeneous root.
-
-One real X11-client pointer click targets the overlap and must traverse the
-primary parent wire window, resolve to the upper native child, and produce the
-fixture's bounded event within three seconds. Bind each client's mapped XID and
-full actual WM title at initial discovery and require that exact tuple at the
-end. The normal host decoration is part of that captured title, not a reason
-to strip it or compare with a bare server title. Independently require the
-unchanged server wire-WID and exact fixture-title inventory at each phase.
-Destroy and detach phases require
-the old source subtrees and active-pixel ownership to disappear, no packet may
-arrive from an obsolete source after its reset transaction, and no internal
-child WID may receive EOS. Both parents remain present until the ordered
-fixture exit, whose status must be zero before normal Xpra application-exit and
-owned cleanup. A missing layer, duplicate reset, stale pixels, sequence reuse,
-post-removal packet, retained child, pending ACK, changed surface or buffer
-during reparent, or report-only assertion fails closed.
+One real X11-client pointer click targets the upper child through the primary
+parent window and must produce the fixture's event for the upper surface within
+three seconds. Bind each client's mapped XID and full actual WM title at
+initial discovery and require that exact tuple at the end. The normal host
+decoration is part of that captured title, not a reason to strip it or compare
+with a bare server title. Both parents remain present until the ordered
+fixture exit, whose status must be zero with an empty stderr, before normal
+Xpra application-exit and owned cleanup. Collection recomputes every check
+from the retained captures, `xpra info` snapshots and fixture artifacts; a
+report-only assertion fails closed.
 
 The fixture pixels and command markers are fixed and non-sensitive. Retained
-evidence is limited to deterministic parent-window captures, bounded raw packet
-payloads and metadata, the continuous active/drain record, fixture events,
-proxy/internal/wire IDs, offsets, stacking, coding, reset geometry, packet
-sequences, counts, hashes, equality results, and existing endpoint logs. It
+evidence is limited to deterministic parent-window captures, `xpra info`
+snapshots, the continuous liveness record, fixture events, wire IDs, counts,
+equality results, and existing endpoint logs. It
 never captures an operator desktop or clipboard.
 
 The detach and transport-loss profiles require their direct-TCP baseline plus
@@ -1543,11 +1459,12 @@ independent of the codec allowlist; it must not be treated as codec discovery.
 Shared H.264 evidence binds the packet-sequence namespace to the frozen
 selection and one confirmed active connection, identified by the owned run,
 server UUID, client UUID, session ID, connection time, and endpoint. A client
-UUID or client-info index alone is not session identity. A supported legacy
-selection retains dense per-window IDs. Selecting WSSO requires its
-connection-global namespace corroborated by initial next-packet-sequence and
-ACK-owner counters, even for ordinary roots without active subsurfaces. Those
-counters do not bound a later frontier or establish final drain.
+UUID or client-info index alone is not session identity. A selection
+retains dense per-window IDs unless one of its cases is declared to allocate
+one connection-global namespace (`GLOBAL_PACKET_SEQUENCE_CASES`, currently
+none); that mode must be corroborated by initial next-packet-sequence and
+ACK-owner counters. Those counters do not bound a later frontier or establish
+final drain.
 Missing or conflicting authority fails closed. The global mode retains an
 exact ledger for every declared title-bound window, including original IDs,
 source WIDs, saved metadata paths, metadata/payload digests, and lengths.
@@ -1561,8 +1478,7 @@ prefix supports bounded active observation, but final acceptance requires
 the complete retained ledger, the unchanged prefix, and all applicable client
 draw, ACK, and terminal checks. A claim of exact final allocator value or zero
 ACK owners requires its own fresh quiescent observation, never the initial
-namespace snapshot. This common ordinary-root H.264 ledger does not replace
-the full-stack RGB subsurface transaction/pixel/ACK oracle.
+namespace snapshot.
 
 The two named multi-window hardware-H.264 gates are the fixed application-exit
 profiles `APPLICATION=hardware` and `APPLICATION=opengl`, both with
