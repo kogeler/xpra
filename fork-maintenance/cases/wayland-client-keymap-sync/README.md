@@ -656,9 +656,10 @@ This case has no semantic dependency on another production case and declares
 the native `wayland` gate itself. Its commit must apply and test standalone
 (`case-check`, `CASE=wayland-client-keymap-sync`). In the `develop` stack it
 nevertheless follows the `wayland-subsurface-stream-ownership` and
-`wayland-initial-window-state` commits. These cases touch
-`xpra/wayland/server/subsystem/window.py` and the shared Wayland test boundary;
-WSSO additionally overlaps `wlroots.pxd` and the pointer subsystem.
+`wayland-initial-window-state` commits, which touch
+`xpra/wayland/server/subsystem/window.py` and the shared Wayland test boundary.
+The later `wayland-pointer-surface-target` commit overlaps `wlroots.pxd` and
+the pointer subsystem.
 
 `WaylandWindowServerFocusTest` must remain a top-level class alongside the
 initial-state and upstream frame-callback test classes after the whole stack is applied.
@@ -677,13 +678,13 @@ The shared paths have this strict semantic split:
 | `wayland-client-keymap-sync` | Keyboard RMLVO/device ABI, shared-seat map ownership, focus-source attribution, readonly/recording arbitration, group-aware key delivery, and source-tagged modifiers. |
 | `wayland-initial-window-state` | Current buffer format, frame-alpha publication, popup initial damage ordering, and video-selector inputs; it does not select or mutate the keyboard device. |
 | Upstream `FrameCallbackModel` | Ordinary toplevel frame-callback pacing and empty-damage acknowledgement (formerly `wayland-empty-damage-throttle`); it does not own focus or input translation. |
-| `wayland-subsurface-stream-ownership` | Surface-tree ABI declarations, native pointer leaf targeting, topology, child frame completion, and parent-backing composition; it preserves the keyboard focus and modifier hooks already installed in the subsystem. |
+| `wayland-subsurface-stream-ownership` | Composition of subsurfaces into their toplevel's pixels and child frame completion; it does not touch keyboard focus or modifiers. |
+| `wayland-pointer-surface-target` | Pointer focus on the surface under the pointer, after this case's modifier hook in the pointer subsystem. |
 
-Conflict resolution must keep both keyboard and surface-tree Cython
-declarations and must not infer keyboard ownership from WSSO's pointer focus
-WID. Likewise, the keymap case must not acquire buffer, frame-callback, or
-subsurface transaction ownership merely because those behaviors meet in the
-same server subsystem classes.
+Conflict resolution must keep both keyboard and pointer Cython declarations,
+and keyboard focus must not follow the pointer's surface. Likewise, the keymap
+case must not acquire buffer, frame-callback, or subsurface ownership merely
+because those behaviors meet in the same server subsystem classes.
 
 That focus test runs under the native gate, but its autospec signature trap
 requires `focused-cython` during development and `full-cython` for final
