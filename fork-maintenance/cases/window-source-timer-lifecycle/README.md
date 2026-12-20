@@ -112,7 +112,7 @@ subclass producer, GLib, and connection teardown:
 
 | Layer | Responsibility |
 | --- | --- |
-| `xpra/server/window/compress.py` | Owns the timer lock and condition, active-callback count, terminal epoch, named leases, generic timer producers and callbacks, optional packet-registry handoff, and the ordered `WindowSource.cleanup()` tail. |
+| `xpra/server/window/compress.py` | Owns the timer lock and condition, active-callback count, terminal epoch, named leases, generic timer producers and callbacks, and the ordered `WindowSource.cleanup()` tail. |
 | `xpra/server/window/windowicon.py` | Owns icon discovery and encode-thread handoff; it borrows the containing `WindowSource` timer API when present and preserves a standalone-mixin fallback. |
 | `xpra/server/window/video_compress.py` | Contains a non-video-region path which schedules the inherited generic `expire_timer`; it must use the base lease API even though the caller is a `WindowVideoSource`. |
 | `xpra/server/source/window.py` | Removes per-window sources and calls their terminal cleanup. |
@@ -141,7 +141,6 @@ wrapped callback
   -> decrement the count and notify waiters in finally
 
 cleanup
-  -> deactivate optional connection packet ownership without _timer_lock
   -> close the epoch and detach every lease under _timer_lock
   -> destroy all already-published GLib Source objects
   -> wait on the condition until every claimed callback has returned
@@ -307,43 +306,28 @@ later encode barrier. The handoff keeps the current unconditional
 
 ## Terminal cleanup ordering
 
-The first call to `WindowSource.cleanup()` deactivates an optional
-connection-level damage-packet registration before it enters timer ownership.
-That callback is discovered structurally, so this base case remains usable
-without the subsurface case. `_cleanup_owner` identifies the thread responsible
-for the whole terminal pass, not merely its packet prerequisite. Concurrent
-cleanup callers wait until that owner publishes `_cleanup_complete`, so a
-caller returning into connection teardown cannot overtake the encode-ended
-tail. The prerequisite is additionally marked by `_damage_unregistering`.
-A successful call replaces the hook with `noop`; a throwing
-call clears only the in-progress prerequisite and deliberately leaves the
-terminal transition unclaimed so one waiter or a later explicit cleanup can
-retry it. WSSO unregister uses the corresponding active-operation fence: it
-prevents new packet/ACK claims, waits for already claimed work, and invokes
-source callbacks only after releasing the connection condition.
+`_cleanup_owner` identifies the thread responsible for the whole terminal
+pass of `WindowSource.cleanup()`. Concurrent cleanup callers wait until that
+owner publishes `_cleanup_complete`, so a caller returning into connection
+teardown cannot overtake the encode-ended tail.
 
-Cleanup then closes timer ownership before any operation which can cancel
+Cleanup closes timer ownership before any operation which can cancel
 damage, reset fields, or queue final encode work. Calls after completion are
 no-ops. The owning call attempts all of these steps in order:
 
-1. unregister optional connection packet ownership outside `_timer_lock`;
-2. close the timer epoch and detach every lease atomically;
-3. destroy every published GLib source and wait for all claimed callbacks;
-4. run the icon mixin cleanup;
-5. cancel all damage through the most-derived `cancel_damage()` implementation;
-6. log the final encoding totals;
-7. reset reusable policy fields without reopening the timer lifecycle;
-8. release mmap and batch configuration state; and
-9. enqueue the existing unconditional `encode_ended` barrier.
+1. close the timer epoch and detach every lease atomically;
+2. destroy every published GLib source and wait for all claimed callbacks;
+3. run the icon mixin cleanup;
+4. cancel all damage through the most-derived `cancel_damage()` implementation;
+5. log the final encoding totals;
+6. reset reusable policy fields without reopening the timer lifecycle;
+7. release mmap and batch configuration state; and
+8. enqueue the existing unconditional `encode_ended` barrier.
 
-After the packet-registry prerequisite succeeds, cleanup records the first
-exception but continues through every later owned step. Additional exceptions
-are logged with their tracebacks, and the first one is re-raised after the
-encode barrier has been attempted. Retrying `cleanup()` cannot repeat that
-committed terminal pass or resurrect timers. The deliberately retryable
-packet-registry prerequisite is the only pre-terminal exception: it has not
-yet transferred ownership, so treating it as completed would permit timers to
-close while packet publication remained live.
+Cleanup records the first exception but continues through every later owned
+step. Additional exceptions are logged with their tracebacks, and the first
+one is re-raised after the encode barrier has been attempted. Retrying
+`cleanup()` cannot repeat that committed terminal pass or resurrect timers.
 
 Reentry on the cleanup owner's thread returns to that outer owner rather than
 waiting on itself. A cleanup request originating inside an active timer body
@@ -355,11 +339,8 @@ wait for the callback instead. Interrupts while waiting are retained and
 reported after the ownership boundary, not used to release window resources
 under a still-running callback.
 
-The request bit remains set until timer closure has committed. If the optional
-packet-unregister prerequisite raises during deferred cleanup, its retryable
-state does not admit fresh timers or callback bodies in between attempts.
-Successful retry closes the same lifetime and clears the request; it does not
-create a new timer epoch for use.
+The request bit remains set until timer closure has committed; closure does
+not create a new timer epoch for use.
 
 Callback failure and deferred-cleanup failure are separate outcomes. The
 wrapper always balances the active callback and attempts any deferred terminal
@@ -376,18 +357,15 @@ encode queue.
 ## Threading and lock order
 
 Timer reservation, callback claim, cancellation, and close use only the
-per-source `_timer_lock`. GLib source construction, attachment, destruction, the
-optional connection unregister callback, and every application callback body
-run outside that lock. The condition uses the same lock only to publish and
+per-source `_timer_lock`. GLib source construction, attachment, destruction, and every application
+callback body run outside that lock. The condition uses the same lock only to publish and
 wait for `_active_timer_callbacks`. This avoids holding a Python ownership lock
 across external source registration/removal or arbitrary packet and encoding
 work while lease identity still makes publication exact.
 
 A callback may reserve another generic timer or enter packet publication after
-it has claimed its lease and released `_timer_lock`. WSSO claims an ACK owner
-and active operation under the connection condition, releases it before
-calling `damage_packet_acked()`, then reacquires it only to finish the active
-operation. Neither direction carries one ownership lock into the other domain.
+it has claimed its lease and released `_timer_lock`, so no ownership lock is
+carried into the packet domain.
 Terminal cleanup waits only after it has closed new publication under its own
 lock and released external locks.
 
@@ -413,21 +391,9 @@ both touch the video source. The base case must not absorb codec-pair, B-frame,
 encode-queue, or `VideoSubregion` lifecycle changes merely to avoid that
 overlap.
 
-The complete stack also contains `wayland-subsurface-stream-ownership`. Its
-internal `SubsurfaceWindowSource` derives directly from `WindowSource`, so it
-inherits this terminal timer lifetime, but active raw composition suppresses
-the child's ordinary auto-refresh producer. WSSO separately owns its
-connection-level composition idle callbacks and per-stage watchdogs, together
-with damage deferral, capture, packet publication, exact client draw-ACK
-routing, client staging, topology, native input, composite-root acknowledgement,
-and child `frame_done()`/flush. Upstream separately owns ordinary
-non-composite toplevel empty-commit pacing. This case owns only the generic
-named timer leases present on each source through base inheritance.
-
-Both timer lifecycle and WSSO modify `compress.py`. The timer case owns leases,
-callback claims, and terminal timer cleanup there; WSSO owns damage deferral,
-raw capture, packet construction/publication hooks, sequence/ACK integration,
-and composite metadata.
+In the complete stack, `wayland-subsurface-stream-ownership` composites
+Wayland subsurfaces into their toplevel's pixels and creates no window source
+for a child; it does not change `compress.py`.
 
 The pure-Python module is also compiled by the `CYTHONIZE_MORE` upstream leg.
 Declare the callback's typed exception locals before its `try` / `finally`,
@@ -454,7 +420,6 @@ The production patch owns:
   cancellation, and close;
 - active-callback accounting and terminal condition waiting with callback
   bodies outside the ownership lock;
-- an optional, exactly-once packet-registry deactivation before timer close;
 - migration of all generic timer producers and their inherited video expiry
   producer;
 - icon timer integration, duplicate-handoff prevention, and explicit mixin
@@ -495,18 +460,9 @@ than relying on source-text inspection:
   rejected or removed by terminal close;
 - a stronger synthetic external-lock interleaving can cancel a timer while a
   timer callback concurrently enters packet publication without a lock cycle;
-  production WSSO draw-ACK handling releases its connection condition before
-  invoking the source callback;
-- optional damage-packet ownership is deactivated before timer closure and is
-  not invoked twice after success;
-- concurrent cleanup calls serialize that packet-registry handoff rather than
-  executing it twice; a failing handoff leaves the pre-terminal prerequisite
-  retryable and the successful retry owns the only terminal pass;
 - competing cleanup callers wait for the entire owned tail, while same-thread
   cleanup reentry and nested callback-requested teardown do not wait on
   themselves;
-- a callback-requested close keeps timer admission shut across a failed
-  packet-unregister prerequisite and its explicit successful retry;
 - callback failure remains the primary exception when deferred cleanup also
   fails, while later cleanup steps and the encode barrier are still attempted;
 - interrupted waiters retain callback/resource ownership until the active
@@ -554,9 +510,7 @@ attachment race without calling a newly added helper. A missing private lease
 API in the additional implementation-specific tests is not negative proof;
 neither are import, fixture or unrelated-module errors. The patched standalone module then
 proves the atomic case, and the same module through `stacks/develop` proves its
-composition with the adjacent video and subsurface cases. WSSO's separate
-connection-owned idle/watchdog regressions belong to its focused module and do
-not enlarge this lease registry.
+composition with the adjacent video case.
 
 ## Live boundary
 
@@ -607,7 +561,7 @@ with the [case-commit](../../docs/runbooks/case-commits.md) and upstream-test
 interfaces. During development, retain a non-vacuous tests-only control and
 run the complete
 `unit.server.window.compress_test` module immediately after an atomic timer
-edit. Include affected upstream modules and the VPC/WSSO composed regressions
+edit. Include affected upstream modules and the VPC composed regressions
 when their shared lifecycle changes. Verify the real compiled callback path
 when Cythonization semantics are involved; bytecode compilation is insufficient.
 

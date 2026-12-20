@@ -29,5 +29,4 @@ connection lifecycle.
 There is no isolated live product for this case. All nine complete-stack profiles
 exercise real shutdown, detach, transport loss, rendering, and video, but do
 not replace the focused publication and callback interleavings. Video-only
-sources belong to VPC; connection-owned composite idles and watchdogs belong
-to WSSO. Neither registry is a generic timer fixture here.
+sources belong to VPC and are not a generic timer fixture here.
