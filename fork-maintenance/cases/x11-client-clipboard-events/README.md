@@ -1288,7 +1288,7 @@ live case below.
 The RGB-based `live-x11-clipboard` profile is one of nine mandatory full-stack
 profiles. Its wrapper requires `STACK=develop` and rejects every `CASE`.
 Both the Debian 13 X11 client and Ubuntu 26.04 native-Wayland server use the
-complete stack, including the subsurface packet filter. For any case validation
+complete stack. For any case validation
 run `live-all STACK=develop RUN=<fresh-prefix>` and require `live-suite-check`;
 isolated live products are forbidden. Both builds include clipboard support.
 The client runs with YAML-owned `xsettings=no` and
