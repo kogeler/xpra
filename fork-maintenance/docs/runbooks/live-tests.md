@@ -676,55 +676,14 @@ the gate pass. Revalidate this boundary through the full nine-profile suite.
 
 ## H.264 packet-sequence authority
 
-Choose the packet namespace from the frozen selected source and corroborating
-runtime identity, never from the presence of a numerical gap. The current
-source allocates damage packet IDs per window and each saved window history
-must remain positive, ordered, and numerically dense. A case listed in
-`GLOBAL_PACKET_SEQUENCE_CASES` (currently none) would make every window use
-one connection allocator. The shared H.264 observer admits that
-connection-global namespace only with one confirmed active connection bound
-to the owned run, server UUID, client UUID, session ID, connection time, and
-endpoint. A client UUID may recur across runs; it and a client-info index are
-not sufficient session identity. Actual initial
-`damage.next-packet-sequence` and `damage.ack-owners` values corroborate the
-namespace only. They neither limit a later observation frontier nor prove
-terminal drain. Source selection and runtime state must agree; absent or
-conflicting authority fails closed rather than triggering a compatibility
-fallback.
-
-For the connection-global namespace, retain an exact ledger across all
-declared, title-bound ordinary windows of the profile. Keep each original
-packet sequence and source WID, saved metadata path, metadata/payload digests,
-and payload length. The ordered projection onto one window may have a gap
-only when every intervening ID is accounted for by a packet of another
-declared window in the same verified ledger. A merely increasing list, a
-renumbered list, an unrelated window's counter, or an undeclared producer
-cannot establish completeness. Duplicate global IDs, a missing primary
-packet, or an unexplained connection-wide hole fails the gate.
-This is an exact-accounting requirement for the controlled profile, not a
-general protocol guarantee that every reserved ID is published. Production
-may consume an ID for cancelled stale work; do not change that behavior or
-reuse the ID merely to make a trace numerically dense.
-
-Seal a bounded startup prefix before using it as active-stream evidence.
-Artifact reads from different window streams need not be simultaneous; the
-explicit frontier determines which complete prefix is being checked. Final
-acceptance requires the complete retained declared-window history, an exact
-match for the sealed prefix, and all applicable client draw, ACK, and terminal
-checks. Do not infer a final allocator value or zero ACK owners from the
-initial namespace snapshot; either claim needs an actual fresh quiescent
-observation.
-Later packets cannot be discarded by choosing an earlier successful prefix.
-The existing final encoder/decoder shutdown checks remain separate; their
-narrow terminal-frame exception does not excuse a ledger omission.
-
-All per-window H.264 consumers use this same namespace authority: startup and
-IDR selection, damage groups, stimulus intervals, full stream suffixes, and
-client packet-chain checks. They retain the actual IDs rather than generating
-surrogate per-window sequences. H.264 context frame indexes remain contiguous;
+Damage packet IDs are allocated per window. Each saved window history must
+remain positive, ordered, and numerically dense; a gap is never attributed to
+another window. Every H.264 consumer (startup and IDR selection, damage
+groups, stimulus intervals, full stream suffixes and client packet-chain
+checks) uses the actual IDs. H.264 context frame indexes remain contiguous;
 storage bucket indexes and each descending `flush` countdown remain exact.
-The codec, frame-alpha, crop/edge, hardware, and pixel requirements do not
-change when another owned window interleaves a packet.
+Production may consume an ID for cancelled stale work; do not change that
+behavior or reuse the ID merely to make a trace numerically dense.
 
 The client draw log may bracket the decode/ACK callback with backing-lifetime
 callbacks from the complete stack. Identify exactly one
@@ -768,13 +727,10 @@ way. The report records `superseded_sequences` and `presented_sequence`. A
 successor outside the matched stream, a broken successor chain or an
 intervening presentation fails closed.
 
-The frozen host runner computes this ordinary-root H.264 ledger from the saved
-packet metadata and payloads. It records readiness and profile-owned baseline/
-stimulus cuts in `h264-sequence-observations.json`, then rebuilds the ledger
-from the final artifact inventory and checks the retained prefixes and tails.
-Named-job collection independently
-verifies the frozen source/input/harness provenance, artifact digests and report
-embedding; it does not independently replay this H.264 ledger's semantics.
+The frozen host runner checks these H.264 packets from the saved packet
+metadata and payloads of the final artifact inventory. Named-job collection
+independently verifies the frozen source/input/harness provenance, artifact
+digests and report embedding; it does not independently replay these checks.
 Neither a report boolean nor a
 reinterpretation of an old negative run replaces the required positive runtime
 observation.
@@ -1064,10 +1020,8 @@ Each opaque primary's first saved `window.info` is explicitly an initial
 snapshot and must report `BGRX` or `RGBX`; it is not final/per-frame evidence.
 Every exact-window `video` frame-state record must remain `BGRX`/`RGBX` with
 `want-alpha=False`. The saved packet history must have positive sequence
-numbers in recorded order and be complete in its
-[verified namespace](#h264-packet-sequence-authority): dense per window for
-the legacy allocator, or an exact window projection of the complete owned
-connection ledger when WSSO is selected. Rounded damage-time directories are
+numbers in recorded order and be dense per window
+([packet IDs](#h264-packet-sequence-authority)). Rounded damage-time directories are
 storage buckets, not group identity: several real damage groups may share one
 millisecond bucket. Delayed video may publish after newer non-video damage,
 so directory timestamps do not order packets. The descending `flush` countdown

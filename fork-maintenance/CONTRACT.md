@@ -1456,29 +1456,11 @@ restore alpha already discarded by H.264, repair server codec cleanup, or
 satisfy the direct hardware-presentation gate. CSC-module selection is also
 independent of the codec allowlist; it must not be treated as codec discovery.
 
-Shared H.264 evidence binds the packet-sequence namespace to the frozen
-selection and one confirmed active connection, identified by the owned run,
-server UUID, client UUID, session ID, connection time, and endpoint. A client
-UUID or client-info index alone is not session identity. A selection
-retains dense per-window IDs unless one of its cases is declared to allocate
-one connection-global namespace (`GLOBAL_PACKET_SEQUENCE_CASES`, currently
-none); that mode must be corroborated by initial next-packet-sequence and
-ACK-owner counters. Those counters do not bound a later frontier or establish
-final drain.
-Missing or conflicting authority fails closed. The global mode retains an
-exact ledger for every declared title-bound window, including original IDs,
-source WIDs, saved metadata paths, metadata/payload digests, and lengths.
-Each gap in a per-window projection must be explained by the exact packets of
-another declared window; duplicates, undeclared producers, missing packets,
-and unexplained global holes fail this controlled profile. Reserved but
-unpublished IDs remain valid production behavior; acceptance accounting does
-not authorize changing cancellation or reusing IDs. IDs are never renumbered.
-A sealed startup
-prefix supports bounded active observation, but final acceptance requires
-the complete retained ledger, the unchanged prefix, and all applicable client
-draw, ACK, and terminal checks. A claim of exact final allocator value or zero
-ACK owners requires its own fresh quiescent observation, never the initial
-namespace snapshot.
+Shared H.264 evidence uses the damage packet IDs of each window: every saved
+window history must be positive, ordered and numerically dense. A gap is never
+explained as another window's packet. Reserved but unpublished IDs remain valid
+production behavior; acceptance accounting does not authorize changing
+cancellation or reusing IDs. IDs are never renumbered.
 
 The two named multi-window hardware-H.264 gates are the fixed application-exit
 profiles `APPLICATION=hardware` and `APPLICATION=opengl`, both with
