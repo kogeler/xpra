@@ -24,10 +24,7 @@ by those production owners, not manually copied into the fixture.
 
 Retain non-vacuous tests-only clean controls for both modules, run their
 complete standalone patched selection, and repeat both through
-`stacks/develop`. The stack must also run the generic timer and WSSO focused
-modules. VPC stops the connection's calculation producer; WSSO independently
-borrows each exact pixel source during calculation and bandwidth callouts so
-individual removal is safe while the connection stays live.
+`stacks/develop`. The stack must also run the generic timer focused module.
 
 Each module runs an existing-API control first, with identical fail-fast in
 all modes: native `add_video_refresh()` dispatch, then reinitialization after
