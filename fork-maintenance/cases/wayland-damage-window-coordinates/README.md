@@ -20,9 +20,11 @@ first characters, the old cursor and the old border remain until the whole
 window is repainted. Applications with server-side decorations and no margins
 are not affected.
 
-`live-wayland-keyboard` catches it: `final_pixels.server_frame_matches_client`
-compares the client window with the frames the server saved, and its GTK entry
-is updated partially with every key. On source `a07b426259` the damage of the
+`live-wayland-keyboard`, `live-x11-clipboard`, `live-xpra-detach` and
+`live-xpra-transport-loss` catch it: their GTK fixtures update parts of the
+window, and `final_pixels.server_frame_matches_client` requires the client
+window to equal a frame which the server saved. On source `a07b426259` no
+frame of these runs was ever equal. In the keyboard run the damage of the
 entry was `(54, 137, 664, 135)` where the entry is at `(28, 114)`.
 
 ## Embedded-source context

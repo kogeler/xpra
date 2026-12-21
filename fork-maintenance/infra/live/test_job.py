@@ -9808,9 +9808,9 @@ class LiveTransportProfileTest(unittest.TestCase):
 
     def test_pixel_tolerance_is_scoped_to_the_owning_profile(self) -> None:
         self.assertEqual(live_run.pixel_error_limit("zed", "rgb"), 0.0)
-        self.assertEqual(live_run.pixel_error_limit("clipboard", "rgb"), 1.0)
-        self.assertEqual(live_run.pixel_error_limit("gtk", "rgb"), 1.0)
-        self.assertEqual(live_run.pixel_error_limit("keyboard", "rgb"), 1.0)
+        self.assertEqual(live_run.pixel_error_limit("clipboard", "rgb"), 0.0)
+        self.assertEqual(live_run.pixel_error_limit("gtk", "rgb"), 0.0)
+        self.assertEqual(live_run.pixel_error_limit("keyboard", "rgb"), 0.0)
         self.assertEqual(live_run.pixel_error_limit("hardware", "h264"), 15.0)
         self.assertEqual(live_run.pixel_error_limit("opengl", "h264"), 15.0)
         self.assertEqual(live_run.pixel_error_limit("vkcube", "rgb"), 0.0)
@@ -9927,6 +9927,50 @@ class LiveTransportProfileTest(unittest.TestCase):
             evidence["comparisons"][0]["direct"]["mean_absolute_error"],
             1.0,
         )
+
+    def test_client_pixels_can_match_a_sent_frame_without_a_server_screenshot(self) -> None:
+        red, green, blue = (0, 0, 200, 0), (0, 200, 0, 0), (200, 0, 0, 0)
+
+        with tempfile.TemporaryDirectory() as raw:
+            directory = Path(raw)
+
+            def save(time_ms, geometry, colour, screenshot):
+                x, y, w, h = geometry
+                path = directory / "screen-updates" / "1" / str(time_ms)
+                path.mkdir(parents=True)
+                (path / "0.rgb32").write_bytes(bytes(colour) * w * h)
+                (path / "0.info").write_text(json.dumps({
+                    "encoding": "rgb32", "x": x, "y": y, "w": w, "h": h, "sequence": 1, "stride": w * 4,
+                    "options": {"rgb_format": "BGRX", "flush": 0, "window-size": [2, 1]}, "file": "0.rgb32",
+                }), encoding="utf-8")
+                image(*screenshot).save(path / "screenshot.png")
+
+            def image(*colours):
+                result = live_run.Image.new("RGB", (2, 1))
+                result.putdata([(r, g, b) for b, g, r, _ in colours])
+                return result
+
+            def evaluate(*client):
+                image(*client).save(directory / "client.png")
+                return live_run.sent_rgb_frame_evidence(
+                    directory, live_run.parse_saved_updates(directory, 1),
+                    directory / "client.png", directory / "client.png",
+                )
+
+            save(90, (0, 0, 2, 1), red, (red, red))
+            # an animation: the screenshot already shows the next frame
+            save(100, (0, 0, 1, 1), green, (blue, red))
+            save(110, (0, 0, 1, 1), blue, (blue, red))
+            self.assertEqual(evaluate(green, red), {
+                "client": "screen-updates/1/100", "server": "screen-updates/1/110/screenshot.png",
+            })
+            # pixels which were never sent:
+            self.assertIsNone(evaluate(green, green))
+            # an area which the server did not update stays different from its own pixels:
+            save(120, (0, 0, 1, 1), green, (green, green))
+            for time_ms in (90, 110):
+                (directory / f"screen-updates/1/{time_ms}/screenshot.png").unlink()
+            self.assertIsNone(evaluate(green, red))
 
     def test_zero_pixel_tolerance_rejects_a_difference_rounded_out_of_mean_error(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
