@@ -1,0 +1,19 @@
+schema = 2
+slug = "wayland-keysym-level"
+kind = "production"
+title = "Use the Wayland key whose level matches the client's modifiers"
+dependencies = []
+
+[tests]
+list = [
+  "unit.wayland.keyboard_config_test",
+  "wayland",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-wayland-keyboard",
+]

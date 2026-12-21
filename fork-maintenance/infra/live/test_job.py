@@ -7957,14 +7957,13 @@ class LiveTransportProfileTest(unittest.TestCase):
         scenario_path = (
             LIVE_DIRECTORY.parents[1]
             / "cases"
-            / "wayland-client-keymap-sync"
+            / "wayland-keysym-level"
             / "tests"
             / live_run.KEYBOARD_SCENARIO_BASENAME
         )
         scenario = live_run.load_keyboard_scenario(scenario_path)
         scenario_sha256 = live_run.sha256_file(scenario_path)
         window_id = 4194305
-        physical_keycode = 24
         symbol_values = {
             "q": (113, "q", "q", "q"),
             "a": (97, "a", "a", "a"),
@@ -7972,7 +7971,12 @@ class LiveTransportProfileTest(unittest.TestCase):
             "ض": (1494, "Arabic_dad", "Arabic_dad", "Arabic_dad"),
             "ქ": (0x10010E5, "Georgian_khar", "Q", "U+10E5"),
             "ճ": (0x1000573, "Armenian_tche", "Q", "U+0573"),
+            "&": (38, "ampersand", "ampersand", "ampersand"),
+            "!": (33, "exclam", "exclam", "exclam"),
         }
+        # The server may type a symbol with any key that carries it: upstream
+        # types the French "a" with the US layout's AC01 key.
+        server_keycodes = {"a": 38}
         cumulative = ""
         phases = []
         events: list[dict[str, object]] = [
@@ -7990,41 +7994,20 @@ class LiveTransportProfileTest(unittest.TestCase):
         offset = 100
         for phase in scenario["phases"]:
             phase_inputs = []
-            phase_start = offset
             offset += 100
-            phase_end = offset
             for item in phase["inputs"]:
                 before = cumulative
                 cumulative += item["expected_text"]
                 keysym, driver_keyname, packet_keyname, fixture_keyname = symbol_values[
                     item["expected_text"]
                 ]
+                server_keycode = server_keycodes.get(item["expected_text"], item["keycode"])
                 start = offset
                 offset += 100
                 trace = {
                     "device": [
-                        {"keycode": physical_keycode, "pressed": True},
-                        {"keycode": physical_keycode, "pressed": False},
-                    ],
-                    "resolutions": [
-                        {
-                            "client_group": item["group"],
-                            "client_keycode": physical_keycode,
-                            "keyname": packet_keyname,
-                            "keyval": keysym,
-                            "pressed": True,
-                            "server_group": item["group"],
-                            "server_keycode": physical_keycode,
-                        },
-                        {
-                            "client_group": item["group"],
-                            "client_keycode": physical_keycode,
-                            "keyname": packet_keyname,
-                            "keyval": keysym,
-                            "pressed": False,
-                            "server_group": item["group"],
-                            "server_keycode": physical_keycode,
-                        },
+                        {"keycode": server_keycode, "pressed": True},
+                        {"keycode": server_keycode, "pressed": False},
                     ],
                     "sha256": "a" * 64,
                 }
@@ -8039,7 +8022,7 @@ class LiveTransportProfileTest(unittest.TestCase):
                             "group_requested": item["group"],
                             "keysym": keysym,
                             "keysym_name": driver_keyname,
-                            "physical_keycode": physical_keycode,
+                            "physical_keycode": item["keycode"],
                             "press": True,
                             "release": True,
                             "schema": 1,
@@ -8050,7 +8033,7 @@ class LiveTransportProfileTest(unittest.TestCase):
                             "events": [
                                 {
                                     "group": item["group"],
-                                    "keycode": physical_keycode,
+                                    "keycode": item["keycode"],
                                     "keyname": packet_keyname,
                                     "keysym": keysym,
                                     "modifiers": [],
@@ -8064,6 +8047,7 @@ class LiveTransportProfileTest(unittest.TestCase):
                         },
                         "expected_text": item["expected_text"],
                         "group": item["group"],
+                        "keycode": item["keycode"],
                         "server_log_range": [start, offset],
                         "server_trace": trace,
                     }
@@ -8083,48 +8067,19 @@ class LiveTransportProfileTest(unittest.TestCase):
                     if event != "changed":
                         record.update(
                             {
-                                "hardware_keycode": physical_keycode,
+                                "hardware_keycode": server_keycode,
                                 "keyname": fixture_keyname,
                                 "keyval": keysym,
                             }
                         )
                     events.append(record)
                     sequence += 1
-            rmlvo_hash = live_run.keyboard_rmlvo_hash(phase["rmlvo"])
             phases.append(
                 {
                     "client_query": phase["rmlvo"],
                     "inputs": phase_inputs,
                     "name": phase["name"],
                     "rmlvo": phase["rmlvo"],
-                    "rmlvo_hash": rmlvo_hash,
-                    "server_application": {
-                        "group_count": len(phase["rmlvo"]["layouts"]),
-                        "hash": rmlvo_hash,
-                        "log_range": [phase_start, phase_end],
-                        "owner": "keyboard-client-uuid",
-                        "sha256": "f" * 64,
-                    },
-                    "server_info_artifact": f"server-info-keyboard-{phase['name']}.txt",
-                    "server_info": {
-                        "compiled_groups": len(phase["rmlvo"]["layouts"]),
-                        "current_group": phase["inputs"][-1]["group"],
-                        "effective_rmlvo": phase["rmlvo"],
-                        "layout_groups": True,
-                        "owner": "keyboard-client-uuid",
-                        "rejected_configuration": False,
-                    },
-                    "server_info_sha256": "c" * 64,
-                    "structured_update": {
-                        "group_count": len(phase["rmlvo"]["layouts"]),
-                        "hash": rmlvo_hash,
-                        "log_range": [phase_start, phase_end],
-                        "owner": "keyboard-client-uuid",
-                        "packet": "keyboard-config",
-                        "representation": "versioned",
-                        "result": "installed",
-                        "sha256": "f" * 64,
-                    },
                 }
             )
         events.append(
@@ -8170,17 +8125,16 @@ class LiveTransportProfileTest(unittest.TestCase):
             },
             "identity_snapshots": snapshots,
             "phases": phases,
-            "physical_keycode": physical_keycode,
             "runtime_replacement": {
-                "after_hash": phases[-1]["rmlvo_hash"],
+                "after_rmlvo": phases[-1]["rmlvo"],
                 "application_observed_after_replacement": True,
-                "before_hash": phases[0]["rmlvo_hash"],
+                "before_rmlvo": phases[0]["rmlvo"],
                 "configuration_changed": True,
                 "connection_unchanged": True,
                 "processes_unchanged": True,
             },
             "scenario": {"data": scenario, "sha256": scenario_sha256},
-            "schema": 1,
+            "schema": 2,
             "window_id": window_id,
             "xpra_window_id": 1,
         }
@@ -8219,6 +8173,13 @@ class LiveTransportProfileTest(unittest.TestCase):
                 mutated = live_run.keyboard_live_checks(candidate, scenario, digest)
                 self.assertFalse(all(mutated.values()), mutated)
 
+        def assert_fails(candidate: dict[str, object], *names: str) -> dict[str, bool]:
+            mutated = live_run.keyboard_live_checks(candidate, scenario, digest)
+            for name in names:
+                self.assertFalse(mutated[name], name)
+            self.assertFalse(all(mutated.values()))
+            return mutated
+
         packet_only = copy.deepcopy(evidence)
         packet_only["application"] = {
             "events": [],
@@ -8226,123 +8187,118 @@ class LiveTransportProfileTest(unittest.TestCase):
             "final_text": "",
             "observed_texts": [],
         }
-        packet_checks = live_run.keyboard_live_checks(packet_only, scenario, digest)
-        self.assertTrue(packet_checks["server_group_translation_exact"])
-        self.assertFalse(packet_checks["application_text_authoritative"])
-        self.assertFalse(all(packet_checks.values()))
+        packet_checks = assert_fails(packet_only, "application_text_authoritative")
+        self.assertTrue(packet_checks["server_press_release_stable"])
+        self.assertTrue(packet_checks["client_press_release_observed"])
 
-        for packet, representation in (
-            ("keymap-changed", "legacy"),
-            ("keymap-changed", "versioned"),
-            ("keyboard-config", "legacy"),
-        ):
-            with self.subTest(packet=packet, representation=representation):
-                compatibility_only = copy.deepcopy(evidence)
-                structured = compatibility_only["phases"][0]["structured_update"]
-                structured["packet"] = packet
-                structured["representation"] = representation
-                compatibility_checks = live_run.keyboard_live_checks(
-                    compatibility_only, scenario, digest
-                )
-                self.assertTrue(compatibility_checks["server_keymaps_applied"])
-                self.assertTrue(compatibility_checks["application_text_authoritative"])
-                self.assertFalse(compatibility_checks["structured_keymap_packet_accepted"])
-                self.assertFalse(all(compatibility_checks.values()))
+        old_schema = copy.deepcopy(evidence)
+        old_schema["schema"] = 1
+        assert_fails(old_schema, "evidence_shape")
 
-        rejected_after_layout = copy.deepcopy(evidence)
-        rejected_after_layout["phases"][0]["structured_update"]["result"] = "rejected"
-        rejected_after_layout["phases"][0]["server_info"][
-            "rejected_configuration"
-        ] = True
-        rejected_checks = live_run.keyboard_live_checks(
-            rejected_after_layout, scenario, digest
+        scenario_wide_keycode = copy.deepcopy(evidence)
+        scenario_wide_keycode["physical_keycode"] = 24
+        assert_fails(scenario_wide_keycode, *live_run.KEYBOARD_LIVE_CHECK_NAMES)
+
+        wrong_digest = copy.deepcopy(evidence)
+        wrong_digest["scenario"]["sha256"] = "0" * 64
+        assert_fails(wrong_digest, "scenario_digest_bound")
+
+        wrong_content = copy.deepcopy(evidence)
+        wrong_content["scenario"]["data"]["name"] = "other"
+        assert_fails(wrong_content, "scenario_content_bound")
+
+        wrong_input_keycode = copy.deepcopy(evidence)
+        wrong_input_keycode["phases"][0]["inputs"][4]["keycode"] = 24
+        assert_fails(wrong_input_keycode, "input_keycodes_bound")
+
+        wrong_driver_keycode = copy.deepcopy(evidence)
+        wrong_driver_keycode["phases"][1]["inputs"][5]["client"]["physical_keycode"] = 24
+        assert_fails(wrong_driver_keycode, "input_keycodes_bound")
+
+        boolean_window = copy.deepcopy(evidence)
+        boolean_window["xpra_window_id"] = True
+        assert_fails(boolean_window, "input_keycodes_bound")
+
+        wrong_phase_name = copy.deepcopy(evidence)
+        wrong_phase_name["phases"][1]["name"] = "other"
+        assert_fails(wrong_phase_name, "phase_configurations_bound")
+
+        wrong_phase_rmlvo = copy.deepcopy(evidence)
+        wrong_phase_rmlvo["phases"][1]["rmlvo"] = copy.deepcopy(
+            wrong_phase_rmlvo["phases"][0]["rmlvo"]
         )
-        self.assertTrue(rejected_checks["server_keymaps_applied"])
-        self.assertTrue(rejected_checks["application_text_authoritative"])
-        self.assertFalse(rejected_checks["structured_keymap_packet_accepted"])
-        self.assertFalse(rejected_checks["no_rejected_configuration"])
-        self.assertFalse(all(rejected_checks.values()))
+        assert_fails(wrong_phase_rmlvo, "phase_configurations_bound")
 
-        identical_only = copy.deepcopy(evidence)
-        identical_only["phases"][0]["structured_update"]["result"] = "identical"
-        identical_checks = live_run.keyboard_live_checks(
-            identical_only, scenario, digest
-        )
-        self.assertFalse(identical_checks["structured_keymap_packet_accepted"])
-        self.assertFalse(all(identical_checks.values()))
+        wrong_query = copy.deepcopy(evidence)
+        wrong_query["phases"][0]["client_query"]["model"] = "pc105"
+        assert_fails(wrong_query, "client_xkb_queries_bound")
 
         client_release_missing = copy.deepcopy(evidence)
         client_release_missing["phases"][0]["inputs"][0]["client_trace"][
             "events"
         ].pop()
-        client_release_checks = live_run.keyboard_live_checks(
-            client_release_missing, scenario, digest
-        )
-        self.assertFalse(client_release_checks["client_press_release_observed"])
-        self.assertFalse(all(client_release_checks.values()))
+        assert_fails(client_release_missing, "client_press_release_observed")
 
         client_string_wrong = copy.deepcopy(evidence)
         client_string_wrong["phases"][0]["inputs"][0]["client_trace"]["events"][
             1
         ]["string"] = "a"
-        client_string_checks = live_run.keyboard_live_checks(
-            client_string_wrong, scenario, digest
-        )
-        self.assertFalse(client_string_checks["client_press_release_observed"])
-        self.assertFalse(all(client_string_checks.values()))
+        assert_fails(client_string_wrong, "client_press_release_observed")
 
         wrong_xpra_window = copy.deepcopy(evidence)
         wrong_xpra_window["phases"][0]["inputs"][0]["client_trace"]["events"][
             1
         ]["window"] = 2
-        wrong_xpra_window_checks = live_run.keyboard_live_checks(
-            wrong_xpra_window, scenario, digest
-        )
-        self.assertFalse(
-            wrong_xpra_window_checks["client_press_release_observed"]
-        )
-        self.assertFalse(all(wrong_xpra_window_checks.values()))
+        assert_fails(wrong_xpra_window, "client_press_release_observed")
 
         wrong_key = copy.deepcopy(evidence)
         wrong_key["phases"][0]["inputs"][0]["client_trace"]["events"][0][
             "keycode"
         ] = 25
-        wrong_key_checks = live_run.keyboard_live_checks(wrong_key, scenario, digest)
-        self.assertFalse(wrong_key_checks["client_press_release_observed"])
-        self.assertFalse(all(wrong_key_checks.values()))
+        assert_fails(wrong_key, "client_press_release_observed")
 
-        wrong_group = copy.deepcopy(evidence)
-        wrong_group["phases"][0]["inputs"][0]["server_trace"]["resolutions"][0][
-            "server_group"
-        ] = 1
-        wrong_group_checks = live_run.keyboard_live_checks(
-            wrong_group, scenario, digest
-        )
-        self.assertFalse(wrong_group_checks["server_group_translation_exact"])
-        self.assertFalse(all(wrong_group_checks.values()))
+        wrong_client_group = copy.deepcopy(evidence)
+        for event in wrong_client_group["phases"][0]["inputs"][1]["client_trace"][
+            "events"
+        ]:
+            event["group"] = 0
+        assert_fails(wrong_client_group, "client_press_release_observed")
 
-        wrong_server_keyname = copy.deepcopy(evidence)
-        for event in wrong_server_keyname["phases"][0]["inputs"][0][
-            "server_trace"
-        ]["resolutions"]:
-            event["keyname"] = "foreign-name"
-        wrong_server_keyname_checks = live_run.keyboard_live_checks(
-            wrong_server_keyname, scenario, digest
+        wrong_driver_group = copy.deepcopy(evidence)
+        wrong_driver_group["phases"][0]["inputs"][1]["client"]["group_after"] = 0
+        assert_fails(wrong_driver_group, "client_press_release_observed")
+
+        unstable_server_key = copy.deepcopy(evidence)
+        unstable_server_key["phases"][0]["inputs"][0]["server_trace"]["device"][1][
+            "keycode"
+        ] = 25
+        assert_fails(unstable_server_key, "server_press_release_stable")
+
+        extra_server_press = copy.deepcopy(evidence)
+        device = extra_server_press["phases"][0]["inputs"][0]["server_trace"]["device"]
+        device.insert(1, copy.deepcopy(device[0]))
+        assert_fails(extra_server_press, "server_press_release_stable")
+
+        release_first = copy.deepcopy(evidence)
+        release_first["phases"][0]["inputs"][0]["server_trace"]["device"].reverse()
+        assert_fails(release_first, "server_press_release_stable")
+
+        stale_server_range = copy.deepcopy(evidence)
+        stale_server_range["phases"][1]["inputs"][0]["server_log_range"] = list(
+            stale_server_range["phases"][0]["inputs"][0]["server_log_range"]
         )
-        self.assertFalse(
-            wrong_server_keyname_checks["server_group_translation_exact"]
-        )
-        self.assertFalse(all(wrong_server_keyname_checks.values()))
+        assert_fails(stale_server_range, "server_press_release_stable")
+
+        foreign_hardware_key = copy.deepcopy(evidence)
+        for index in (4, 6):
+            foreign_hardware_key["application"]["events"][index][
+                "hardware_keycode"
+            ] = 24
+        assert_fails(foreign_hardware_key, "fixture_event_sequence_exact")
 
         unstable_fixture_keyname = copy.deepcopy(evidence)
         unstable_fixture_keyname["application"]["events"][3]["keyname"] = "other"
-        unstable_fixture_keyname_checks = live_run.keyboard_live_checks(
-            unstable_fixture_keyname, scenario, digest
-        )
-        self.assertFalse(
-            unstable_fixture_keyname_checks["fixture_event_sequence_exact"]
-        )
-        self.assertFalse(all(unstable_fixture_keyname_checks.values()))
+        assert_fails(unstable_fixture_keyname, "fixture_event_sequence_exact")
 
         reconnected = copy.deepcopy(evidence)
         for role in ("client", "server"):
@@ -8354,69 +8310,62 @@ class LiveTransportProfileTest(unittest.TestCase):
         reconnected["identity_snapshots"][1]["server"]["connection"][
             "remote_port"
         ] += 1
-        reconnect_checks = live_run.keyboard_live_checks(
-            reconnected, scenario, digest
+        assert_fails(
+            reconnected,
+            "connection_identity_unchanged",
+            "runtime_replacement_proven",
         )
-        self.assertFalse(reconnect_checks["connection_identity_unchanged"])
-        self.assertFalse(reconnect_checks["runtime_replacement_proven"])
-        self.assertFalse(all(reconnect_checks.values()))
+
+        restarted = copy.deepcopy(evidence)
+        restarted["identity_snapshots"][2]["server"]["process"]["pid"] = 201
+        assert_fails(
+            restarted,
+            "process_identity_unchanged",
+            "runtime_replacement_proven",
+        )
 
         absent_replacement = copy.deepcopy(evidence)
         absent_replacement["runtime_replacement"]["configuration_changed"] = False
-        replacement_checks = live_run.keyboard_live_checks(
-            absent_replacement, scenario, digest
+        assert_fails(absent_replacement, "runtime_replacement_proven")
+
+        swapped_replacement = copy.deepcopy(evidence)
+        replacement = swapped_replacement["runtime_replacement"]
+        replacement["before_rmlvo"], replacement["after_rmlvo"] = (
+            replacement["after_rmlvo"],
+            replacement["before_rmlvo"],
         )
-        self.assertFalse(replacement_checks["runtime_replacement_proven"])
-        self.assertFalse(all(replacement_checks.values()))
+        assert_fails(swapped_replacement, "runtime_replacement_proven")
+
+        unobserved_replacement = copy.deepcopy(evidence)
+        unobserved_replacement["runtime_replacement"][
+            "application_observed_after_replacement"
+        ] = False
+        assert_fails(unobserved_replacement, "runtime_replacement_proven")
 
         duplicate_application_event = copy.deepcopy(evidence)
         duplicate_application_event["application"]["events"].insert(
             2,
             copy.deepcopy(duplicate_application_event["application"]["events"][1]),
         )
-        duplicate_event_checks = live_run.keyboard_live_checks(
-            duplicate_application_event, scenario, digest
+        assert_fails(
+            duplicate_application_event,
+            "fixture_event_sequence_exact",
+            "application_text_authoritative",
         )
-        self.assertFalse(duplicate_event_checks["fixture_event_sequence_exact"])
-        self.assertFalse(duplicate_event_checks["application_text_authoritative"])
-        self.assertFalse(all(duplicate_event_checks.values()))
+
+        wrong_final_text = copy.deepcopy(evidence)
+        wrong_final_text["application"]["final_text"] = "q"
+        assert_fails(wrong_final_text, "application_text_authoritative")
+
+        unclean_exit = copy.deepcopy(evidence)
+        unclean_exit["application"]["exit_status"] = 1
+        assert_fails(unclean_exit, "fixture_clean_exit")
 
         stale_client_range = copy.deepcopy(evidence)
         stale_client_range["phases"][1]["inputs"][0]["client_log_range"] = list(
             stale_client_range["phases"][0]["inputs"][0]["client_log_range"]
         )
-        stale_client_checks = live_run.keyboard_live_checks(
-            stale_client_range, scenario, digest
-        )
-        self.assertFalse(stale_client_checks["client_press_release_observed"])
-        self.assertFalse(all(stale_client_checks.values()))
-
-        stale_application_range = copy.deepcopy(evidence)
-        for field in ("server_application", "structured_update"):
-            stale_application_range["phases"][1][field]["log_range"] = [50, 75]
-        stale_application_checks = live_run.keyboard_live_checks(
-            stale_application_range, scenario, digest
-        )
-        self.assertFalse(stale_application_checks["phase_configurations_bound"])
-        self.assertFalse(all(stale_application_checks.values()))
-
-        wrong_effective_group = copy.deepcopy(evidence)
-        wrong_effective_group["phases"][0]["server_info"]["current_group"] = 0
-        effective_group_checks = live_run.keyboard_live_checks(
-            wrong_effective_group, scenario, digest
-        )
-        self.assertFalse(
-            effective_group_checks["server_info_effective_state_exact"]
-        )
-        self.assertFalse(all(effective_group_checks.values()))
-
-        layout_only = copy.deepcopy(evidence)
-        layout_only["phases"][0]["structured_update"]["packet"] = "layout-changed"
-        layout_only_checks = live_run.keyboard_live_checks(layout_only, scenario, digest)
-        self.assertTrue(layout_only_checks["server_keymaps_applied"])
-        self.assertTrue(layout_only_checks["application_text_authoritative"])
-        self.assertFalse(layout_only_checks["structured_keymap_packet_accepted"])
-        self.assertFalse(all(layout_only_checks.values()))
+        assert_fails(stale_client_range, "client_press_release_observed")
 
         finalized = copy.deepcopy(evidence)
         finalized["checks"] = checks
@@ -8424,7 +8373,7 @@ class LiveTransportProfileTest(unittest.TestCase):
             live_run.keyboard_embedded_checks_match(finalized, scenario, digest)
         )
         missing_check = copy.deepcopy(finalized)
-        missing_check["checks"].pop("structured_keymap_packet_accepted")
+        missing_check["checks"].pop("server_press_release_stable")
         self.assertFalse(
             live_run.keyboard_embedded_checks_match(missing_check, scenario, digest)
         )
@@ -8434,12 +8383,12 @@ class LiveTransportProfileTest(unittest.TestCase):
             live_run.keyboard_embedded_checks_match(extra_check, scenario, digest)
         )
         false_check = copy.deepcopy(finalized)
-        false_check["checks"]["structured_keymap_packet_accepted"] = False
+        false_check["checks"]["server_press_release_stable"] = False
         self.assertFalse(
             live_run.keyboard_embedded_checks_match(false_check, scenario, digest)
         )
         non_boolean_check = copy.deepcopy(finalized)
-        non_boolean_check["checks"]["structured_keymap_packet_accepted"] = 1
+        non_boolean_check["checks"]["server_press_release_stable"] = 1
         self.assertFalse(
             live_run.keyboard_embedded_checks_match(
                 non_boolean_check, scenario, digest
@@ -8448,6 +8397,7 @@ class LiveTransportProfileTest(unittest.TestCase):
 
     def test_keyboard_scenario_requires_changed_four_group_output(self) -> None:
         _evidence, scenario, _digest = self.passing_keyboard_evidence()
+        self.assertEqual(scenario["schema"], 2)
         self.assertEqual(
             [len(phase["rmlvo"]["layouts"]) for phase in scenario["phases"]],
             [4, 4],
@@ -8456,181 +8406,152 @@ class LiveTransportProfileTest(unittest.TestCase):
             [phase["rmlvo"]["model"] for phase in scenario["phases"]],
             ["pc104", "pc105"],
         )
-        self.assertEqual(scenario["phases"][0]["inputs"][-1]["expected_text"], "ض")
         self.assertEqual(
             [item["expected_text"] for item in scenario["phases"][1]["inputs"]],
-            ["ქ", "ճ", "q", "a"],
+            ["ქ", "ճ", "q", "a", "&", "!"],
         )
         characters = [
             item["expected_text"]
             for phase in scenario["phases"]
             for item in phase["inputs"]
         ]
-        self.assertEqual(characters, ["q", "a", "й", "ض", "ქ", "ճ", "q", "a"])
         self.assertEqual(
-            {unicodedata.name(character).split()[0] for character in characters},
+            characters,
+            ["q", "a", "й", "ض", "&", "!", "ქ", "ճ", "q", "a", "&", "!"],
+        )
+        self.assertEqual(
+            {
+                unicodedata.name(character).split()[0]
+                for character in characters
+                if character.isalpha()
+            },
             {"LATIN", "CYRILLIC", "ARABIC", "GEORGIAN", "ARMENIAN"},
         )
-        unchanged = copy.deepcopy(scenario)
-        unchanged["phases"][1]["inputs"] = copy.deepcopy(
-            unchanged["phases"][0]["inputs"]
+        self.assertEqual(
+            {item["keycode"] for phase in scenario["phases"] for item in phase["inputs"]},
+            {10, 24, 61},
         )
         with tempfile.TemporaryDirectory() as raw:
             path = Path(raw) / "scenario.json"
-            path.write_text(json.dumps(unchanged), encoding="utf-8")
-            with self.assertRaisesRegex(live_run.LabFailure, "output is unchanged"):
-                live_run.load_keyboard_scenario(path)
+
+            def rejected(candidate: object, message: str) -> None:
+                path.write_text(json.dumps(candidate), encoding="utf-8")
+                with self.assertRaisesRegex(live_run.LabFailure, message):
+                    live_run.load_keyboard_scenario(path)
+
+            reordered = copy.deepcopy(scenario)
+            reordered["phases"][0]["inputs"].reverse()
+            path.write_text(json.dumps(reordered), encoding="utf-8")
+            self.assertEqual(live_run.load_keyboard_scenario(path), reordered)
+
+            unchanged = copy.deepcopy(scenario)
+            unchanged["phases"][1]["inputs"] = copy.deepcopy(
+                unchanged["phases"][0]["inputs"]
+            )
+            rejected(unchanged, "output is unchanged")
+            same_configuration = copy.deepcopy(scenario)
+            same_configuration["phases"][1]["rmlvo"] = copy.deepcopy(
+                same_configuration["phases"][0]["rmlvo"]
+            )
+            rejected(same_configuration, "configuration is unchanged")
             same_model = copy.deepcopy(scenario)
             same_model["phases"][1]["rmlvo"]["model"] = same_model["phases"][0][
                 "rmlvo"
             ]["model"]
-            path.write_text(json.dumps(same_model), encoding="utf-8")
-            with self.assertRaisesRegex(live_run.LabFailure, "distinct models"):
-                live_run.load_keyboard_scenario(path)
-            boolean_schema = copy.deepcopy(scenario)
-            boolean_schema["schema"] = True
-            path.write_text(json.dumps(boolean_schema), encoding="utf-8")
-            with self.assertRaisesRegex(live_run.LabFailure, "header is invalid"):
-                live_run.load_keyboard_scenario(path)
+            rejected(same_model, "distinct models")
+            for schema in (True, 1, 3, "2"):
+                wrong_schema = copy.deepcopy(scenario)
+                wrong_schema["schema"] = schema
+                rejected(wrong_schema, "header is invalid")
+            legacy_phase = copy.deepcopy(scenario)
+            legacy_phase["phases"][0]["physical_keycode"] = 24
+            rejected(legacy_phase, "phase is invalid")
+            for keycode in (7, 256, True, 24.0, "24", None):
+                wrong_keycode = copy.deepcopy(scenario)
+                wrong_keycode["phases"][0]["inputs"][0]["keycode"] = keycode
+                rejected(wrong_keycode, "keycode is invalid")
+            missing_keycode = copy.deepcopy(scenario)
+            del missing_keycode["phases"][0]["inputs"][0]["keycode"]
+            rejected(missing_keycode, "input is invalid")
+            extra_field = copy.deepcopy(scenario)
+            extra_field["phases"][0]["inputs"][0]["level"] = 0
+            rejected(extra_field, "input is invalid")
+            for group in (-1, 4, True):
+                wrong_group = copy.deepcopy(scenario)
+                wrong_group["phases"][0]["inputs"][0]["group"] = group
+                rejected(wrong_group, "group or expected text is invalid")
+            unexercised = copy.deepcopy(scenario)
+            unexercised["phases"][0]["inputs"] = [
+                item for item in unexercised["phases"][0]["inputs"] if item["group"] != 2
+            ]
+            rejected(unexercised, "exercise every group")
+            empty = copy.deepcopy(scenario)
+            empty["phases"][0]["inputs"] = []
+            rejected(empty, "1 to 16 inputs")
+            oversized = copy.deepcopy(scenario)
+            oversized["phases"][0]["inputs"] = (
+                oversized["phases"][0]["inputs"] * 3
+            )[:17]
+            rejected(oversized, "1 to 16 inputs")
+            for text_value in ("", "ab", " ", "\n"):
+                wrong_text = copy.deepcopy(scenario)
+                wrong_text["phases"][0]["inputs"][0]["expected_text"] = text_value
+                rejected(wrong_text, "group or expected text is invalid")
 
-    def test_keyboard_structured_log_and_server_info_fail_closed(self) -> None:
-        accepted_log = (
-            "applied Wayland keyboard configuration hash="
-            + "0" * 64
-            + " groups=4 owner=keyboard-client-uuid\n"
-            "received Wayland structured keymap packet=keymap-changed\n"
-            "applied Wayland keyboard configuration hash="
-            + "a" * 64
-            + " groups=4 owner=keyboard-client-uuid\n"
-            "accepted Wayland structured keymap packet=keymap-changed "
-            "representation=legacy hash="
-            + "a" * 64
-            + " groups=4 owner=keyboard-client-uuid result=installed\n"
-        )
-        info_text = (
-            "keyboard.compiled-groups=4\n"
-            "keyboard.current-group=0\n"
-            "keyboard.effective-rmlvo.layout-groups=True\n"
-            "keyboard.effective-rmlvo.layouts='us', 'fr', 'ru', 'ara'\n"
-            "keyboard.effective-rmlvo.model=pc105\n"
-            "keyboard.effective-rmlvo.options=\n"
-            "keyboard.effective-rmlvo.rules=evdev\n"
-            "keyboard.effective-rmlvo.variants='', '', '', ''\n"
-            "keyboard.owner=keyboard-client-uuid\n"
+    def test_keyboard_server_trace_and_keymap_synchronisation(self) -> None:
+        server_log = (
+            "get_keycode: keyname='a' keyval=97 client_keycode=24, group=1 "
+            "-> xkb keycode=38, group=0\n"
+            "fake_key(38, True)\n"
+            "wlr_seat_keyboard_notify_key(0x55d0c0de, 1234, 38, 1)\n"
+            "fake_key(38, False)\n"
+            "wlr_seat_keyboard_notify_key(0x55d0c0de, 1240, 38, 0)\n"
         )
         with tempfile.TemporaryDirectory() as raw:
-            directory = Path(raw)
-            log_path = directory / "server.stderr"
-            # The parser can describe legacy diagnostics, but the live acceptance
-            # oracle above requires the full stack's negotiated versioned update.
-            for packet, representation in (
-                ("keymap-changed", "legacy"),
-                ("keyboard-config", "versioned"),
-            ):
-                with self.subTest(packet=packet, representation=representation):
-                    log_path.write_text(
-                        accepted_log.replace("keymap-changed", packet).replace(
-                            "representation=legacy", f"representation={representation}"
-                        ),
-                        encoding="utf-8",
-                    )
-                    structured = live_run.parse_keyboard_structured_update(
-                        log_path, 0, log_path.stat().st_size
-                    )
-                    self.assertEqual(structured["packet"], packet)
-                    self.assertEqual(structured["representation"], representation)
-                    self.assertEqual(structured["result"], "installed")
-                    application = live_run.parse_keyboard_server_application(
-                        log_path, 0, log_path.stat().st_size
-                    )
-                    self.assertEqual(application["hash"], "a" * 64)
-            silent_log = "received Wayland structured keymap packet=keymap-changed\n"
-            log_path.write_text(silent_log, encoding="utf-8")
-            with self.assertRaisesRegex(live_run.LabFailure, "receipt and acceptance"):
-                live_run.parse_keyboard_structured_update(
-                    log_path, 0, log_path.stat().st_size
-                )
-            rejected_log = accepted_log.replace(
-                "accepted Wayland",
-                "Warning: rejected Wayland keyboard configuration: invalid layouts\n"
-                "accepted Wayland",
-            )
-            log_path.write_text(rejected_log, encoding="utf-8")
-            with self.assertRaisesRegex(live_run.LabFailure, "rejected"):
-                live_run.parse_keyboard_structured_update(
-                    log_path, 0, log_path.stat().st_size
-                )
-            log_path.write_text(
-                "rejected Wayland keyboard configuration: legacy update\n"
-                + accepted_log,
-                encoding="utf-8",
-            )
-            with self.assertRaisesRegex(live_run.LabFailure, "rejected"):
-                live_run.parse_keyboard_structured_update(
-                    log_path, 0, log_path.stat().st_size
-                )
-
-            identical_log = accepted_log.replace(
-                "result=installed", "result=identical"
-            )
-            log_path.write_text(identical_log, encoding="utf-8")
-            with self.assertRaisesRegex(live_run.LabFailure, "did not install"):
-                live_run.parse_keyboard_structured_update(
-                    log_path, 0, log_path.stat().st_size
-                )
-
-            ordered_application = (
-                "applied Wayland keyboard configuration hash="
-                + "a" * 64
-                + " groups=4 owner=keyboard-client-uuid\n"
-            )
-            application_before_receipt = accepted_log.replace(
-                "received Wayland structured keymap packet=keymap-changed\n"
-                + ordered_application,
-                ordered_application
-                + "received Wayland structured keymap packet=keymap-changed\n",
-            )
-            log_path.write_text(application_before_receipt, encoding="utf-8")
-            with self.assertRaisesRegex(
-                live_run.LabFailure, "ordered keymap application"
-            ):
-                live_run.parse_keyboard_structured_update(
-                    log_path, 0, log_path.stat().st_size
-                )
-
-            wrong_application = accepted_log.replace(
-                "applied Wayland keyboard configuration hash=" + "a" * 64,
-                "applied Wayland keyboard configuration hash=" + "b" * 64,
-            )
-            log_path.write_text(wrong_application, encoding="utf-8")
-            with self.assertRaisesRegex(live_run.LabFailure, "does not match"):
-                live_run.parse_keyboard_structured_update(
-                    log_path, 0, log_path.stat().st_size
-                )
-
-            log_path.write_bytes(accepted_log.encode() + b"\xff")
-            with self.assertRaisesRegex(live_run.LabFailure, "not UTF-8"):
-                live_run.parse_keyboard_structured_update(
-                    log_path, 0, log_path.stat().st_size
-                )
-
-            info_path = directory / "server-info.txt"
-            info_path.write_text(info_text, encoding="utf-8")
-            info_path.chmod(0o600)
-            info = live_run.parse_keyboard_server_info(info_path)
-            self.assertFalse(info["rejected_configuration"])
+            path = Path(raw) / "server.stderr"
+            path.write_text(server_log, encoding="utf-8")
+            trace = live_run.parse_keyboard_server_trace(path, 0, path.stat().st_size)
             self.assertEqual(
-                info["effective_rmlvo"]["layouts"], ["us", "fr", "ru", "ara"]
+                trace["device"],
+                [
+                    {"keycode": 38, "pressed": True},
+                    {"keycode": 38, "pressed": False},
+                ],
             )
-            info_path.write_text(
-                info_text + "keyboard.rejected-configuration.reason=invalid layouts\n",
-                encoding="utf-8",
-            )
-            self.assertTrue(
-                live_run.parse_keyboard_server_info(info_path)[
-                    "rejected_configuration"
-                ]
-            )
+            self.assertEqual(set(trace), {"device", "sha256"})
+            self.assertRegex(trace["sha256"], r"^[0-9a-f]{64}$")
+            path.write_bytes(server_log.encode("utf-8") + b"\xff")
+            with self.assertRaisesRegex(live_run.LabFailure, "not UTF-8"):
+                live_run.parse_keyboard_server_trace(path, 0, path.stat().st_size)
+            with self.assertRaisesRegex(live_run.LabFailure, "range is invalid"):
+                live_run.parse_keyboard_server_trace(path, 10, 10)
+
+        rmlvo = {
+            "rules": "evdev",
+            "model": "pc104",
+            "layouts": ["us", "fr", "ru", "ara"],
+            "variants": ["", "", "", ""],
+            "options": "",
+        }
+        pattern = live_run.keyboard_keymap_installed_pattern(rmlvo)
+        for line in (
+            "set_layout('us,fr,ru,ara,us,fr,ru', 'pc104', ',,,', '') keymap installed",
+            "set_layout('us,fr,ru,ara', 'pc104', ',,,', '') keymap installed",
+        ):
+            with self.subTest(line=line):
+                self.assertRegex(line, pattern)
+        for line in (
+            "set_layout('us,fr,ru,arab', 'pc104', ',,,', '') keymap installed",
+            "set_layout('fr,us,ru,ara', 'pc104', ',,,', '') keymap installed",
+            "set_layout('us,fr,ru,ara', 'pc105', ',,,', '') keymap installed",
+            "set_layout('us,fr,ru,ara', 'pc104', ',,,', '') failed",
+            (
+                "install_keymap(wayland.KeyboardConfig()) layouts='us,fr,ru,ara', "
+                "model='pc104', variants=',,,', options=''"
+            ),
+        ):
+            with self.subTest(line=line):
+                self.assertNotRegex(line, pattern)
 
     def test_keyboard_client_packet_log_is_exact_and_utf8(self) -> None:
         client_log = (
@@ -8694,35 +8615,14 @@ class LiveTransportProfileTest(unittest.TestCase):
         client_payload = bytearray()
         with tempfile.TemporaryDirectory() as raw:
             directory = Path(raw)
-            for phase_index, phase in enumerate(evidence["phases"]):
-                rmlvo_hash = phase["rmlvo_hash"]
-                owner = phase["server_application"]["owner"]
-                groups = phase["server_application"]["group_count"]
-                configuration_start = len(server_payload)
+            for phase in evidence["phases"]:
+                rmlvo = phase["rmlvo"]
                 server_payload.extend(
                     (
-                        "applied Wayland keyboard configuration hash="
-                        + str(phase_index) * 64
-                        + f" groups={groups} owner={owner}\n"
-                        "received Wayland structured keymap packet=keyboard-config\n"
-                        "applied Wayland keyboard configuration hash="
-                        + rmlvo_hash
-                        + f" groups={groups} owner={owner}\n"
-                        "accepted Wayland structured keymap packet=keyboard-config "
-                        "representation=versioned hash="
-                        + rmlvo_hash
-                        + f" groups={groups} owner={owner} result=installed\n"
-                    ).encode("utf-8")
+                        f"set_layout({','.join(rmlvo['layouts'])!r}, "
+                        f"{rmlvo['model']!r}, ',,,', '') keymap installed\n"
+                    ).encode()
                 )
-                configuration_end = len(server_payload)
-                phase["server_application"]["log_range"] = [
-                    configuration_start,
-                    configuration_end,
-                ]
-                phase["structured_update"]["log_range"] = [
-                    configuration_start,
-                    configuration_end,
-                ]
                 for item in phase["inputs"]:
                     client_start = len(client_payload)
                     for event in item["client_trace"]["events"]:
@@ -8738,44 +8638,15 @@ class LiveTransportProfileTest(unittest.TestCase):
                     item["client_log_range"] = [client_start, len(client_payload)]
 
                     server_start = len(server_payload)
-                    for event in item["server_trace"]["resolutions"]:
-                        server_payload.extend(
-                            (
-                                f"get_keycode: pressed={event['pressed']!r} "
-                                f"keyname={event['keyname']!r} keyval={event['keyval']} "
-                                f"client-keycode={event['client_keycode']} "
-                                f"client-group={event['client_group']} -> "
-                                f"{event['server_keycode']}/{event['server_group']}\n"
-                            ).encode()
-                        )
                     for event in item["server_trace"]["device"]:
                         server_payload.extend(
                             (
+                                f"fake_key({event['keycode']}, {event['pressed']!r})\n"
                                 "wlr_seat_keyboard_notify_key(0x1, 1, "
                                 f"{event['keycode']}, {int(event['pressed'])})\n"
                             ).encode("ascii")
                         )
                     item["server_log_range"] = [server_start, len(server_payload)]
-
-                rmlvo = phase["rmlvo"]
-                info_path = directory / phase["server_info_artifact"]
-                info_path.write_text(
-                    f"keyboard.compiled-groups={groups}\n"
-                    f"keyboard.current-group={phase['server_info']['current_group']}\n"
-                    "keyboard.effective-rmlvo.layout-groups=True\n"
-                    "keyboard.effective-rmlvo.layouts="
-                    + repr(tuple(rmlvo["layouts"]))[1:-1]
-                    + "\n"
-                    f"keyboard.effective-rmlvo.model={rmlvo['model']}\n"
-                    f"keyboard.effective-rmlvo.options={rmlvo['options']}\n"
-                    f"keyboard.effective-rmlvo.rules={rmlvo['rules']}\n"
-                    "keyboard.effective-rmlvo.variants="
-                    + repr(tuple(rmlvo["variants"]))[1:-1]
-                    + "\n"
-                    f"keyboard.owner={owner}\n",
-                    encoding="utf-8",
-                )
-                info_path.chmod(0o600)
 
             server_log = directory / "server.stderr"
             client_log = directory / "client.stdout"
@@ -8798,16 +8669,6 @@ class LiveTransportProfileTest(unittest.TestCase):
             fixture_exit.chmod(0o600)
 
             for phase in evidence["phases"]:
-                start, end = phase["server_application"]["log_range"]
-                phase["server_application"] = live_run.parse_keyboard_server_application(
-                    server_log, start, end
-                )
-                phase["structured_update"] = live_run.parse_keyboard_structured_update(
-                    server_log, start, end
-                )
-                info_path = directory / phase["server_info_artifact"]
-                phase["server_info"] = live_run.parse_keyboard_server_info(info_path)
-                phase["server_info_sha256"] = live_run.sha256_file(info_path)
                 for item in phase["inputs"]:
                     start, end = item["client_log_range"]
                     item["client_trace"] = live_run.parse_keyboard_client_trace(
@@ -8837,22 +8698,13 @@ class LiveTransportProfileTest(unittest.TestCase):
             client_log.write_bytes(original_client)
 
             original_server = server_log.read_bytes()
-            first_hash = evidence["phases"][0]["rmlvo_hash"].encode("ascii")
-            server_log.write_bytes(original_server.replace(first_hash, b"f" * 64, 1))
+            server_log.write_bytes(
+                original_server.replace(b"0x1, 1, 24, 1)", b"0x1, 1, 25, 1)", 1)
+            )
             self.assertFalse(
                 live_run.keyboard_artifact_evidence_matches(evidence, directory)
             )
             server_log.write_bytes(original_server)
-
-            first_info = directory / evidence["phases"][0]["server_info_artifact"]
-            original_info = first_info.read_bytes()
-            first_info.write_bytes(
-                original_info + b"keyboard.rejected.reason=mutation\n"
-            )
-            self.assertFalse(
-                live_run.keyboard_artifact_evidence_matches(evidence, directory)
-            )
-            first_info.write_bytes(original_info)
 
             original_fixture = fixture_log.read_bytes()
             fixture_log.write_bytes(original_fixture.rsplit(b"\n", 2)[0] + b"\n")
