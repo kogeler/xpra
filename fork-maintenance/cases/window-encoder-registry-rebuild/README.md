@@ -73,12 +73,11 @@ codec execution under the configuration lock.
 | `server/subsystem/encoding.py` | Handles protocol-thread configuration and UI codec-discovery completion; asks each window connection to reinitialize its sources. |
 | `server/source/window.py` | Creates and initializes window sources before admitting damage; `reinit_encoders()` revisits the active sources. |
 | `server/window/compress.py:WindowSource` | Owns encoder registries, registry lock, packet construction and the worker's terminal `encode_ended()` barrier. |
-| `server/window/video_compress.py:WindowVideoSource` | Extends the registry with video, auto, stream and scroll functions; preserves existing video-context cleanup before rebuilding. |
+| `server/window/video_compress.py:WindowVideoSource` | Extends the registry with video, auto, stream and scroll functions; drops its references to the current CSC/video pair as part of the rebuild. |
 | `server/source/client_connection.py` | Owns FIFO encode work and its terminal sentinel; this case does not change queue admission or resource cleanup ownership. |
 
-The separate video-pipeline case retains its terminal admission, callback
-and native-resource guarantees. Registry serialization is
-not a substitute for those boundaries.
+Video pipeline teardown stays as upstream implements it; registry
+serialization does not change it.
 
 ## Mechanism and lifecycle
 
@@ -103,12 +102,13 @@ concurrently on that worker, and a late `init_encoders()` after it only
 rebuilds a registry nobody reads. Ordinary FIFO and cancellation checks still
 own whether a terminal frame is allowed to run.
 
-The registry lock is distinct from the image, codec and video lifecycle
-locks. `WindowVideoSource.video_context_clean()` runs before the base registry
-critical section; registry construction does not execute pixel encoders or
-wait for the encode worker. Neither lookup site executes codec callbacks
-while holding the lock. This avoids introducing a registry/video lock inversion
-or a configuration wait on an encoder that is itself waiting for registry access.
+The registry lock is distinct from the image lock. Registry construction
+does not execute pixel encoders or wait for the encode worker, and neither
+lookup site executes codec callbacks while holding the lock. This avoids a
+configuration wait on an encoder that is itself waiting for registry access.
+`WindowVideoSource.do_init_encoders()` clears the current CSC/video pair
+references inside the locked rebuild without calling `clean()`; if that drops
+the last reference, the codec's deallocation runs under the lock.
 
 Initialization exceptions still propagate and release the lock. This patch
 does not promise rollback to a previous registry after a discovery exception,
@@ -120,18 +120,9 @@ missing-encoder diagnostics and picture/video fallback behavior meaningful.
 
 The case changes the two real lookup sites, the base rebuild and the lock's
 constructor initialization, and adds one regression to
-`unit.server.window.compress_test`. The existing
-`VideoPipelineLifecycleTest` synthetic resource factory provides the private
-lock field because it deliberately bypasses the owning constructor. That
-fixture adaptation belongs to its owning `video-pipeline-cleanup-race`
-commit; this case does not edit the dependency's tests. It is an explicit
-fixture contract, not an optional production lookup, and preserves independent
-removal of each case's diff.
-
-The dependency on `video-pipeline-cleanup-race` supplies that initialized
-fixture and its pipeline reinitialization regressions. The production
-registry mechanism does not replace the dependency's native-resource fences.
-No application, driver or transport-specific exception is added.
+`unit.server.window.compress_test`. It has no case dependency and applies to
+the clean source on its own. No application, driver or transport-specific
+exception is added.
 
 ## Commit scope and non-goals
 
@@ -171,10 +162,9 @@ window lifecycle.
 
 The `tests-only` focused control reaches this case's own failure on clean
 source: `CompressTest.test_encode_thread_waits_for_the_encoders` fails with
-`RuntimeError: BUG: no encoder found for 'rgb32'`. The control also applies
-the declared dependency's tests, which fail on clean source for their own
-reasons; they do not stop this module. Existing compression, video cleanup and full-stack native
-regressions cover adjacent paths; physical profiles remain mandatory.
+`RuntimeError: BUG: no encoder found for 'rgb32'`. Existing compression and
+full-stack native regressions cover adjacent paths; physical profiles remain
+mandatory.
 
 ## Durable live or package boundary
 
@@ -199,7 +189,7 @@ runtime proof; no installed-source build hook is added.
 ## Required validation
 
 Run the behavioral tests-only clean control, composed focused tests including
-compression and video-pipeline lifecycle coverage, the native Wayland gate,
+compression coverage, the native Wayland gate,
 all three full upstream legs and the complete offline controls. Validate both
 real DEB builds and finish the live fix-and-continue loop from the failed
 detach gate, then obtain one complete nine-profile pass without a fix. Runtime
