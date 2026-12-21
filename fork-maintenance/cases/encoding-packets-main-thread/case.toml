@@ -1,0 +1,19 @@
+schema = 2
+slug = "encoding-packets-main-thread"
+kind = "production"
+title = "Update the window encoders from the main thread"
+dependencies = []
+
+[tests]
+list = [
+  "unit.server.subsystem.encoding_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-xpra-detach",
+  "live-xpra-transport-loss",
+]
