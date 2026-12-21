@@ -308,21 +308,20 @@ without its commit is not selectable.
 
 Only these case commits exist, in this stack order:
 
-1. `window-source-timer-lifecycle`;
-2. `video-pipeline-cleanup-race`;
-3. `wayland-subsurface-stream-ownership`;
-4. `wayland-initial-window-state`;
-5. `x11-client-clipboard-events`;
-6. `libva-decoder-display-lifetime`;
-7. `signalwatcher-resource-lifecycle`;
-8. `ssh-proxy-final-delivery`;
-9. `window-encoder-registry-rebuild`;
-10. `window-debug-snapshot-lifetime`;
-11. `ssh-tunnel-close-owner`;
-12. `wayland-software-buffer-lifetime`;
-13. `wayland-pointer-surface-target`;
-14. `wayland-keysym-level`;
-15. `upstream-test-quarantine` (test duty, active while upstream tests are broken).
+1. `video-pipeline-cleanup-race`;
+2. `wayland-subsurface-stream-ownership`;
+3. `wayland-initial-window-state`;
+4. `x11-client-clipboard-events`;
+5. `libva-decoder-display-lifetime`;
+6. `signalwatcher-resource-lifecycle`;
+7. `ssh-proxy-final-delivery`;
+8. `window-encoder-registry-rebuild`;
+9. `window-debug-snapshot-lifetime`;
+10. `ssh-tunnel-close-owner`;
+11. `wayland-software-buffer-lifetime`;
+12. `wayland-pointer-surface-target`;
+13. `wayland-keysym-level`;
+14. `upstream-test-quarantine` (test duty, active while upstream tests are broken).
 
 ## Stack contract
 

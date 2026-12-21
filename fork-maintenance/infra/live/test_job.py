@@ -6167,7 +6167,7 @@ class LiveSourceTest(unittest.TestCase):
 
     def test_frozen_selection_admission_uses_the_exact_snapshot_root(self) -> None:
         selected = live_run.resolve_patch_selection(
-            "cases/window-source-timer-lifecycle",
+            "cases/video-pipeline-cleanup-race",
             None,
         )
         resolution = {"resolution_sha256": "2" * 64}
@@ -6188,7 +6188,7 @@ class LiveSourceTest(unittest.TestCase):
             snapshot_root = (
                 root
                 / "validated-manifests"
-                / "0001-cases-window-source-timer-lifecycle"
+                / "0001-cases-video-pipeline-cleanup-race"
             )
             observed_roots: list[Path] = []
             output_at = live_run.selection_output_at
