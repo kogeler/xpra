@@ -29,10 +29,8 @@ The fork keeps it permanently. Since that refresh the case commit is the
 exact submitted variant: lock created once in `WindowSource.__init__()`, held
 around the dynamic `do_init_encoders()` and both worker lookups, and the
 regression lives in the existing `unit.server.window.compress_test` module.
-The only difference from the submitted diff is the `threading` import lines
-in `compress.py` and `compress_test.py`: the declared dependency
-`window-source-timer-lifecycle` already imports `Lock` and `Event` there, so a
-second import would be a redefinition.
+The changed lines are identical to the submitted diff, including the
+`threading` imports in `compress.py` and `compress_test.py`.
 
 The commit is a fork-only permanent case: it is not expected to disappear
 through a later upstream merge, and every refresh replays and reviews it like
@@ -78,8 +76,8 @@ codec execution under the configuration lock.
 | `server/window/video_compress.py:WindowVideoSource` | Extends the registry with video, auto, stream and scroll functions; preserves existing video-context cleanup before rebuilding. |
 | `server/source/client_connection.py` | Owns FIFO encode work and its terminal sentinel; this case does not change queue admission or resource cleanup ownership. |
 
-The separate timer lifecycle and video-pipeline cases retain their terminal
-admission, callback and native-resource guarantees. Registry serialization is
+The separate video-pipeline case retains its terminal admission, callback
+and native-resource guarantees. Registry serialization is
 not a substitute for those boundaries.
 
 ## Mechanism and lifecycle
@@ -105,7 +103,7 @@ concurrently on that worker, and a late `init_encoders()` after it only
 rebuilds a registry nobody reads. Ordinary FIFO and cancellation checks still
 own whether a terminal frame is allowed to run.
 
-The registry lock is distinct from timer, image, codec and video lifecycle
+The registry lock is distinct from the image, codec and video lifecycle
 locks. `WindowVideoSource.video_context_clean()` runs before the base registry
 critical section; registry construction does not execute pixel encoders or
 wait for the encode worker. Neither lookup site executes codec callbacks
@@ -130,8 +128,6 @@ commit; this case does not edit the dependency's tests. It is an explicit
 fixture contract, not an optional production lookup, and preserves independent
 removal of each case's diff.
 
-The dependency on `window-source-timer-lifecycle` binds the persistent source
-lifecycle and its terminal barrier, including the shared `Lock` import.
 The dependency on `video-pipeline-cleanup-race` supplies that initialized
 fixture and its pipeline reinitialization regressions. The production
 registry mechanism does not replace the dependency's native-resource fences.
@@ -173,16 +169,11 @@ outside the lock; that is established by reading both lookup sites.
 The test does not exhaust every configuration change, codec backend, or native
 window lifecycle.
 
-Known control limitation: the `tests-only` focused control applies the
-declared dependency `window-source-timer-lifecycle` too, whose `load_tests()`
-in the same module runs its own clean-source control first under
-`failfast`. On clean source that dependency regression therefore fails first
-and this case's test is not reached, so the automated control does not show
-this case's own failure. The refresh onto `a07b426259` checked it separately
-(diagnostic, not acceptance): clean `a07b426259` plus only the submitted test
-hunk, running `CompressTest.test_encode_thread_waits_for_the_encoders` alone
-in the upstream-test image, fails with `RuntimeError: BUG: no encoder found
-for 'rgb32'`. Existing compression, video cleanup and full-stack native
+The `tests-only` focused control reaches this case's own failure on clean
+source: `CompressTest.test_encode_thread_waits_for_the_encoders` fails with
+`RuntimeError: BUG: no encoder found for 'rgb32'`. The control also applies
+the declared dependency's tests, which fail on clean source for their own
+reasons; they do not stop this module. Existing compression, video cleanup and full-stack native
 regressions cover adjacent paths; physical profiles remain mandatory.
 
 ## Durable live or package boundary
