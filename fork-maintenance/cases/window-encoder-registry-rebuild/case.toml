@@ -2,7 +2,7 @@ schema = 2
 slug = "window-encoder-registry-rebuild"
 kind = "production"
 title = "Serialize window encoder registry rebuilds with worker lookups"
-dependencies = ["window-source-timer-lifecycle", "video-pipeline-cleanup-race"]
+dependencies = ["video-pipeline-cleanup-race"]
 
 [tests]
 list = [

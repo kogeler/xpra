@@ -1,7 +1,7 @@
 schema = 2
 slug = "video-pipeline-cleanup-race"
 title = "Own video pipeline resources through terminal cleanup"
-dependencies = ["window-source-timer-lifecycle"]
+dependencies = []
 
 [tests]
 list = [
