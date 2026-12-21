@@ -27,6 +27,10 @@
 #define PRIMARY_HEIGHT 300
 #define SECONDARY_WIDTH 360
 #define SECONDARY_HEIGHT 260
+/* The parents draw client-side margins around their window, as toolkits do for shadows. */
+#define MARGIN_X 26
+#define MARGIN_Y 23
+#define MARGIN_PIXEL 0xffff00ffu
 
 #define LOWER_WIDTH 220
 #define LOWER_HEIGHT 140
@@ -753,6 +757,16 @@ static void create_buffer(
                 logical_x = width - logical_x - 1;
                 logical_y = height - logical_y - 1;
             }
+            if (pattern <= SECONDARY_PARENT) {
+                logical_x -= MARGIN_X;
+                logical_y -= MARGIN_Y;
+                if (logical_x < 0 || logical_y < 0
+                    || logical_x >= width - 2 * MARGIN_X
+                    || logical_y >= height - 2 * MARGIN_Y) {
+                    pixels[y * buffer_width + x] = MARGIN_PIXEL;
+                    continue;
+                }
+            }
             pixels[y * buffer_width + x] = pattern_pixel(
                 pattern,
                 logical_x,
@@ -972,8 +986,8 @@ static void stop_lower_continuous_generations(struct fixture *fixture)
 
 static void commit_parent(struct fixture *fixture, int index)
 {
-    int width = index == 0 ? PRIMARY_WIDTH : SECONDARY_WIDTH;
-    int height = index == 0 ? PRIMARY_HEIGHT : SECONDARY_HEIGHT;
+    int width = (index == 0 ? PRIMARY_WIDTH : SECONDARY_WIDTH) + 2 * MARGIN_X;
+    int height = (index == 0 ? PRIMARY_HEIGHT : SECONDARY_HEIGHT) + 2 * MARGIN_Y;
     wl_surface_attach(
         fixture->parent_surfaces[index],
         fixture->parent_buffers[index].buffer,
@@ -1347,8 +1361,8 @@ static void move_lower(struct fixture *fixture)
 {
     wl_subsurface_set_position(
         fixture->lower_subsurface,
-        LOWER_MOVED_X,
-        LOWER_MOVED_Y
+        MARGIN_X + LOWER_MOVED_X,
+        MARGIN_Y + LOWER_MOVED_Y
     );
     wl_surface_commit(fixture->parent_surfaces[0]);
     fixture->lower_moved = true;
@@ -1383,7 +1397,11 @@ static void create_upper(struct fixture *fixture)
     if (fixture->upper_subsurface == NULL) {
         fail_message("cannot create upper sibling role");
     }
-    wl_subsurface_set_position(fixture->upper_subsurface, UPPER_X, UPPER_Y);
+    wl_subsurface_set_position(
+        fixture->upper_subsurface,
+        MARGIN_X + UPPER_X,
+        MARGIN_Y + UPPER_Y
+    );
     wl_subsurface_set_desync(fixture->upper_subsurface);
     wl_subsurface_place_above(fixture->upper_subsurface, fixture->lower_surface);
     wl_surface_commit(fixture->parent_surfaces[0]);
@@ -1435,8 +1453,8 @@ static void reparent_upper(struct fixture *fixture)
     }
     wl_subsurface_set_position(
         fixture->upper_subsurface,
-        UPPER_REPARENT_X,
-        UPPER_REPARENT_Y
+        MARGIN_X + UPPER_REPARENT_X,
+        MARGIN_Y + UPPER_REPARENT_Y
     );
     wl_subsurface_set_desync(fixture->upper_subsurface);
     wl_surface_commit(fixture->parent_surfaces[1]);
@@ -1498,6 +1516,13 @@ static void create_toplevel(
     ) {
         fail_message("cannot listen for parent toplevel events");
     }
+    xdg_surface_set_window_geometry(
+        fixture->parent_xdg_surfaces[index],
+        MARGIN_X,
+        MARGIN_Y,
+        width,
+        height
+    );
     xdg_toplevel_set_title(fixture->parent_toplevels[index], title);
     xdg_toplevel_set_app_id(fixture->parent_toplevels[index], app_id);
     xdg_toplevel_set_min_size(fixture->parent_toplevels[index], width, height);
@@ -1506,10 +1531,10 @@ static void create_toplevel(
 
 static void create_surfaces(struct fixture *fixture)
 {
-    create_buffer(fixture, &fixture->parent_buffers[0], PRIMARY_WIDTH,
-                  PRIMARY_HEIGHT, PRIMARY_PARENT, 1, WL_OUTPUT_TRANSFORM_NORMAL);
-    create_buffer(fixture, &fixture->parent_buffers[1], SECONDARY_WIDTH,
-                  SECONDARY_HEIGHT, SECONDARY_PARENT, 1, WL_OUTPUT_TRANSFORM_NORMAL);
+    create_buffer(fixture, &fixture->parent_buffers[0], PRIMARY_WIDTH + 2 * MARGIN_X,
+                  PRIMARY_HEIGHT + 2 * MARGIN_Y, PRIMARY_PARENT, 1, WL_OUTPUT_TRANSFORM_NORMAL);
+    create_buffer(fixture, &fixture->parent_buffers[1], SECONDARY_WIDTH + 2 * MARGIN_X,
+                  SECONDARY_HEIGHT + 2 * MARGIN_Y, SECONDARY_PARENT, 1, WL_OUTPUT_TRANSFORM_NORMAL);
     create_buffer(fixture, &fixture->lower_buffers[0], LOWER_WIDTH,
                   LOWER_HEIGHT, LOWER_STATE_ONE, LOWER_BUFFER_SCALE,
                   WL_OUTPUT_TRANSFORM_NORMAL);
@@ -1556,8 +1581,8 @@ static void create_surfaces(struct fixture *fixture)
     }
     wl_subsurface_set_position(
         fixture->lower_subsurface,
-        LOWER_INITIAL_X,
-        LOWER_INITIAL_Y
+        MARGIN_X + LOWER_INITIAL_X,
+        MARGIN_Y + LOWER_INITIAL_Y
     );
     wl_subsurface_set_desync(fixture->lower_subsurface);
     wl_surface_commit(fixture->parent_surfaces[0]);
