@@ -80,10 +80,10 @@ focused module. It introduces no lifecycle field or API supplied by another
 case, so its standalone application/removal requires no dependency. The model
 dimension method is already required by ordinary source construction.
 
-`window-source-timer-lifecycle` owns production damage/timer admission and
-terminal barriers; this case neither replaces that protocol nor claims to
-cancel every queued diagnostic callback. `video-pipeline-cleanup-race` owns
-native encode resources. This callback consumes the existing capture contract without changing
+Damage and timer admission and the terminal cleanup of the window source stay
+with upstream's `WindowSource`; this case does not claim to cancel every
+queued diagnostic callback. `video-pipeline-cleanup-race` owns native encode
+resources. This callback consumes the existing capture contract without changing
 those owners or destroying their borrowed rasters.
 
 ## Commit scope and non-goals
