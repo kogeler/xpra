@@ -450,7 +450,7 @@ The standalone WIS `surface_image()` and popup routes continue to replace
 This case neither weakens the `ImageWrapper` locking rules nor introduces a
 zero-copy lifetime.
 
-Generic timer closure belongs to `window-source-timer-lifecycle`. Codec-pair,
+Generic window-source timers stay as upstream schedules them. Codec-pair,
 queued-image, B-frame, and video-subregion cleanup belongs to
 `video-pipeline-cleanup-race`. The frame selector must remain valid when those
 cases are composed with it.
@@ -489,7 +489,6 @@ Responsibility is split as follows:
 | `wayland-initial-window-state` | Current format publication, frame-alpha policy, CSC startup barrier, popup damage order, opaque-region/resize rebinding. |
 | `wayland-subsurface-stream-ownership` | Composition of subsurfaces into their toplevel's pixels, repaint of changed layers, child frame completion, and live subsurface proof. |
 | Upstream `FrameCallbackModel` (formerly `wayland-empty-damage-throttle`) | Ordinary toplevel frame-callback acknowledgement, pending-damage guard and paced empty acknowledgement; not a fork case. |
-| `window-source-timer-lifecycle` | Generic window-source GLib timer leases and terminal close. |
 | `video-pipeline-cleanup-race` | Codec, video queue, exact disjoint edge fanout, flush/watchdog, and video-subregion resources. |
 
 Change this case only through its own commit: a fixup followed by
