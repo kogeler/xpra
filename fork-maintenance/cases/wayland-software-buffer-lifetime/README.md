@@ -156,8 +156,8 @@ The commit changes `xpra/wayland/server/compositor.pyx` (C block and
 allocator choice) and adds `tests/unittests/unit/wayland/software_allocator_test.py`.
 No dependency: it applies to the upstream base alone.
 `x11-client-clipboard-events` also edits `compositor.pyx` in unrelated hunks.
-The keymap case (`wayland-client-keymap-sync`) owns the
-keyboard devices which are torn down before the compositor; neither changes
+Upstream tears the keyboard device down before the compositor;
+`wayland-keysym-level` only changes its keysym table, and neither changes
 renderer, allocator or output ownership. Composed risk: every case which
 captures or encodes surface pixels uses client buffers and texture readback,
 not this allocator, so their behavior on the software path is unchanged.
