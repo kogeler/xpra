@@ -75,9 +75,8 @@ fields. Upstream's new tests construct sources with `__new__()` and
 and called first by `init_vars()`, and `init_vars()` creates the
 `VideoSubregion` like upstream, but only while the source is open, so the
 teardown-time `init_vars()` cannot replace a closed subregion. Those upstream
-tests fake GLib with `refresh_test_util.FakeScheduler`; its retained-source
-emulation (`timeout_source_new()`) belongs to `window-source-timer-lifecycle`,
-which this case therefore declares as a dependency. Two upstream assertions
+tests fake GLib with `refresh_test_util.FakeScheduler`; this case adds its
+retained-source emulation (`timeout_source_new()` and `FakeSource`). Two upstream assertions
 moved to this representation: the timer identity is the source's numeric ID,
 and the removed module sequence is not asserted. The earlier upstream codec-selection fixes remain: `094692ebf3` limits
 `non_video_encodings` to encoders actually registered in `_encoders`, and
@@ -420,12 +419,9 @@ then rejected. It cancels and fences the fallback refresh, terminally closes
 `VideoSubregion`, and enters inherited `WindowSource.cleanup()` even if either
 earlier cleanup raises.
 
-When composed with `window-source-timer-lifecycle`, the generic cleanup then
-unregisters any optional connection packet-publication identity, closes all
-generic timer leases, waits for already claimed generic callbacks, runs the
-polymorphic video cancellation above, resets repeatable policy, cleans mmap and
-batch state, and queues `encode_ended()`. The base timer case makes repeated
-generic cleanup idempotent without reopening either lifetime.
+The upstream generic cleanup then cancels the icon timer, runs the polymorphic
+video cancellation above, resets repeatable policy, cleans mmap and batch
+state, and queues `encode_ended()`.
 
 For one connection worker the resulting tail is:
 
@@ -650,9 +646,7 @@ No mixin may therefore terminate the shared worker on its own.
 `ClientConnectionMuxer.close()` holds `_cleanup_lock` across one reverse
 traversal and publishes `_cleanup_started` and the close event before entering
 the mixins. Concurrent or repeated close requests cannot repeat their resource
-handoffs. This connection-level terminal bit is not a replacement for the
-generic window timer case's deferred callback cleanup: those are distinct
-owners with different completion conditions.
+handoffs.
 
 The muxer iterates every selected base in reverse order.
 Each call has its own exception boundary: failure is logged and retained, then
@@ -807,7 +801,6 @@ unnested at their crossing points rather than treated as one global lock:
 
 | Domain | What may run while held | Crossing rule |
 | --- | --- | --- |
-| Generic `WindowSource._timer_lock` | Lease-map, epoch, slot, and active-callback accounting from `window-source-timer-lifecycle`. | A callback claims under the lock, increments the active count, then runs its body outside the lock. Cleanup closes leases and waits on the condition. |
 | Connection `_cleanup_lock` / `encode_thread_lock` | One terminal mixin traversal / exact encode admission and final tail publication. | Queue acceptance never calls back into a window owner; window handoffs may take the encode lock, not the reverse. No worker join is performed under either lock. |
 | Encoding `_encoding_state_lock` / `_calculate_execution_lock` | Short terminal/scheduler/CUDA publication / one active background calculation. | Cleanup releases the state lock before waiting for execution; `may_recalculate` never takes the execution lock. |
 | `WindowVideoSource._video_state_lock` | Video terminal bit, pair publication/detachment, queue transfer, and video timer generations. | Do not call generic timer scheduling while held; `update_av_sync_delay()` is deliberately outside it. Native codec teardown and detached-list cleanup occur outside it; cancelled UI-list items cannot be concurrently worker-owned. |
@@ -815,15 +808,8 @@ unnested at their crossing points rather than treated as one global lock:
 | `_video_refresh_lock` | One claimed A/V drain or x264 fallback UI refresh and cancellation fence. | Claim video state briefly, then release its lock before calling generic `refresh`; video cleanup releases its state lock before waiting for this fence. |
 | Connection encode FIFO | Native codec construction/use/cleanup and scroll release. | No caller-thread join. Mandatory cleanup and end callbacks precede the sentinel. |
 
-The generic timer callback body running outside `_timer_lock` is essential for
-composition. A timer callback claims its lease under `_timer_lock`, releases the
-lock before packet publication, and reacquires it only to complete its active
-callback. That completion fence lets teardown wait for in-flight work without
-nesting the connection and timer synchronization domains.
-
-The corresponding video edge is removed in `encode_from_queue()`:
-`update_av_sync_delay()` may acquire the generic timer lock, so it executes
-without `_video_state_lock`; terminal state is revalidated after it returns.
+In `encode_from_queue()`, `update_av_sync_delay()` executes without
+`_video_state_lock`; terminal state is revalidated after it returns.
 
 The video cleanup override acquires `_video_state_lock` only long enough to set
 the closed bit. It releases that lock before `VideoSubregion.cleanup()` and
@@ -848,15 +834,12 @@ Responsibility is divided as follows:
 | Case | Owned boundary |
 | --- | --- |
 | `video-pipeline-cleanup-race` | Native pair publication/retirement, video images/sources, flush/fallback/watchdog generations, `VideoSubregion`, scroll/saved-stream cleanup, terminal connection calculation/CUDA publication, exhaustive muxer close, ordinary EOS intent, and sealing/drain of the upstream base connection encode tail. |
-| `window-source-timer-lifecycle` | Generic `WindowSource` timer leases, callback completion accounting, terminal idempotence, icon timer, and exception-complete generic cleanup. |
 | `wayland-initial-window-state` | Current Wayland buffer format, frame-alpha selector, CSC readiness, popup publication order, and opaque-region/dimension rebinding. |
 | `wayland-subsurface-stream-ownership` | Composition of Wayland subsurfaces into their toplevel's pixels on the server; no window or video source exists for a child. |
 | Upstream `FrameCallbackModel` (formerly `wayland-empty-damage-throttle`) | Ordinary toplevel frame-callback acknowledgement, pending-damage guard and paced empty acknowledgement; not a fork case. |
 
-The timer case and this case both modify video call sites, but neither is a
-production dependency of the other. The timer case must retain the inherited
-`expire_timer` producer; this case must retain its separate video generations
-and the unlocked A/V-delay update.
+This case must retain its separate video generations and the unlocked A/V-delay
+update; the inherited generic timers stay as upstream schedules them.
 
 Refresh or conflict resolution changes only this case's commit: resolve a
 rebase conflict inside it while it is replayed, or add a fixup and run
@@ -909,7 +892,7 @@ It does not:
 - synthesize EOS for an unpublished encoder;
 - create a child decoder identity or own subsurface composition, input, or
   frame-callback behavior;
-- own generic `WindowSource` timer leases;
+- change the scheduling of generic `WindowSource` timers;
 - change Wayland frame-alpha or empty-damage policy;
 - add application-specific production logic; or
 - weaken a fixed hardware profile to manufacture an atomic live result.
@@ -1171,8 +1154,6 @@ does not regress unrelated live ownership.
   treat file close as native codec completion.
 - Send EOS only for the stream explicitly or identity-wise being retired, and
   only after successful encoder cleanup.
-- Keep generic timer callback bodies outside `_timer_lock`; use active-callback
-  accounting for cleanup completion.
 - Never call generic timer scheduling while `_video_state_lock` is held.
 - Detach connection packet ownership under its lock and perform source cleanup
   outside that lock.
