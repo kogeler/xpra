@@ -6,9 +6,10 @@ Code: the `Fork-Case: window-encoder-registry-rebuild` commit on `develop`
 ## Boundary
 
 A live connection may receive an encoding configuration after frames have
-already entered its compression queue. `EncodingServer._process_config()`
-reinitializes existing sources on the protocol parse thread; codec-discovery
-completion uses the UI scheduler. Either can overlap a captured RGB frame on
+already entered its compression queue. `EncodingServer._process_config()` and
+codec-discovery completion both reinitialize existing sources on the main
+thread (upstream runs the former on the parse thread, see
+`encoding-packets-main-thread`). Either can overlap a captured RGB frame on
 the connection's encode worker. Rebuilding the
 registry first publishes an empty `_encoders` dictionary; lookup in that gap
 raises `BUG: no encoder found for 'rgb32'` and drops the frame. A subsequent
@@ -70,7 +71,7 @@ codec execution under the configuration lock.
 
 | Owner or caller | Responsibility |
 | --- | --- |
-| `server/subsystem/encoding.py` | Handles protocol-thread configuration and UI codec-discovery completion; asks each window connection to reinitialize its sources. |
+| `server/subsystem/encoding.py` | Handles the client's configuration and codec-discovery completion, both on the main thread; asks each window connection to reinitialize its sources. |
 | `server/source/window.py` | Creates and initializes window sources before admitting damage; `reinit_encoders()` revisits the active sources. |
 | `server/window/compress.py:WindowSource` | Owns encoder registries, registry lock, packet construction and the worker's terminal `encode_ended()` barrier. |
 | `server/window/video_compress.py:WindowVideoSource` | Extends the registry with video, auto, stream and scroll functions; drops its references to the current CSC/video pair as part of the rebuild. |
