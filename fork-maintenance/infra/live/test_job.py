@@ -1754,7 +1754,7 @@ class LiveJobTest(unittest.TestCase):
     def test_start_rejects_invalid_frozen_admission_before_main_launch(self) -> None:
         selection_name = "stacks/develop"
         host_selection = live_run.PatchSelection(
-            case_slugs=("video-pipeline-cleanup-race",),
+            case_slugs=("wayland-subsurface-stream-ownership",),
             digest="a" * 64,
             kind="stack",
             name=selection_name,
@@ -1992,9 +1992,9 @@ class LiveJobTest(unittest.TestCase):
             launch.assert_not_called()
 
     def test_start_rejects_undeclared_case_gates_before_input_freeze(self) -> None:
-        selection = "cases/video-pipeline-cleanup-race"
+        selection = "cases/wayland-subsurface-stream-ownership"
         selected = live_run.PatchSelection(
-            case_slugs=("video-pipeline-cleanup-race",),
+            case_slugs=("wayland-subsurface-stream-ownership",),
             digest="a" * 64,
             kind="case",
             name=selection,
@@ -6167,7 +6167,7 @@ class LiveSourceTest(unittest.TestCase):
 
     def test_frozen_selection_admission_uses_the_exact_snapshot_root(self) -> None:
         selected = live_run.resolve_patch_selection(
-            "cases/video-pipeline-cleanup-race",
+            "cases/wayland-subsurface-stream-ownership",
             None,
         )
         resolution = {"resolution_sha256": "2" * 64}
@@ -6188,7 +6188,7 @@ class LiveSourceTest(unittest.TestCase):
             snapshot_root = (
                 root
                 / "validated-manifests"
-                / "0001-cases-video-pipeline-cleanup-race"
+                / "0001-cases-wayland-subsurface-stream-ownership"
             )
             observed_roots: list[Path] = []
             output_at = live_run.selection_output_at
@@ -7109,7 +7109,7 @@ class LiveTransportProfileTest(unittest.TestCase):
     def test_bound_runner_rejects_an_undeclared_frozen_case_gate(self) -> None:
         selection_name = "stacks/develop"
         selected = live_run.PatchSelection(
-            case_slugs=("video-pipeline-cleanup-race",),
+            case_slugs=("wayland-subsurface-stream-ownership",),
             digest="a" * 64,
             kind="case",
             name=selection_name,
