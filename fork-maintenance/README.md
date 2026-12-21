@@ -40,7 +40,8 @@ The active case commits, in stack order, are:
 12. `wayland-keysym-level`;
 13. `window-destroy-before-hello`;
 14. `encoding-packets-main-thread`;
-15. `upstream-test-quarantine` (test duty).
+15. `wayland-damage-window-coordinates`;
+16. `upstream-test-quarantine` (test duty).
 
 The quarantine duty case is currently active: it skips two tests of the
 upstream `unit.auth.auth_email_test` module in all three legs (see
