@@ -11,7 +11,7 @@ from xpra.constants import MoveResize
 
 from libc.stdint cimport uintptr_t, uint32_t, int32_t
 
-from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid, get_damage_areas
+from xpra.wayland.server.wayland_surface cimport WaylandSurface, next_wid
 from xpra.wayland.server.subsurface cimport Subsurface
 # `surfaces` is the shared registry (Python dict) defined in wayland_surface.pyx
 from xpra.wayland.server.wayland_surface import surfaces
@@ -367,9 +367,16 @@ cdef class Surface(WaylandSurface):
 
         size = (xdg_surface.geometry.width, xdg_surface.geometry.height)
         wlr_surf = xdg_surface.surface
-        rects = []
+        rects = ()
         if wlr_surf.mapped:
-            rects = get_damage_areas(&wlr_surf.buffer_damage)
+            # the damage is relative to the buffer, we only capture the part without the CSD margins:
+            geometry = &xdg_surface.geometry
+            x, y, w, h = self.get_buffer_source_geometry_for_surface_rect(geometry.x, geometry.y,
+                                                                          geometry.width, geometry.height)
+            rects = get_clipped_opaque_region(&wlr_surf.buffer_damage, x, y, w, h)
+            if rects and (w, h) != size:
+                # the pixels of a scaled buffer can only be sent for the whole window:
+                rects = ((0, 0, *size), )
             self.capture_surface_pixels()
         else:
             self.update_source_format(NULL)
