@@ -34,9 +34,9 @@ class NoKeyboardDevice:
         return False
 
     @staticmethod
-    def get_keycode_for_keysym(keysym: int) -> tuple[int, int]:
+    def get_keycodes_for_keysym(keysym: int) -> Sequence[tuple[int, int, int]]:
         """ this is not a real keyboard """
-        return -1, 0
+        return ()
 
     @staticmethod
     def get_keycode_for_keyname(name: str) -> tuple[int, int]:
