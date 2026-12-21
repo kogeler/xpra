@@ -33,9 +33,10 @@ uses cached values and never reads a GObject model on a worker.
 
 `wayland-subsurface-stream-ownership` composites subsurfaces into their
 toplevel's pixels; the composite carries the toplevel's format and goes
-through this case's ordinary codec/CSC policy like any toplevel image. VPC owns video resources and the
-exact edge-image fanout/handoff; WIS owns whether masks apply to the selected
-coding, not a second fanout implementation.
+through this case's ordinary codec/CSC policy like any toplevel image. Upstream
+`WindowVideoSource` owns video resources and the edge-image fanout/handoff;
+WIS owns whether masks apply to the selected coding, not a second fanout
+implementation.
 
 ## Embedded-source context
 
@@ -84,7 +85,6 @@ precedes image publication, internal metadata names are unhandled, initial CSC
 readiness has no barrier, fixed selectors can bypass alpha, actual captured
 alpha can differ from the latest source state, picture sizes are still masked,
 and opaque-region/resize selection can use the previous discard decision.
-VPC's linked repair binds derived edge geometry to its existing fanout owner.
 
 Retirement requires a code-supported replacement of every residual boundary
 and preservation of its regressions. A case commit which still applies, or
@@ -109,7 +109,7 @@ negotiation, generic compression, and the video selector:
 | `xpra/server/source/window.py` | Creates one source per client/window and carries map properties to the source. |
 | `xpra/client/gui/window/backing.py` | Derives backing-specific `encoding.full_csc_modes`, possibly omitting values equal to connection defaults. |
 | `xpra/server/window/compress.py` | Owns the existing frame notification/cache, separately cached stable alpha capability, opaque-region state, damage batching, image extraction, and encode-side `pixel_format`. |
-| `xpra/server/window/video_compress.py` | Consumes cached frame policy for safe selection/CSC readiness and captured-wrapper admission; VPC owns exact video edge fanout and worker handoff. |
+| `xpra/server/window/video_compress.py` | Consumes cached frame policy for safe selection/CSC readiness and captured-wrapper admission; upstream `process_damage_region()` owns the video edge fanout and worker handoff. |
 
 With this case selected by itself, the normal mapped-toplevel path is:
 
@@ -426,9 +426,8 @@ the model has since published an alpha-bearing replacement.
 Video dimension masks belong only to a video coding. Picture and mmap
 handoffs retain the wrapper's exact dimensions, including odd sizes and 1x1
 repairs after a pipeline with even-width/even-height constraints. Only the
-video branch creates codec-edge regions. VPC owns their disjoint geometry,
-exact wrapper dimensions and exception-safe handoff. WIS does not duplicate
-that loop or change codec lifetime.
+video branch creates codec-edge regions; their geometry and handoff are
+upstream's. WIS does not duplicate that loop or change codec lifetime.
 
 ## Thread and resource lifecycle
 
@@ -450,10 +449,8 @@ The standalone WIS `surface_image()` and popup routes continue to replace
 This case neither weakens the `ImageWrapper` locking rules nor introduces a
 zero-copy lifetime.
 
-Generic window-source timers stay as upstream schedules them. Codec-pair,
-queued-image, B-frame, and video-subregion cleanup belongs to
-`video-pipeline-cleanup-race`. The frame selector must remain valid when those
-cases are composed with it.
+Generic window-source timers, codec-pair, queued-image, B-frame and
+video-subregion cleanup stay as upstream implements them.
 
 ## Case-commit and integration ownership
 
@@ -473,14 +470,13 @@ The case commit changes exactly these paths:
 Both new test files carry the required `Copyright (C) 2026 kogeler` notice.
 The case has no downstream dependency: its commit must keep applying alone on
 the clean embedded source and stay removable from `HEAD` (`case-check`). In the
-complete stack its commit follows the VPC and subsurface commits; the subsurface
-case overlaps both Wayland model paths and the Wayland window subsystem while VPC overlaps
-`video_compress.py`; upstream's `FrameCallbackModel` (which replaced the
-retired `wayland-empty-damage-throttle` case) shares the Wayland subsystem and
+complete stack its commit follows the subsurface commit, which overlaps both
+Wayland model paths and the Wayland window subsystem; upstream's
+`FrameCallbackModel` (which replaced the retired
+`wayland-empty-damage-throttle` case) shares the Wayland subsystem and
 `window_test.py`. Complete-stack resolution must preserve this case's
-format/image/damage order, the subsurface case's layers and composition,
-upstream's ordinary-root acknowledgement path, and VPC's video resource
-lifecycle.
+format/image/damage order, the subsurface case's layers and composition, and
+upstream's ordinary-root acknowledgement path.
 
 Responsibility is split as follows:
 
@@ -489,18 +485,15 @@ Responsibility is split as follows:
 | `wayland-initial-window-state` | Current format publication, frame-alpha policy, CSC startup barrier, popup damage order, opaque-region/resize rebinding. |
 | `wayland-subsurface-stream-ownership` | Composition of subsurfaces into their toplevel's pixels, repaint of changed layers, child frame completion, and live subsurface proof. |
 | Upstream `FrameCallbackModel` (formerly `wayland-empty-damage-throttle`) | Ordinary toplevel frame-callback acknowledgement, pending-damage guard and paced empty acknowledgement; not a fork case. |
-| `video-pipeline-cleanup-race` | Codec, video queue, exact disjoint edge fanout, flush/watchdog, and video-subregion resources. |
 
 Change this case only through its own commit: a fixup followed by
 `develop-squash`, or conflict resolution while a rebase replays it (see
 [case commits](../../docs/runbooks/case-commits.md#change-a-case)).
 
-The dimension-update hook ends immediately before `cancel_damage()`, whose
-opening statements belong to VPC, and several Wayland additions are equally
-close to other cases' hunks. Keep these hunks separate from the neighboring
-case commits, so that this otherwise independent addition still applies alone
-to the clean base without VPC's cleanup body (`case-check`) and the stack still
-resolves in order (`stack-check`). Never fold a neighbor's lines into this
+Several Wayland additions are close to other cases' hunks. Keep these hunks
+separate from the neighboring case commits, so that this otherwise independent
+addition still applies alone to the clean base (`case-check`) and the stack
+still resolves in order (`stack-check`). Never fold a neighbor's lines into this
 commit to make a conflict disappear.
 
 Always check the complete stack after a change and inspect the resulting
