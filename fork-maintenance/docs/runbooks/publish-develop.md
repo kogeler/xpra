@@ -68,6 +68,16 @@ full-SHA-pinned thin `develop` and `master-sync` callers plus the manual,
 branch-agnostic `deb-packages` caller. Resolve this boundary before push; an
 inherited newly active upstream workflow is a publication blocker.
 
+## No known defect is left behind
+
+Before any push, including one the operator has already ordered, every problem
+which showed itself during the work is fixed: a failed gate or test, or an
+error in a run's logs. That a repeat passed, or that the defect is also present
+in the unmodified source, does not close it; it becomes a case with its own
+evidence. When it cannot be fixed here (a defect owned by an external library,
+missing hardware), report it to the operator with a proposal before the push,
+never after it.
+
 ## Validation summary
 
 Use the final-acceptance ledger from [`validation.md`](validation.md). Verify
