@@ -1,0 +1,18 @@
+schema = 2
+slug = "window-destroy-before-hello"
+kind = "production"
+title = "Don't send window-destroy before the hello"
+dependencies = []
+
+[tests]
+list = [
+  "unit.server.source.window_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-xpra-detach",
+]

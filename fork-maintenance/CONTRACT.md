@@ -320,7 +320,9 @@ Only these case commits exist, in this stack order:
 10. `wayland-software-buffer-lifetime`;
 11. `wayland-pointer-surface-target`;
 12. `wayland-keysym-level`;
-13. `upstream-test-quarantine` (test duty, active while upstream tests are broken).
+13. `window-destroy-before-hello`;
+14. `encoding-packets-main-thread`;
+15. `upstream-test-quarantine` (test duty, active while upstream tests are broken).
 
 ## Stack contract
 
