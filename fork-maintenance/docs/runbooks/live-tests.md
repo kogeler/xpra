@@ -545,7 +545,13 @@ identical RGB pair; it retries the pair as a whole, never mixes attempts. The
 retained pair must still match one saved server frame at zero pixel error.
 Zero-limit source comparisons require actual byte equality; rounded mean-error
 diagnostics are not an acceptance predicate. A one-channel change in one pixel
-of a large image must fail even when its displayed mean error is `0.0`.
+of a large image must fail even when its displayed mean error is `0.0`. The
+GTK RGB fixtures have the same zero limit: a tolerance there once hid stale
+areas of the client window.
+Zed animates its status row, and the server saves its screenshots after the
+packets, so they can skip the frame which was captured. Only for Zed, the
+pair may instead equal a frame rebuilt from the RGB packets which were sent,
+provided that the server's own pixels equal those sent at that frame or later.
 A perpetually changing/mismatched pair times out and fails. No source screenshot
 is substituted for either client capture, no UI region is masked, and the
 moving-content two-frame alternative is not enabled for this static control.

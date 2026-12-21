@@ -20,7 +20,7 @@ import tarfile
 import tempfile
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import pairwise
@@ -5061,6 +5061,72 @@ def pixel_pipeline_evidence(
     return evidence, source_image
 
 
+def sent_rgb_frames(directory: Path, updates: dict[str, Any]) -> Iterator[tuple[Path, Image.Image]]:
+    """Paint the saved RGB updates of one window in order: every frame its client can show."""
+    canvas: Image.Image | None = None
+    ordered = sorted(
+        updates["updates"],
+        key=lambda update: tuple(
+            int(part) for part in PurePosixPath(update["relative_info"]).with_suffix("").parts[-2:]
+        ),
+    )
+    for update in ordered:
+        options = update["options"]
+        rgb_format = options.get("rgb_format")
+        size = tuple(options.get("window-size", ()))
+        if (
+            update["encoding"] not in {"rgb24", "rgb32"}
+            or update.get("compressed")
+            or rgb_format not in {"RGB", "BGR", "RGBX", "BGRX", "RGBA", "BGRA"}
+            or len(size) != 2
+        ):
+            raise LabFailure(f"cannot render the RGB update {update['relative_info']}")
+        info_path = directory / update["relative_info"]
+        if canvas is None or canvas.size != size:
+            canvas = Image.new("RGB", size)
+        area = Image.frombytes(
+            "RGBA" if rgb_format.endswith("A") else "RGB",
+            (update["w"], update["h"]),
+            (info_path.parent / update["file"]).read_bytes(),
+            "raw", rgb_format, update["stride"],
+        )
+        canvas.paste(area.convert("RGB"), (update["x"], update["y"]))
+        if options.get("flush", 0) == 0:
+            yield info_path.parent, canvas
+
+
+def sent_rgb_frame_evidence(
+    directory: Path,
+    updates: dict[str, Any],
+    direct_path: Path,
+    focused_path: Path,
+) -> dict[str, str] | None:
+    """Bind the client captures to a frame it was sent, when no server screenshot shows it.
+
+    The server saves its screenshots from an idle callback, after the packets, so
+    those of an animated window can skip a frame. The client pixels must then be
+    exactly a frame which was sent, and the server's own pixels must be exactly
+    those sent for that frame or a later one: an area which the server
+    failed to update would still differ.
+    """
+    captures = []
+    for path in (direct_path, focused_path):
+        with Image.open(path) as capture:
+            captures.append(capture.convert("RGB"))
+    client_frame = None
+    for source, frame in sent_rgb_frames(directory, updates):
+        if client_frame is None:
+            if any(frame.size != capture.size or frame.tobytes() != capture.tobytes() for capture in captures):
+                continue
+            client_frame = str(source.relative_to(directory))
+        screenshot = source / "screenshot.png"
+        if screenshot.is_file():
+            with Image.open(screenshot) as saved:
+                if saved.size == frame.size and saved.convert("RGB").tobytes() == frame.tobytes():
+                    return {"client": client_frame, "server": str(screenshot.relative_to(directory))}
+    return None
+
+
 def pixel_pipeline_source_screenshots(
     application: str,
     screenshots: list[str],
@@ -5075,12 +5141,7 @@ def pixel_error_limit(application: str, encoding: str) -> float:
     """Return the exact per-profile client/server image tolerance."""
     if encoding == "h264":
         return 15.0
-    if application in {"clipboard", "gtk", "keyboard"}:
-        # GTK text rasterization can differ by one intensity level at glyph edges
-        # between the server pixels and the X11 client capture.  Keep the static
-        # Zed RGB proof byte-exact and scope this bounded tolerance to the tracked
-        # GTK fixtures only.
-        return 1.0
+    # RGB is lossless: any difference is stale or misplaced content.
     return 0.0
 
 
@@ -16818,6 +16879,14 @@ def run_scenario(
             pixel_error_limit(args.application, args.encoding),
             moving_content=args.application in MULTIWINDOW_HARDWARE_APPLICATIONS,
         )
+        if (
+            args.encoding == "rgb"
+            and args.application == "zed"  # the only RGB application which animates by itself
+            and not pixel_evidence["matching_server_frame"]
+        ):
+            sent_frame = sent_rgb_frame_evidence(directory, updates, direct_rgb_path, focused_rgb_path)
+            pixel_evidence["sent_frame"] = sent_frame
+            pixel_evidence["matching_server_frame"] = sent_frame is not None
         if source_viewport is not None:
             pixel_evidence["source_viewport_placement_logged"] = source_viewport[
                 "placement_logged"
