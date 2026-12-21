@@ -82,9 +82,9 @@ dimension method is already required by ordinary source construction.
 
 Damage and timer admission and the terminal cleanup of the window source stay
 with upstream's `WindowSource`; this case does not claim to cancel every
-queued diagnostic callback. `video-pipeline-cleanup-race` owns native encode
-resources. This callback consumes the existing capture contract without changing
-those owners or destroying their borrowed rasters.
+queued diagnostic callback. Native encode resources stay with upstream's
+`WindowVideoSource`. This callback consumes the existing capture contract
+without changing those owners or destroying their borrowed rasters.
 
 ## Commit scope and non-goals
 
