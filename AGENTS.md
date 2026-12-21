@@ -264,7 +264,6 @@ remain in the ignored cycle ledger.
 
 The currently retained active cases, in stack order, are:
 
-- `window-source-timer-lifecycle`;
 - `video-pipeline-cleanup-race`;
 - `wayland-subsurface-stream-ownership`;
 - `wayland-initial-window-state`;
