@@ -25,7 +25,10 @@ order the packets arrive. Therefore, with the native subsurface fixture of the
 - a destroyed child, or one whose role is destroyed, leaves its pixels on the
   client;
 - a surface which already has a buffer when it becomes a subsurface, for
-  example one given a new parent, is not shown until it commits again.
+  example one given a new parent, is not shown until it commits again;
+- in a window with client-side margins, such as a shadow, a child is painted
+  too far right and down by the size of the margins: wlroots gives its
+  position in the parent's surface, and Xpra shows only the window part of it.
 
 The expected result is what wlroots renders. Any client is affected, whatever
 its encodings; windows without subsurfaces are not.
@@ -86,7 +89,7 @@ wrong picture (translucent, overlapping, moved or removed children).
 | Owner | Responsibility in this case |
 | --- | --- |
 | `Subsurface.commit()` (`subsurface.pyx`, unchanged) | Captures a damaged child buffer and emits `subsurface-image`. |
-| `Surface.commit()` (`surface.pyx`, unchanged) | Emits the toplevel `commit` with the mapped subsurfaces in wlroots order, from `wlr_surface_for_each_surface`. |
+| `Surface.commit()` (`surface.pyx`) | Emits the toplevel `commit` with the mapped subsurfaces in wlroots order, from `wlr_surface_for_each_surface`, at their position in the window (`collect_surfaces()` subtracts the window geometry). |
 | `Surface.get_subsurfaces()` (`surface.pyx`) | Returns that same list on demand. |
 | `WaylandWindowServer.subsurface_image()` | Stores the child's pixels in its `SubsurfaceWindow` facade, marks its frame pending and repaints the child's area of the parent. |
 | `WaylandWindowServer.update_subsurface_tree()` | Records each child's offset and size from such a list, then passes the paint order to `update_subsurfaces()`; called by `commit()` and `subsurface_image()`. |
@@ -109,8 +112,9 @@ wrong picture (translucent, overlapping, moved or removed children).
    `update_subsurfaces()` builds `(wid, facade, x, y, width, height)` layers
    and compares them position by position with the previous ones: wherever
    they differ, both the old and the new rectangle are repainted through
-   `refresh_window_area()`. This covers a new child, a move without a new
-   buffer, a change of stacking and a removed or unmapped child.
+   `refresh_window_area()`, clipped to the window: a child can extend into the
+   margins. This covers a new child, a move without a new buffer, a change of
+   stacking and a removed or unmapped child.
 3. The window source asks the model for pixels (`process_damage_region()`, on
    the main thread). `Window.get_image()` passes the toplevel image and every
    child image to `composite_images()`, offset by the requested area. A
@@ -168,6 +172,7 @@ the native surfaces and the client connection are mocks.
   degree transform.
 - `test_repaint_where_a_subsurface_was_and_is`: the repainted rectangles of a
   new, a moved and a destroyed child. The clean source repaints nothing.
+- `test_repaint_only_inside_the_window`: a child which extends past the window.
 - `test_a_surface_which_already_has_a_buffer`: a surface given a new parent.
 - `test_a_subsurface_mapped_after_its_parent_commit`: the order of the live
   fixture's first child.
@@ -180,7 +185,8 @@ window source to `update_subsurface_tree()` and `refresh_window_area()`.
 
 `live-wayland-subsurface` runs the C fixture
 `fork-maintenance/infra/live/subsurface_fixture.c` on the native Wayland
-server with the GTK X11 client. For every phase (alpha, change, restore, move
+server with the GTK X11 client. Its two parent windows have client-side
+margins, so a position error of that size shows in every phase. For every phase (alpha, change, restore, move
 without a new buffer, stacking, updates under the upper child, two frame
 generations, continuous callback-driven frames, destruction, role detach and
 reparent) the runner captures both client windows until they are exactly the
