@@ -26,20 +26,19 @@ only. All fork-process changes belong in the root fork guide or
 
 The active case commits, in stack order, are:
 
-1. `video-pipeline-cleanup-race`;
-2. `wayland-subsurface-stream-ownership`;
-3. `wayland-initial-window-state`;
-4. `x11-client-clipboard-events`;
-5. `libva-decoder-display-lifetime`;
-6. `signalwatcher-resource-lifecycle`;
-7. `ssh-proxy-final-delivery`;
-8. `window-encoder-registry-rebuild`;
-9. `window-debug-snapshot-lifetime`;
-10. `ssh-tunnel-close-owner`;
-11. `wayland-software-buffer-lifetime`;
-12. `wayland-pointer-surface-target`;
-13. `wayland-keysym-level`;
-14. `upstream-test-quarantine` (test duty).
+1. `wayland-subsurface-stream-ownership`;
+2. `wayland-initial-window-state`;
+3. `x11-client-clipboard-events`;
+4. `libva-decoder-display-lifetime`;
+5. `signalwatcher-resource-lifecycle`;
+6. `ssh-proxy-final-delivery`;
+7. `window-encoder-registry-rebuild`;
+8. `window-debug-snapshot-lifetime`;
+9. `ssh-tunnel-close-owner`;
+10. `wayland-software-buffer-lifetime`;
+11. `wayland-pointer-surface-target`;
+12. `wayland-keysym-level`;
+13. `upstream-test-quarantine` (test duty).
 
 The quarantine duty case is currently active: it skips two tests of the
 upstream `unit.auth.auth_email_test` module in all three legs (see

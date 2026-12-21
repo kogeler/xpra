@@ -183,8 +183,8 @@ cycle ledger under `work/<session>/`; lasting lessons go into the distilled
 old results are not current acceptance evidence.
 
 Calibrate analytical depth against
-[video pipeline cleanup](../../cases/video-pipeline-cleanup-race/README.md) and
-[Wayland subsurface composition](../../cases/wayland-subsurface-stream-ownership/README.md).
+[Wayland subsurface composition](../../cases/wayland-subsurface-stream-ownership/README.md) and
+[Wayland keysym level](../../cases/wayland-keysym-level/README.md).
 These are examples of explanation quality, not workflow authority or sources
 of unrelated requirements to copy into another case.
 
