@@ -85,9 +85,8 @@ follows every event is unchanged.
 ## Case-commit and integration ownership
 
 The commit changes `pointer.pyx`, `subsystem/pointer.py` and adds two
-declarations to `wlroots.pxd`. It is placed after
-`wayland-client-keymap-sync`, which changes `_update_modifiers()` in the same
-file; neither depends on the other. Without
+declarations to `wlroots.pxd`. No dependency: it applies to the upstream
+base alone. Without
 `wayland-subsurface-stream-ownership` the click reaches the subsurface, but the
 picture of overlapping subsurfaces on the client is wrong.
 
