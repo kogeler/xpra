@@ -3,6 +3,7 @@
 # Xpra is released under the terms of the GNU GPL v2, or, at your option, any
 # later version. See the file COPYING for details.
 
+from operator import itemgetter
 from time import monotonic
 
 from xpra.log import Logger
@@ -63,13 +64,13 @@ cdef class WaylandKeyboard:
     cdef wlr_keyboard_impl keyboard_impl
     cdef object modifiers
     cdef int group
-    cdef dict keysym_to_keycode
+    cdef dict keysym_to_keycodes
 
     def __init__(self, uintptr_t seat_ptr):
         self.seat = <wlr_seat*>seat_ptr
         self.modifiers = ()
         self.group = 0
-        self.keysym_to_keycode = {}
+        self.keysym_to_keycodes = {}
         if not seat_ptr:
             raise ValueError("seat pointer is NULL")
         self.keyboard = <wlr_keyboard*> calloc(1, sizeof(wlr_keyboard))
@@ -135,11 +136,11 @@ cdef class WaylandKeyboard:
 
     cdef void _build_keysym_map(self, xkb_keymap *keymap) noexcept:
         """
-            Map each keysym to the (keycode, layout group) which produces it.
+            Map each keysym to every (keycode, layout group, level) which produces it.
             The keymap can hold up to 4 layout groups - one per client layout,
             see `WaylandKeyboardManager.get_layout_groups` - so the group has to be
             part of the answer: it tells the caller which group to switch to
-            before pressing the key.
+            before pressing the key, and the level tells it which modifiers that key needs.
         """
         cdef xkb_keycode_t min_kc = xkb_keymap_min_keycode(keymap)
         cdef xkb_keycode_t max_kc = xkb_keymap_max_keycode(keymap)
@@ -158,18 +159,16 @@ cdef class WaylandKeyboard:
                     n_syms = xkb_keymap_key_get_syms_by_level(keymap, kc, layout, level, &syms)
                     for i in range(n_syms):
                         sym = <unsigned int> syms[i]
-                        existing = mapping.get(sym)
-                        # prefer the lowest group, so that keysyms shared by more than one layout
-                        # do not cause a group switch, then the lowest keycode / level within it:
-                        if existing is None or existing[1] > <unsigned int> layout:
-                            mapping[sym] = (<unsigned int> kc, <unsigned int> layout)
-        self.keysym_to_keycode = mapping
+                        mapping.setdefault(sym, []).append((<unsigned int> kc, <unsigned int> layout, <unsigned int> level))
+        # prefer the lowest group, so that keysyms shared by more than one layout
+        # do not cause a group switch, then the lowest keycode / level within it:
+        self.keysym_to_keycodes = {sym: tuple(sorted(entries, key=itemgetter(1))) for sym, entries in mapping.items()}
         log("built keysym->keycode map with %i entries (keycodes %i..%i, %i group(s))",
             len(mapping), min_kc, max_kc, xkb_keymap_num_layouts(keymap))
 
-    def get_keycode_for_keysym(self, keysym: int) -> tuple[int, int]:
-        """ returns the (keycode, group) for this keysym, or (-1, 0) if the keymap has no such symbol """
-        return self.keysym_to_keycode.get(int(keysym), (-1, 0))
+    def get_keycodes_for_keysym(self, keysym: int) -> Sequence[tuple[int, int, int]]:
+        """ returns the (keycode, group, level) entries for this keysym, lowest group first """
+        return self.keysym_to_keycodes.get(int(keysym), ())
 
     def get_keycode_for_keyname(self, name: str) -> tuple[int, int]:
         cdef xkb_keysym_t sym
@@ -179,7 +178,8 @@ cdef class WaylandKeyboard:
         sym = xkb_keysym_from_name(bname, XKB_KEYSYM_NO_FLAGS)
         if sym == 0:
             return -1, 0
-        return self.keysym_to_keycode.get(int(sym), (-1, 0))
+        entries = self.keysym_to_keycodes.get(int(sym), ())
+        return entries[0][:2] if entries else (-1, 0)
 
     def press_key(self, keycode: int, press: bool) -> None:
         cdef uint32_t time_msec = get_time_msec()

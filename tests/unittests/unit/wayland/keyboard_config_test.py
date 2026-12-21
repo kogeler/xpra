@@ -126,6 +126,19 @@ class KeyboardConfigTest(unittest.TestCase):
         self.assertNotEqual(KeyboardConfig().get_hash(), kc.get_hash())
 
 
+class KeysymDevice(FakeDevice):
+    """ also finds the keys which produce a keysym, like the real one """
+    __slots__ = ("keysyms", )
+
+    def get_keycodes_for_keysym(self, keysym: int):
+        return self.keysyms.get(keysym, ())
+
+    def get_keycode_for_keysym(self, keysym: int):
+        # the lookup used before the keysym entries carried their level:
+        entries = self.get_keycodes_for_keysym(keysym)
+        return entries[0][:2] if entries else (-1, 0)
+
+
 class WaylandKeymapInstallTest(unittest.TestCase):
 
     def setUp(self):
@@ -254,6 +267,16 @@ class WaylandKeymapInstallTest(unittest.TestCase):
         self.connect(manager, "client-1", {"layout": "de"})
         self.connect(manager, "client-2", {"layout": "fr"})
         self.assertEqual([x[0] for x in device.installed], ["de", "fr"])
+
+    def test_keysym_level_matches_modifiers(self):
+        # with `us,fr`, `ampersand` is `Shift+7` in group 0 but has a key of its own in group 1:
+        manager, _ = self.make_manager(layout="")
+        manager.device = KeysymDevice()
+        # keysym: (keycode, group, level) entries
+        manager.device.keysyms = {0x26: ((16, 0, 1), (10, 1, 0))}
+        ss = self.connect(manager, "client-1", {"layout": "us,fr"})
+        self.assertEqual(manager.get_keycode(ss, 10, "ampersand", True, [], 0x26, "&", 1), (10, 1))
+        self.assertEqual(manager.get_keycode(ss, 16, "ampersand", True, ["shift"], 0x26, "&", 0), (16, 0))
 
     def test_no_device(self):
         # `install_keymap` must cope with a server that has no keyboard device:

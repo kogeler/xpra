@@ -98,7 +98,7 @@ class WaylandKeyboardManager(KeyboardManager):
         keymap_group = 0
         if self.device:
             if keyval > 0:
-                keycode, keymap_group = self.device.get_keycode_for_keysym(keyval)
+                keycode, keymap_group = self.get_keysym_keycode(keyval, modifiers)
             if keycode < 0 and keyname:
                 keycode, keymap_group = self.device.get_keycode_for_keyname(keyname)
         if keycode > 0:
@@ -108,6 +108,23 @@ class WaylandKeyboardManager(KeyboardManager):
         log("get_keycode: no xkb mapping for keyname=%r keyval=%i, falling back",
             keyname, keyval)
         return super().get_keycode(ss, client_keycode, keyname, pressed, modifiers, keyval, keystr, group)
+
+    def get_keysym_keycode(self, keyval: int, modifiers: Sequence[str]) -> tuple[int, int]:
+        # the keymap carries the layouts of every client, so a keysym can be found on more than one key:
+        # ie: `ampersand` is `Shift+7` with `us` but has a key of its own with `fr`,
+        # the client's modifiers are applied to the key as they are,
+        # so use the key needing the fewest modifier changes - like `find_matching_keycode` does for X11:
+        shift = "shift" in modifiers
+        mode = "mod5" in modifiers
+
+        def level_cost(entry: tuple[int, int, int]) -> int:
+            level = entry[2]
+            return int(bool(level & 1) != shift) + 2 * int(bool(level & 2) != mode)
+
+        if entries := self.device.get_keycodes_for_keysym(keyval):
+            keycode, group, _level = min(entries, key=level_cost)
+            return keycode, group
+        return -1, 0
 
     def fake_key(self, keycode: int, press: bool) -> None:
         log("fake_key(%i, %s)", keycode, press)
