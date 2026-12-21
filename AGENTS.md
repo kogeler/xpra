@@ -278,6 +278,7 @@ The currently retained active cases, in stack order, are:
 - `wayland-keysym-level`;
 - `window-destroy-before-hello`;
 - `encoding-packets-main-thread`;
+- `wayland-damage-window-coordinates`;
 - `upstream-test-quarantine` (test duty, see below).
 
 The quarantine duty case is currently active with one upstream module

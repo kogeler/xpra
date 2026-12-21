@@ -322,7 +322,8 @@ Only these case commits exist, in this stack order:
 12. `wayland-keysym-level`;
 13. `window-destroy-before-hello`;
 14. `encoding-packets-main-thread`;
-15. `upstream-test-quarantine` (test duty, active while upstream tests are broken).
+15. `wayland-damage-window-coordinates`;
+16. `upstream-test-quarantine` (test duty, active while upstream tests are broken).
 
 ## Stack contract
 
