@@ -507,6 +507,7 @@ filter:
 | `print-devices` (server) | configures virtual printers, spawns `lpadmin` | Moved to the main thread (`main_thread=True`) |
 | `command-start` (server) | starts a new command via `subprocess.Popen` | Moved to the main thread (`main_thread=True`) |
 | `control-request` (server) | runs a control command (may fork/exec, do file I/O) | Moved to the main thread (`main_thread=True`) |
+| `encoding-config`, `encoding-set`, `encoding-options` (server) | update the window encoders, may start the encode thread | Moved to the main thread (`main_thread=True`) |
 | `shell-exec` (server) | runs arbitrary Python (`exec`) - gated by `--shell` | Off by default; grants RCE when enabled (see below) |
 | `challenge` | starts the auth worker (may fork/exec, read files) | Kept off-thread (`main_thread=True`) |
 | `audio-data` / keepalive | sequencing + delegation to the audio subprocess | Safe on the parse thread |

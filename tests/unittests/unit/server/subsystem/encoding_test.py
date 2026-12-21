@@ -6,6 +6,10 @@
 
 import unittest
 from time import monotonic
+from unittest.mock import Mock, patch
+
+from xpra.net.common import Packet
+from xpra.net.dispatch import PacketDispatcher
 from xpra.util.objects import AdHocStruct, typedict
 from unit.server.subsystem.servermixintest_util import ServerMixinTest
 
@@ -92,6 +96,27 @@ class EncodingMixinTest(ServerMixinTest):
         expected = "encoding-set"
         self.assertNotIn(expected, packets,
                          "add_new_client should not send encoding caps while setup is still running")
+
+    def test_encoders_updated_from_main_thread(self):
+        """window sources are created on the main thread, their encoders must be updated from there too."""
+        self._setup_encoding()
+        self.protocol.is_closed = lambda: False
+        self.protocol.main_calls_queued = self.protocol.main_calls_done = 0
+        self.source.reinit_encoders = Mock()
+        self.source.set_quality = Mock()
+        main_loop = []
+        dispatcher = PacketDispatcher()
+        dispatcher.subsystems = self.subsystems
+        dispatcher.call_in_main_thread = main_loop.append
+        with patch("xpra.server.subsystem.encoding.is_windows_source", return_value=True):
+            dispatcher.dispatch_packet(self.protocol, Packet("encoding-config", {}), True)
+            dispatcher.dispatch_packet(self.protocol, Packet("encoding-options", {"quality": 10}), True)
+            self.source.reinit_encoders.assert_not_called()
+            self.source.set_quality.assert_not_called()
+            for call in main_loop:
+                call()
+        self.source.reinit_encoders.assert_called_once_with()
+        self.source.set_quality.assert_called_once_with(10)
 
 
 def main():
