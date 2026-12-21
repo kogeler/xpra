@@ -268,7 +268,6 @@ The currently retained active cases, in stack order, are:
 - `video-pipeline-cleanup-race`;
 - `wayland-subsurface-stream-ownership`;
 - `wayland-initial-window-state`;
-- `wayland-client-keymap-sync`;
 - `x11-client-clipboard-events`;
 - `libva-decoder-display-lifetime`;
 - `signalwatcher-resource-lifecycle`;
@@ -278,6 +277,7 @@ The currently retained active cases, in stack order, are:
 - `ssh-tunnel-close-owner`;
 - `wayland-software-buffer-lifetime`;
 - `wayland-pointer-surface-target`;
+- `wayland-keysym-level`;
 - `upstream-test-quarantine` (test duty, see below).
 
 The quarantine duty case is currently active with one upstream module

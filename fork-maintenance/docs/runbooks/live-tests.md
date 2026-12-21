@@ -318,34 +318,22 @@ make -C fork-maintenance live-remove RUN=wayland-keyboard-01
 
 The selected case must provide exactly one
 `tests/live-wayland-keyboard.json`. Input freeze validates and binds its exact
-schema, digest, two distinct structured RMLVO configurations, aligned
-layout/variant groups, options, one unchanged numeric physical keycode, and an
-ordered expected character for every group. These values are scenario data;
-the runner and production code contain no language or country choices.
-Because the scenario path and provenance are currently case-owned, retiring
-the keyboard case first requires a reviewed migration to durable neutral or
-generic manifest-declared ownership. The migration must update the runner,
-provenance checks, immutable inventories, and mutation tests before the
-stack-selected keyboard gate can remain valid without that case.
+schema, digest, two distinct RMLVO configurations, aligned layout/variant
+groups, options, and for every input a physical keycode, a group and the
+expected character; every group of a phase is exercised. These values are
+scenario data; the runner and production code contain no language or country
+choices. The scenario is owned by `wayland-keysym-level`; retiring that case
+first requires moving the scenario to another owner together with the runner,
+provenance checks and mutation tests.
 
-The full-stack client uses `setxkbmap` on its actual X11 display. This
-live gate requires the negotiated versioned `keyboard-config` transport;
-unversioned dictionary normalization and native-Wayland client discovery also have
-focused/native coverage.
-The bound scenario first uses model `pc104` with four ordered groups
-(`us,fr,ru,ara`), then replaces it with model `pc105` and `ge,am,us,fr`
-without reconnecting. Across both maximum-sized maps, one physical key
-exercises Latin, Cyrillic, Arabic, Georgian, and Armenian Unicode text. For
-each phase, the runner verifies the queried RMLVO values and
-requires the patched client's flat `keyboard-config` packet with
-`representation=versioned` to receive, install,
-and explicitly accept the expected hash in that exact order. A preceding
-removed legacy packet, unversioned-only update, or an
-identical-only structured result cannot satisfy this proof. The runner also
-records `xpra info`, which must expose
-the exact effective RMLVO, group count, and final exercised group with no
-rejected configuration; a generic application marker from an obsolete packet
-cannot satisfy this boundary.
+The full-stack client uses `setxkbmap` on its actual X11 display. The bound
+scenario first uses model `pc104` with four ordered groups (`us,fr,ru,ara`),
+then replaces it with model `pc105` and `ge,am,us,fr` without reconnecting.
+Key AD01 exercises Latin, Cyrillic, Arabic, Georgian and Armenian text in every
+group; `&` and `!` are typed in the `fr` group, where they sit on base-level
+keys which are `Shift` levels in `us`. For each phase the runner verifies the
+queried RMLVO values and waits for the server to log the installation of a
+keymap starting with those layouts; that log line is synchronisation only.
 The native driver focuses the forwarded fixture window, locks each real XKB
 group, and uses XTEST for one complete physical press/release pair. It never
 types text, pastes, constructs an Xpra packet, or sends Unicode directly.
@@ -353,19 +341,19 @@ For every injection the report freezes and reparses a bounded `client.stdout`
 interval with exactly one Xpra-client `keyboard-event` press and release,
 using its current five-field shape and exact attribute dictionary,
 matching the driver's keycode, group, keysym, name, and Unicode string, and the
-fixture's exact internal Xpra window ID. The driver's XTEST success booleans
-cannot substitute for these client observations.
+fixture's exact internal Xpra window ID, and a bounded server interval with one
+wlroots press and release of the same server key. Which server key and group
+the server chooses is not part of the result. The driver's XTEST success
+booleans cannot substitute for these observations.
 
 The native-Wayland fixture is an ordinary focused `Gtk.Entry`. It receives no
 scenario or expected string and emits only bounded ordered JSON events with its
-actual UTF-8 buffer. Acceptance binds every client injection to the exact
-group-aware server resolution and wlroots device press/release, then requires
-the entry's complete cumulative text with no missing, extra, duplicate, or
-reordered event. The replacement map is installed while the same client and server
-processes and the same established TCP connection remain active. The fixture
-must close through the forwarded window, exit zero, and drive the normal
-application-exit lifecycle. A plausible packet-only report without the entry
-observations fails closed.
+actual UTF-8 buffer. Acceptance requires the entry's complete cumulative text
+with no missing, extra, duplicate, or reordered event. The replacement map is
+installed while the same client and server processes and the same established
+TCP connection remain active. The fixture must close through the forwarded
+window, exit zero, and drive the normal application-exit lifecycle. A
+plausible packet-only report without the entry observations fails closed.
 
 ## X11 client to native-Wayland clipboard synchronization
 

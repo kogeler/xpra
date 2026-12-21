@@ -30,16 +30,17 @@ The active case commits, in stack order, are:
 2. `video-pipeline-cleanup-race`;
 3. `wayland-subsurface-stream-ownership`;
 4. `wayland-initial-window-state`;
-5. `wayland-client-keymap-sync`;
-6. `x11-client-clipboard-events`;
-7. `libva-decoder-display-lifetime`;
-8. `signalwatcher-resource-lifecycle`;
-9. `ssh-proxy-final-delivery`;
-10. `window-encoder-registry-rebuild`;
-11. `window-debug-snapshot-lifetime`;
-12. `ssh-tunnel-close-owner`;
-13. `wayland-software-buffer-lifetime`;
-14. `upstream-test-quarantine` (test duty).
+5. `x11-client-clipboard-events`;
+6. `libva-decoder-display-lifetime`;
+7. `signalwatcher-resource-lifecycle`;
+8. `ssh-proxy-final-delivery`;
+9. `window-encoder-registry-rebuild`;
+10. `window-debug-snapshot-lifetime`;
+11. `ssh-tunnel-close-owner`;
+12. `wayland-software-buffer-lifetime`;
+13. `wayland-pointer-surface-target`;
+14. `wayland-keysym-level`;
+15. `upstream-test-quarantine` (test duty).
 
 The quarantine duty case is currently active: it skips two tests of the
 upstream `unit.auth.auth_email_test` module in all three legs (see

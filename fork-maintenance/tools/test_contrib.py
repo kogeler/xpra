@@ -2278,16 +2278,16 @@ class CycleCleanupTest(unittest.TestCase):
     def test_cleanup_accepts_live_keyboard_scenario_provenance(self) -> None:
         status_path, _log, result = self.collected_live_result("audit-live-01")
         scenario = result / "inputs" / "keyboard-scenario.json"
-        scenario.write_bytes(b'{"schema":1}\n')
+        scenario.write_bytes(b'{"schema":2}\n')
         scenario.chmod(0o600)
         status = json.loads(status_path.read_text(encoding="utf-8"))
         status["input_provenance"]["keyboard_scenario"] = {
             "name": "wayland-keyboard-groups",
             "path": (
-                "cases/wayland-client-keymap-sync/tests/"
+                "cases/wayland-keysym-level/tests/"
                 "live-wayland-keyboard.json"
             ),
-            "schema": 1,
+            "schema": 2,
             "sha256": hashlib.sha256(scenario.read_bytes()).hexdigest(),
         }
         status_path.write_text(json.dumps(status) + "\n", encoding="utf-8")
@@ -2323,7 +2323,7 @@ class CycleCleanupTest(unittest.TestCase):
             {
                 "name": "wayland-keyboard-groups",
                 "path": (
-                    "cases/wayland-client-keymap-sync/tests/"
+                    "cases/wayland-keysym-level/tests/"
                     "live-wayland-keyboard.json"
                 ),
                 "schema": True,
@@ -2332,25 +2332,25 @@ class CycleCleanupTest(unittest.TestCase):
             {
                 "name": "../keyboard",
                 "path": (
-                    "cases/wayland-client-keymap-sync/tests/"
+                    "cases/wayland-keysym-level/tests/"
                     "live-wayland-keyboard.json"
                 ),
-                "schema": 1,
+                "schema": 2,
                 "sha256": "9" * 64,
             },
             {
                 "name": "wayland-keyboard-groups",
                 "path": "../live-wayland-keyboard.json",
-                "schema": 1,
+                "schema": 2,
                 "sha256": "9" * 64,
             },
             {
                 "name": "wayland-keyboard-groups",
                 "path": (
-                    "cases/wayland-client-keymap-sync/tests/"
+                    "cases/wayland-keysym-level/tests/"
                     "live-wayland-keyboard.json"
                 ),
-                "schema": 1,
+                "schema": 2,
                 "sha256": "invalid",
             },
         )
@@ -2392,7 +2392,7 @@ class CycleCleanupTest(unittest.TestCase):
                 name = f"scenario-data-{index}-01"
                 status_path, _log, result = self.collected_live_result(name)
                 scenario = result / "inputs" / "keyboard-scenario.json"
-                expected = b'{"schema":1}\n'
+                expected = b'{"schema":2}\n'
                 if payload is not None:
                     scenario.write_bytes(payload)
                     scenario.chmod(0o600)
@@ -2400,10 +2400,10 @@ class CycleCleanupTest(unittest.TestCase):
                 status["input_provenance"]["keyboard_scenario"] = {
                     "name": "wayland-keyboard-groups",
                     "path": (
-                        "cases/wayland-client-keymap-sync/tests/"
+                        "cases/wayland-keysym-level/tests/"
                         "live-wayland-keyboard.json"
                     ),
-                    "schema": 1,
+                    "schema": 2,
                     "sha256": hashlib.sha256(expected).hexdigest(),
                 }
                 status_path.write_text(json.dumps(status) + "\n", encoding="utf-8")

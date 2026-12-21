@@ -184,8 +184,8 @@ old results are not current acceptance evidence.
 
 Calibrate analytical depth against
 [window-source timers](../../cases/window-source-timer-lifecycle/README.md),
-[video pipeline cleanup](../../cases/video-pipeline-cleanup-race/README.md), and
-[Wayland keymap synchronization](../../cases/wayland-client-keymap-sync/README.md).
+[video pipeline cleanup](../../cases/video-pipeline-cleanup-race/README.md) and
+[Wayland subsurface composition](../../cases/wayland-subsurface-stream-ownership/README.md).
 These are examples of explanation quality, not workflow authority or sources
 of unrelated requirements to copy into another case.
 
