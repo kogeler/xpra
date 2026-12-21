@@ -514,8 +514,8 @@ FRAME_LOG_MARKERS = {
         "failed to create data packet",
         "failed to encode h264 frame",
         "h264 video compression failed",
-        "applied Wayland keyboard configuration hash=",
-        "get_keycode: pressed=",
+        ") keymap installed",
+        "get_keycode: ",
         "fake_key(",
         "wlr_seat_keyboard_notify_key(",
     ),
@@ -3237,7 +3237,7 @@ def load_keyboard_scenario(path: Path) -> dict[str, Any]:
     if (
         not isinstance(payload, dict)
         or set(payload) != {"schema", "name", "phases"}
-        or _exact_int(payload.get("schema")) != 1
+        or _exact_int(payload.get("schema")) != 2
         or not isinstance(payload.get("name"), str)
         or re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", payload["name"]) is None
     ):
@@ -3246,7 +3246,6 @@ def load_keyboard_scenario(path: Path) -> dict[str, Any]:
     if not isinstance(phases, list) or len(phases) != 2:
         raise LabFailure("keyboard scenario must define two phases")
     phase_names: set[str] = set()
-    keycodes: set[int] = set()
     configurations: list[str] = []
     models: list[str] = []
     output_vectors: list[tuple[str, ...]] = []
@@ -3254,7 +3253,6 @@ def load_keyboard_scenario(path: Path) -> dict[str, Any]:
         if not isinstance(phase, dict) or set(phase) != {
             "name",
             "rmlvo",
-            "physical_keycode",
             "inputs",
         }:
             raise LabFailure("keyboard scenario phase is invalid")
@@ -3266,15 +3264,6 @@ def load_keyboard_scenario(path: Path) -> dict[str, Any]:
         ):
             raise LabFailure("keyboard scenario phase name is invalid")
         phase_names.add(name)
-        keycode = phase.get("physical_keycode")
-        if (
-            not isinstance(keycode, int)
-            or isinstance(keycode, bool)
-            or keycode < 8
-            or keycode > 255
-        ):
-            raise LabFailure("keyboard scenario physical keycode is invalid")
-        keycodes.add(keycode)
         rmlvo = phase.get("rmlvo")
         if not isinstance(rmlvo, dict) or set(rmlvo) != {
             "rules",
@@ -3323,17 +3312,24 @@ def load_keyboard_scenario(path: Path) -> dict[str, Any]:
         ):
             raise LabFailure("keyboard scenario options are invalid")
         inputs = phase.get("inputs")
-        if not isinstance(inputs, list) or len(inputs) != len(layouts):
-            raise LabFailure("keyboard scenario inputs are not group-aligned")
-        groups: list[int] = []
+        if not isinstance(inputs, list) or not 1 <= len(inputs) <= 16:
+            raise LabFailure("keyboard scenario must define 1 to 16 inputs per phase")
+        groups: set[int] = set()
         for item in inputs:
-            if not isinstance(item, dict) or set(item) != {"group", "expected_text"}:
+            if not isinstance(item, dict) or set(item) != {
+                "keycode",
+                "group",
+                "expected_text",
+            }:
                 raise LabFailure("keyboard scenario input is invalid")
-            group = item.get("group")
+            keycode = _exact_int(item.get("keycode"))
+            if keycode is None or not 8 <= keycode <= 255:
+                raise LabFailure("keyboard scenario input keycode is invalid")
+            group = _exact_int(item.get("group"))
             expected = item.get("expected_text")
             if (
-                not isinstance(group, int)
-                or isinstance(group, bool)
+                group is None
+                or group not in range(len(layouts))
                 or not isinstance(expected, str)
                 or len(expected) != 1
                 or expected.isspace()
@@ -3342,16 +3338,14 @@ def load_keyboard_scenario(path: Path) -> dict[str, Any]:
             ):
                 raise LabFailure("keyboard scenario group or expected text is invalid")
             expected.encode("utf-8", errors="strict")
-            groups.append(group)
-        if groups != list(range(len(layouts))):
-            raise LabFailure("keyboard scenario must exercise every group in order")
+            groups.add(group)
+        if groups != set(range(len(layouts))):
+            raise LabFailure("keyboard scenario must exercise every group")
         output_vectors.append(tuple(item["expected_text"] for item in inputs))
         models.append(rmlvo["model"])
         configurations.append(
             json.dumps(rmlvo, ensure_ascii=True, separators=(",", ":"), sort_keys=True)
         )
-    if len(keycodes) != 1:
-        raise LabFailure("keyboard scenario must keep one physical keycode")
     if len(set(configurations)) != len(configurations):
         raise LabFailure("keyboard scenario replacement configuration is unchanged")
     if len(set(models)) != len(models):
@@ -3359,24 +3353,6 @@ def load_keyboard_scenario(path: Path) -> dict[str, Any]:
     if len(set(output_vectors)) != len(output_vectors):
         raise LabFailure("keyboard scenario replacement output is unchanged")
     return payload
-
-
-def keyboard_rmlvo_hash(rmlvo: dict[str, Any]) -> str:
-    payload = {
-        "layout_groups": True,
-        "layouts": rmlvo["layouts"],
-        "model": rmlvo["model"],
-        "options": rmlvo["options"],
-        "rules": rmlvo["rules"],
-        "variants": rmlvo["variants"],
-    }
-    canonical = json.dumps(
-        payload,
-        ensure_ascii=True,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
-    return hashlib.sha256(canonical.encode("ascii")).hexdigest()
 
 
 def selected_keyboard_scenario(
@@ -4675,7 +4651,7 @@ def load_bound_inputs(
         if (
             not isinstance(keyboard_descriptor, dict)
             or set(keyboard_descriptor) != {"name", "path", "schema", "sha256"}
-            or keyboard_descriptor.get("schema") != 1
+            or keyboard_descriptor.get("schema") != 2
             or not isinstance(keyboard_descriptor.get("name"), str)
             or not isinstance(keyboard_descriptor.get("path"), str)
             or not isinstance(keyboard_descriptor.get("sha256"), str)
@@ -10405,15 +10381,10 @@ KEYBOARD_LIVE_CHECK_NAMES = (
     "evidence_shape",
     "scenario_digest_bound",
     "scenario_content_bound",
-    "physical_keycode_bound",
+    "input_keycodes_bound",
     "phase_configurations_bound",
     "client_xkb_queries_bound",
-    "structured_keymap_packet_accepted",
-    "server_keymaps_applied",
-    "server_info_effective_state_exact",
-    "no_rejected_configuration",
     "client_press_release_observed",
-    "server_group_translation_exact",
     "server_press_release_stable",
     "fixture_event_sequence_exact",
     "application_text_authoritative",
@@ -10422,31 +10393,6 @@ KEYBOARD_LIVE_CHECK_NAMES = (
     "connection_identity_unchanged",
     "runtime_replacement_proven",
 )
-KEYBOARD_OWNER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@+-]{0,127}")
-KEYBOARD_RECEIVED_RE = re.compile(
-    r"received Wayland structured keymap "
-    r"packet=(?P<packet>keymap-changed|keyboard-config)"
-)
-KEYBOARD_ACCEPTED_RE = re.compile(
-    r"accepted Wayland structured keymap "
-    r"packet=(?P<packet>keymap-changed|keyboard-config) "
-    r"representation=(?P<representation>[A-Za-z0-9_-]+) "
-    r"hash=(?P<sha256>[0-9a-f]{64}) groups=(?P<groups>[1-4]) "
-    r"owner=(?P<owner>[A-Za-z0-9][A-Za-z0-9_.:@+-]{0,127}) "
-    r"result=(?P<result>installed|identical)"
-)
-KEYBOARD_REJECTED_RE = re.compile(
-    r"(?:rejected Wayland keyboard configuration|"
-    r"structured Wayland keyboard configuration[^\n]*rejected)",
-    re.IGNORECASE,
-)
-KEYBOARD_RESOLVE_RE = re.compile(
-    r"get_keycode: pressed=(?P<pressed>True|False) "
-    r"keyname=(?P<keyname>.+?) keyval=(?P<keyval>[0-9]+) "
-    r"client-keycode=(?P<client_keycode>[0-9]+) "
-    r"client-group=(?P<client_group>-?[0-9]+) -> "
-    r"(?P<server_keycode>-?[0-9]+)/(?P<server_group>-?[0-9]+)"
-)
 KEYBOARD_DEVICE_RE = re.compile(
     r"wlr_seat_keyboard_notify_key\([^,]+, [0-9]+, "
     r"(?P<keycode>[0-9]+), (?P<state>[01])\)"
@@ -10454,11 +10400,18 @@ KEYBOARD_DEVICE_RE = re.compile(
 KEYBOARD_CLIENT_SEND_RE = re.compile(
     r"(?m)^[^\r\n]*\bdo_send_keyboard\((?P<arguments>[^\r\n]*)\)\s*$"
 )
-KEYBOARD_APPLIED_RE = re.compile(
-    r"applied Wayland keyboard configuration "
-    r"hash=(?P<sha256>[0-9a-f]{64}) groups=(?P<groups>[1-4]) "
-    r"owner=(?P<owner>[^\s]+)"
-)
+
+
+def keyboard_keymap_installed_pattern(rmlvo: dict[str, Any]) -> str:
+    """Synchronise on the server installing the client's layouts and model.
+
+    The server may append groups after the client's own layouts, so only the
+    prefix of the installed layout list is bound.  This is not acceptance
+    evidence: the typed text of each phase is.
+    """
+    layouts = re.escape(",".join(rmlvo["layouts"]))
+    model = re.escape(rmlvo["model"])
+    return rf"set_layout\('{layouts}(?:,[^'\n]*)?', '{model}', [^\n]*\) keymap installed"
 
 
 def parse_keyboard_client_trace(
@@ -10556,6 +10509,7 @@ def parse_keyboard_server_trace(
     start: int,
     end: int,
 ) -> dict[str, Any]:
+    """Parse the server's seat key notifications from one bounded log interval."""
     raw = path.read_bytes()
     if (
         not isinstance(start, int)
@@ -10572,23 +10526,6 @@ def parse_keyboard_server_trace(
         text_value = raw[start:end].decode("utf-8", errors="strict")
     except UnicodeDecodeError as error:
         raise LabFailure("keyboard server trace is not UTF-8") from error
-    resolutions: list[dict[str, Any]] = []
-    for match in KEYBOARD_RESOLVE_RE.finditer(text_value):
-        try:
-            keyname = ast.literal_eval(match.group("keyname"))
-        except (SyntaxError, ValueError):
-            keyname = ""
-        resolutions.append(
-            {
-                "client_group": int(match.group("client_group")),
-                "client_keycode": int(match.group("client_keycode")),
-                "keyname": keyname if isinstance(keyname, str) else "",
-                "keyval": int(match.group("keyval")),
-                "pressed": match.group("pressed") == "True",
-                "server_group": int(match.group("server_group")),
-                "server_keycode": int(match.group("server_keycode")),
-            }
-        )
     device = [
         {
             "keycode": int(match.group("keycode")),
@@ -10598,194 +10535,7 @@ def parse_keyboard_server_trace(
     ]
     return {
         "device": device,
-        "resolutions": resolutions,
         "sha256": hashlib.sha256(raw[start:end]).hexdigest(),
-    }
-
-
-def parse_keyboard_server_application(
-    path: Path,
-    start: int,
-    end: int,
-) -> dict[str, Any]:
-    raw = path.read_bytes()
-    if (
-        not isinstance(start, int)
-        or isinstance(start, bool)
-        or not isinstance(end, int)
-        or isinstance(end, bool)
-        or start < 0
-        or end <= start
-        or end > len(raw)
-        or end - start > FRAME_LOG_TOTAL_BYTES
-    ):
-        raise LabFailure("keyboard server application range is invalid")
-    payload = raw[start:end]
-    try:
-        text_value = payload.decode("utf-8", errors="strict")
-    except UnicodeDecodeError as error:
-        raise LabFailure("keyboard server application trace is not UTF-8") from error
-    _receipt, match, _accepted = _parse_keyboard_structured_triplet(text_value)
-    return {
-        "group_count": int(match.group("groups")),
-        "hash": match.group("sha256"),
-        "log_range": [start, end],
-        "owner": match.group("owner"),
-        "sha256": hashlib.sha256(payload).hexdigest(),
-    }
-
-
-def _parse_keyboard_structured_triplet(
-    text_value: str,
-) -> tuple[re.Match[str], re.Match[str], re.Match[str]]:
-    """Require one received -> applied -> accepted structured update."""
-    received = tuple(KEYBOARD_RECEIVED_RE.finditer(text_value))
-    accepted = tuple(KEYBOARD_ACCEPTED_RE.finditer(text_value))
-    if len(received) != 1 or len(accepted) != 1:
-        raise LabFailure(
-            "keyboard structured-update range does not contain one receipt and acceptance"
-        )
-    receipt = received[0]
-    result = accepted[0]
-    if receipt.start() >= result.start() or receipt.group("packet") != result.group("packet"):
-        raise LabFailure("keyboard structured update was not accepted after its receipt")
-    if result.group("result") != "installed":
-        raise LabFailure("keyboard structured update did not install the keymap")
-    applications = tuple(
-        KEYBOARD_APPLIED_RE.finditer(text_value, receipt.end(), result.start())
-    )
-    if len(applications) != 1:
-        raise LabFailure(
-            "keyboard structured update does not contain one ordered keymap application"
-        )
-    application = applications[0]
-    if (
-        application.group("sha256") != result.group("sha256")
-        or application.group("groups") != result.group("groups")
-        or application.group("owner") != result.group("owner")
-    ):
-        raise LabFailure("keyboard structured application does not match its acceptance")
-    if KEYBOARD_REJECTED_RE.search(text_value):
-        raise LabFailure("keyboard configuration interval contains a rejected update")
-    return receipt, application, result
-
-
-def parse_keyboard_structured_update(
-    path: Path,
-    start: int,
-    end: int,
-) -> dict[str, Any]:
-    """Bind one received and accepted structured packet in exact log order."""
-    raw = path.read_bytes()
-    if (
-        not isinstance(start, int)
-        or isinstance(start, bool)
-        or not isinstance(end, int)
-        or isinstance(end, bool)
-        or start < 0
-        or end <= start
-        or end > len(raw)
-        or end - start > FRAME_LOG_TOTAL_BYTES
-    ):
-        raise LabFailure("keyboard structured-update range is invalid")
-    payload = raw[start:end]
-    try:
-        text_value = payload.decode("utf-8", errors="strict")
-    except UnicodeDecodeError as error:
-        raise LabFailure("keyboard structured-update trace is not UTF-8") from error
-    _receipt, _application, result = _parse_keyboard_structured_triplet(text_value)
-    return {
-        "group_count": int(result.group("groups")),
-        "hash": result.group("sha256"),
-        "log_range": [start, end],
-        "owner": result.group("owner"),
-        "packet": result.group("packet"),
-        "representation": result.group("representation"),
-        "result": result.group("result"),
-        "sha256": hashlib.sha256(payload).hexdigest(),
-    }
-
-
-def _xpra_info_sequence(value: str, field: str) -> list[str]:
-    try:
-        parsed = ast.literal_eval(value)
-    except (SyntaxError, ValueError) as error:
-        raise LabFailure(f"keyboard server info has invalid {field}") from error
-    if isinstance(parsed, str):
-        return [parsed]
-    if not isinstance(parsed, tuple) or any(not isinstance(item, str) for item in parsed):
-        raise LabFailure(f"keyboard server info has invalid {field}")
-    return list(parsed)
-
-
-def parse_keyboard_server_info(path: Path) -> dict[str, Any]:
-    """Extract bounded effective keyboard state without retaining raw keymap text."""
-    ensure_private_regular_file(path)
-    raw = path.read_bytes()
-    if not raw or len(raw) > 1024 * 1024 or b"\0" in raw:
-        raise LabFailure("keyboard server info has an invalid size")
-    try:
-        lines = raw.decode("utf-8", errors="strict").splitlines()
-    except UnicodeDecodeError as error:
-        raise LabFailure("keyboard server info is not UTF-8") from error
-    values: dict[str, str] = {}
-    for line in lines:
-        key, separator, value = line.partition("=")
-        if (
-            not separator
-            or re.fullmatch(r"[A-Za-z0-9_.-]+", key) is None
-            or key in values
-        ):
-            raise LabFailure("keyboard server info has invalid or duplicate fields")
-        values[key] = value
-    required = {
-        "keyboard.compiled-groups",
-        "keyboard.current-group",
-        "keyboard.effective-rmlvo.layout-groups",
-        "keyboard.effective-rmlvo.layouts",
-        "keyboard.effective-rmlvo.model",
-        "keyboard.effective-rmlvo.options",
-        "keyboard.effective-rmlvo.rules",
-        "keyboard.effective-rmlvo.variants",
-        "keyboard.owner",
-    }
-    if not required.issubset(values):
-        raise LabFailure("keyboard server info is incomplete")
-    try:
-        compiled_groups = int(values["keyboard.compiled-groups"])
-        current_group = int(values["keyboard.current-group"])
-    except ValueError as error:
-        raise LabFailure("keyboard server info has invalid group values") from error
-    owner = values["keyboard.owner"]
-    if (
-        compiled_groups < 1
-        or compiled_groups > 4
-        or current_group < 0
-        or current_group >= compiled_groups
-        or KEYBOARD_OWNER_RE.fullmatch(owner) is None
-    ):
-        raise LabFailure("keyboard server info has unsafe effective state")
-    rejected = any(
-        re.search(r"(?:^|\.)keyboard\.rejected(?:[.-]|$)", key)
-        for key in values
-    )
-    return {
-        "compiled_groups": compiled_groups,
-        "current_group": current_group,
-        "effective_rmlvo": {
-            "layouts": _xpra_info_sequence(
-                values["keyboard.effective-rmlvo.layouts"], "layouts"
-            ),
-            "model": values["keyboard.effective-rmlvo.model"],
-            "options": values["keyboard.effective-rmlvo.options"],
-            "rules": values["keyboard.effective-rmlvo.rules"],
-            "variants": _xpra_info_sequence(
-                values["keyboard.effective-rmlvo.variants"], "variants"
-            ),
-        },
-        "layout_groups": values["keyboard.effective-rmlvo.layout-groups"] == "True",
-        "owner": owner,
-        "rejected_configuration": rejected,
     }
 
 
@@ -10802,7 +10552,6 @@ def keyboard_live_checks(
                 "application",
                 "identity_snapshots",
                 "phases",
-                "physical_keycode",
                 "runtime_replacement",
                 "scenario",
                 "schema",
@@ -10814,7 +10563,6 @@ def keyboard_live_checks(
                 "checks",
                 "identity_snapshots",
                 "phases",
-                "physical_keycode",
                 "runtime_replacement",
                 "scenario",
                 "schema",
@@ -10823,7 +10571,7 @@ def keyboard_live_checks(
             },
         ):
             return checks
-        checks["evidence_shape"] = _exact_int(evidence.get("schema")) == 1
+        checks["evidence_shape"] = _exact_int(evidence.get("schema")) == 2
         scenario_binding = evidence.get("scenario")
         if not isinstance(scenario_binding, dict) or set(scenario_binding) != {
             "data",
@@ -10836,21 +10584,8 @@ def keyboard_live_checks(
         )
         checks["scenario_content_bound"] = scenario_binding.get("data") == scenario
 
-        physical_keycode = _exact_int(evidence.get("physical_keycode"), positive=True)
         window_id = _exact_int(evidence.get("window_id"), positive=True)
         xpra_window_id = _exact_int(evidence.get("xpra_window_id"), positive=True)
-        expected_keycodes = {
-            phase.get("physical_keycode")
-            for phase in scenario.get("phases", ())
-            if isinstance(phase, dict)
-        }
-        checks["physical_keycode_bound"] = bool(
-            physical_keycode is not None
-            and 8 <= physical_keycode <= 255
-            and expected_keycodes == {physical_keycode}
-            and window_id is not None
-            and xpra_window_id is not None
-        )
 
         phases = evidence.get("phases")
         scenario_phases = scenario.get("phases")
@@ -10858,172 +10593,49 @@ def keyboard_live_checks(
             return checks
         if len(phases) != len(scenario_phases) or len(phases) < 2:
             return checks
+        input_keycodes_bound = window_id is not None and xpra_window_id is not None
         phase_configurations_bound = True
         client_queries_bound = True
-        structured_updates_accepted = True
-        server_keymaps_applied = True
-        server_info_exact = True
-        no_rejected_configuration = True
         client_input_observed = True
-        server_translation_exact = True
         server_press_release_stable = True
         expected_texts: list[str] = []
         expected_event_inputs: list[dict[str, Any]] = []
+        expected_configurations: list[str] = []
         cumulative_text = ""
-        owners: set[str] = set()
-        structured_owners: set[str] = set()
-        info_owners: set[str] = set()
-        phase_hashes: list[str] = []
         last_client_log_end = 0
         last_server_log_end = 0
         for phase, expected_phase in zip(phases, scenario_phases, strict=True):
+            expected_rmlvo = expected_phase.get("rmlvo")
+            expected_inputs = expected_phase.get("inputs")
+            expected_configurations.append(
+                json.dumps(
+                    expected_rmlvo,
+                    ensure_ascii=True,
+                    separators=(",", ":"),
+                    sort_keys=True,
+                )
+            )
             if not isinstance(phase, dict) or set(phase) != {
                 "client_query",
                 "inputs",
                 "name",
                 "rmlvo",
-                "rmlvo_hash",
-                "server_application",
-                "server_info_artifact",
-                "server_info",
-                "server_info_sha256",
-                "structured_update",
             }:
                 phase_configurations_bound = False
                 continue
-            expected_rmlvo = expected_phase.get("rmlvo")
-            expected_inputs = expected_phase.get("inputs")
-            expected_current_group = (
-                _exact_int(expected_inputs[-1].get("group"))
-                if isinstance(expected_inputs, list)
-                and expected_inputs
-                and isinstance(expected_inputs[-1], dict)
-                else None
-            )
-            expected_hash = keyboard_rmlvo_hash(expected_rmlvo)
-            phase_hashes.append(expected_hash)
-            info_name = phase.get("server_info_artifact")
             phase_configurations_bound &= bool(
                 phase.get("name") == expected_phase.get("name")
                 and phase.get("rmlvo") == expected_rmlvo
-                and phase.get("rmlvo_hash") == expected_hash
-                and isinstance(info_name, str)
-                and re.fullmatch(r"server-info-keyboard-[a-z0-9-]+\.txt", info_name)
-                and re.fullmatch(
-                    r"[0-9a-f]{64}", str(phase.get("server_info_sha256", ""))
-                )
             )
             client_queries_bound &= phase.get("client_query") == expected_rmlvo
-            structured = phase.get("structured_update")
-            if not isinstance(structured, dict) or set(structured) != {
-                "group_count",
-                "hash",
-                "log_range",
-                "owner",
-                "packet",
-                "representation",
-                "result",
-                "sha256",
-            }:
-                structured_updates_accepted = False
-            else:
-                structured_owner = structured.get("owner")
-                structured_owners.add(
-                    structured_owner if isinstance(structured_owner, str) else ""
-                )
-                structured_range = structured.get("log_range")
-                structured_updates_accepted &= bool(
-                    structured.get("packet") == "keyboard-config"
-                    and structured.get("representation") == "versioned"
-                    and structured.get("result") == "installed"
-                    and structured.get("hash") == expected_hash
-                    and structured.get("group_count")
-                    == len(expected_rmlvo["layouts"])
-                    and isinstance(structured_owner, str)
-                    and KEYBOARD_OWNER_RE.fullmatch(structured_owner) is not None
-                    and isinstance(structured_range, list)
-                    and len(structured_range) == 2
-                    and _exact_int(structured_range[0]) is not None
-                    and _exact_int(structured_range[1], positive=True) is not None
-                    and structured_range[1] > structured_range[0]
-                    and re.fullmatch(
-                        r"[0-9a-f]{64}", str(structured.get("sha256", ""))
-                    )
-                )
-            applied = phase.get("server_application")
-            if not isinstance(applied, dict) or set(applied) != {
-                "group_count",
-                "hash",
-                "log_range",
-                "owner",
-                "sha256",
-            }:
-                server_keymaps_applied = False
-            else:
-                owner = applied.get("owner")
-                owners.add(owner if isinstance(owner, str) else "")
-                server_keymaps_applied &= bool(
-                    applied.get("hash") == expected_hash
-                    and applied.get("group_count") == len(expected_rmlvo["layouts"])
-                    and isinstance(owner, str)
-                    and 0 < len(owner) <= 128
-                    and not any(ord(character) < 33 for character in owner)
-                    and isinstance(applied.get("log_range"), list)
-                    and len(applied["log_range"]) == 2
-                    and _exact_int(applied["log_range"][0]) is not None
-                    and _exact_int(applied["log_range"][1], positive=True) is not None
-                    and applied["log_range"][1] > applied["log_range"][0]
-                    and re.fullmatch(r"[0-9a-f]{64}", str(applied.get("sha256", "")))
-                    and isinstance(structured, dict)
-                    and applied.get("log_range") == structured.get("log_range")
-                    and applied.get("sha256") == structured.get("sha256")
-                )
-                applied_range = applied.get("log_range")
-                if (
-                    isinstance(applied_range, list)
-                    and len(applied_range) == 2
-                    and _exact_int(applied_range[0]) is not None
-                    and _exact_int(applied_range[1], positive=True) is not None
-                    and applied_range[1] > applied_range[0]
-                    and applied_range[0] >= last_server_log_end
-                ):
-                    last_server_log_end = applied_range[1]
-                else:
-                    phase_configurations_bound = False
-            server_info = phase.get("server_info")
-            if not isinstance(server_info, dict) or set(server_info) != {
-                "compiled_groups",
-                "current_group",
-                "effective_rmlvo",
-                "layout_groups",
-                "owner",
-                "rejected_configuration",
-            }:
-                server_info_exact = False
-                no_rejected_configuration = False
-            else:
-                info_owner = server_info.get("owner")
-                info_owners.add(info_owner if isinstance(info_owner, str) else "")
-                current_group = _exact_int(server_info.get("current_group"))
-                server_info_exact &= bool(
-                    server_info.get("compiled_groups") == len(expected_rmlvo["layouts"])
-                    and current_group == expected_current_group
-                    and server_info.get("effective_rmlvo") == expected_rmlvo
-                    and server_info.get("layout_groups") is True
-                    and isinstance(info_owner, str)
-                    and KEYBOARD_OWNER_RE.fullmatch(info_owner) is not None
-                )
-                no_rejected_configuration &= (
-                    server_info.get("rejected_configuration") is False
-                )
             inputs = phase.get("inputs")
             if (
                 not isinstance(inputs, list)
                 or not isinstance(expected_inputs, list)
                 or len(inputs) != len(expected_inputs)
             ):
+                input_keycodes_bound = False
                 client_input_observed = False
-                server_translation_exact = False
                 server_press_release_stable = False
                 continue
             for item, expected_item in zip(inputs, expected_inputs, strict=True):
@@ -11034,17 +10646,19 @@ def keyboard_live_checks(
                     "client_trace",
                     "expected_text",
                     "group",
+                    "keycode",
                     "server_log_range",
                     "server_trace",
                 }:
+                    input_keycodes_bound = False
                     client_input_observed = False
-                    server_translation_exact = False
                     server_press_release_stable = False
                     continue
                 expected_character = expected_item.get("expected_text")
                 cumulative_text += expected_character
                 expected_texts.append(cumulative_text)
                 group = expected_item.get("group")
+                keycode = _exact_int(expected_item.get("keycode"), positive=True)
                 client_record = item.get("client")
                 client_trace = item.get("client_trace")
                 client_log_range = item.get("client_log_range")
@@ -11066,9 +10680,18 @@ def keyboard_live_checks(
                 }:
                     client_input_observed = False
                     client_record = {}
+                input_keycodes_bound &= bool(
+                    keycode is not None
+                    and 8 <= keycode <= 255
+                    and _exact_int(item.get("keycode"), positive=True) == keycode
+                    # The XTEST driver reports the X11 keycode it pressed.
+                    and _exact_int(client_record.get("physical_keycode"), positive=True)
+                    == keycode
+                )
                 keysym = _exact_int(client_record.get("keysym"), positive=True)
                 client_input_observed &= bool(
-                    _exact_int(item.get("group")) == group
+                    keycode is not None
+                    and _exact_int(item.get("group")) == group
                     and item.get("expected_text") == expected_character
                     and item.get("application_text") == cumulative_text
                     and _exact_int(client_record.get("schema")) == 1
@@ -11078,10 +10701,6 @@ def keyboard_live_checks(
                     and _exact_int(client_record.get("group_requested")) == group
                     and _exact_int(client_record.get("group_before")) == group
                     and _exact_int(client_record.get("group_after")) == group
-                    and _exact_int(
-                        client_record.get("physical_keycode"), positive=True
-                    )
-                    == physical_keycode
                     and client_record.get("press") is True
                     and client_record.get("release") is True
                     and keysym is not None
@@ -11090,11 +10709,6 @@ def keyboard_live_checks(
                         r"[A-Za-z0-9_]+", client_record.get("keysym_name", "")
                     )
                     is not None
-                    and isinstance(log_range, list)
-                    and len(log_range) == 2
-                    and _exact_int(log_range[0]) is not None
-                    and _exact_int(log_range[1], positive=True) is not None
-                    and log_range[1] > log_range[0]
                 )
                 if not isinstance(client_trace, dict) or set(client_trace) != {
                     "events",
@@ -11103,7 +10717,6 @@ def keyboard_live_checks(
                     client_input_observed = False
                     client_trace = {}
                 client_events = client_trace.get("events")
-                observed_client_keyname: str | None = None
                 client_event_shape = bool(
                     isinstance(client_events, list)
                     and len(client_events) == 2
@@ -11125,7 +10738,6 @@ def keyboard_live_checks(
                 )
                 if client_event_shape:
                     client_press, client_release = client_events
-                    observed_client_keyname = client_press.get("keyname")
                     client_range_ordered = bool(
                         isinstance(client_log_range, list)
                         and len(client_log_range) == 2
@@ -11141,8 +10753,8 @@ def keyboard_live_checks(
                         and client_release.get("window") == xpra_window_id
                         and client_press.get("group") == group
                         and client_release.get("group") == group
-                        and client_press.get("keycode") == physical_keycode
-                        and client_release.get("keycode") == physical_keycode
+                        and client_press.get("keycode") == keycode
+                        and client_release.get("keycode") == keycode
                         and client_press.get("keysym") == keysym
                         and client_release.get("keysym") == keysym
                         and _bounded_utf8_string(
@@ -11168,34 +10780,12 @@ def keyboard_live_checks(
                         last_client_log_end = client_log_range[1]
                 else:
                     client_input_observed = False
-                if not isinstance(trace, dict) or set(trace) != {
-                    "device",
-                    "resolutions",
-                    "sha256",
-                }:
-                    server_translation_exact = False
+                if not isinstance(trace, dict) or set(trace) != {"device", "sha256"}:
                     server_press_release_stable = False
                     trace = {}
-                resolutions = trace.get("resolutions")
                 device = trace.get("device")
-                resolution_shape = bool(
-                    isinstance(resolutions, list)
-                    and len(resolutions) == 2
-                    and all(
-                        isinstance(value, dict)
-                        and set(value)
-                        == {
-                            "client_group",
-                            "client_keycode",
-                            "keyname",
-                            "keyval",
-                            "pressed",
-                            "server_group",
-                            "server_keycode",
-                        }
-                        for value in resolutions
-                    )
-                )
+                # Which physical server key carries the symbol is the server's
+                # choice: only one press and one release of the same key count.
                 device_shape = bool(
                     isinstance(device, list)
                     and len(device) == 2
@@ -11204,12 +10794,13 @@ def keyboard_live_checks(
                         and set(value) == {"keycode", "pressed"}
                         for value in device
                     )
-                    and _exact_int(device[0].get("keycode"), positive=True)
-                    == physical_keycode
                     and device[0].get("pressed") is True
-                    and _exact_int(device[1].get("keycode"), positive=True)
-                    == physical_keycode
                     and device[1].get("pressed") is False
+                )
+                server_keycode = (
+                    _exact_int(device[0].get("keycode"), positive=True)
+                    if device_shape
+                    else None
                 )
                 server_range_ordered = bool(
                     isinstance(log_range, list)
@@ -11219,81 +10810,32 @@ def keyboard_live_checks(
                     and log_range[1] > log_range[0]
                     and log_range[0] >= last_server_log_end
                 )
-                if resolution_shape:
-                    press, release = resolutions
-                    server_translation_exact &= bool(
-                        press.get("pressed") is True
-                        and release.get("pressed") is False
-                        and _exact_int(press.get("client_group")) == group
-                        and _exact_int(release.get("client_group")) == group
-                        and _exact_int(
-                            press.get("client_keycode"), positive=True
-                        )
-                        == physical_keycode
-                        and _exact_int(
-                            release.get("client_keycode"), positive=True
-                        )
-                        == physical_keycode
-                        and _exact_int(press.get("server_group")) == group
-                        and _exact_int(release.get("server_group")) == group
-                        and _exact_int(
-                            press.get("server_keycode"), positive=True
-                        )
-                        == physical_keycode
-                        and _exact_int(
-                            release.get("server_keycode"), positive=True
-                        )
-                        == physical_keycode
-                        and press.get("keyval") == keysym
-                        and release.get("keyval") == keysym
-                        and _bounded_utf8_string(
-                            press.get("keyname"), 256, nonempty=True
-                        )
-                        and press.get("keyname") == observed_client_keyname
-                        and release.get("keyname") == press.get("keyname")
-                        and re.fullmatch(r"[0-9a-f]{64}", str(trace.get("sha256", "")))
-                    )
-                    server_press_release_stable &= bool(
-                        device_shape
-                        and server_range_ordered
-                        and (press.get("server_keycode"), press.get("server_group"))
-                        == (release.get("server_keycode"), release.get("server_group"))
-                    )
-                    server_translation_exact &= server_range_ordered
-                    if server_range_ordered:
-                        last_server_log_end = log_range[1]
-                    expected_event_inputs.append(
-                        {
-                            "after": cumulative_text,
-                            "before": cumulative_text[: -len(expected_character)],
-                            "hardware_keycode": physical_keycode,
-                            "keyval": keysym,
-                        }
-                    )
-                else:
-                    server_translation_exact = False
-                    server_press_release_stable = False
+                server_press_release_stable &= bool(
+                    device_shape
+                    and server_keycode is not None
+                    and 8 <= server_keycode <= 255
+                    and _exact_int(device[1].get("keycode"), positive=True)
+                    == server_keycode
+                    and server_range_ordered
+                    and re.fullmatch(r"[0-9a-f]{64}", str(trace.get("sha256", "")))
+                )
+                if server_range_ordered:
+                    last_server_log_end = log_range[1]
+                expected_event_inputs.append(
+                    {
+                        "after": cumulative_text,
+                        "before": cumulative_text[: -len(expected_character)],
+                        "hardware_keycode": server_keycode,
+                        "keyval": keysym,
+                    }
+                )
+        checks["input_keycodes_bound"] = bool(input_keycodes_bound)
         checks["phase_configurations_bound"] = bool(
-            phase_configurations_bound and len(set(phase_hashes)) == len(phase_hashes)
+            phase_configurations_bound
+            and len(set(expected_configurations)) == len(expected_configurations)
         )
         checks["client_xkb_queries_bound"] = client_queries_bound
-        checks["structured_keymap_packet_accepted"] = bool(
-            structured_updates_accepted
-            and len(structured_owners) == 1
-            and "" not in structured_owners
-        )
-        checks["server_keymaps_applied"] = bool(
-            server_keymaps_applied and len(owners) == 1 and "" not in owners
-        )
-        checks["server_info_effective_state_exact"] = bool(
-            server_info_exact
-            and len(info_owners) == 1
-            and "" not in info_owners
-            and info_owners == owners == structured_owners
-        )
-        checks["no_rejected_configuration"] = bool(no_rejected_configuration)
         checks["client_press_release_observed"] = client_input_observed
-        checks["server_group_translation_exact"] = server_translation_exact
         checks["server_press_release_stable"] = server_press_release_stable
 
         application = evidence.get("application")
@@ -11489,22 +11031,25 @@ def keyboard_live_checks(
         checks["connection_identity_unchanged"] = connection_unchanged
 
         replacement = evidence.get("runtime_replacement")
+        before_rmlvo = scenario_phases[0].get("rmlvo")
+        after_rmlvo = scenario_phases[-1].get("rmlvo")
         checks["runtime_replacement_proven"] = bool(
             isinstance(replacement, dict)
             and set(replacement)
             == {
-                "after_hash",
+                "after_rmlvo",
                 "application_observed_after_replacement",
-                "before_hash",
+                "before_rmlvo",
                 "configuration_changed",
                 "connection_unchanged",
                 "processes_unchanged",
             }
-            and len(phase_hashes) >= 2
-            and replacement.get("before_hash") == phase_hashes[0]
-            and replacement.get("after_hash") == phase_hashes[-1]
+            and isinstance(before_rmlvo, dict)
+            and isinstance(after_rmlvo, dict)
+            and replacement.get("before_rmlvo") == before_rmlvo
+            and replacement.get("after_rmlvo") == after_rmlvo
             and replacement.get("configuration_changed") is True
-            and phase_hashes[0] != phase_hashes[-1]
+            and before_rmlvo != after_rmlvo
             and replacement.get("processes_unchanged") is True
             and replacement.get("connection_unchanged") is True
             and process_unchanged
@@ -11552,42 +11097,6 @@ def keyboard_artifact_evidence_matches(
             return False
         for phase in phases:
             if not isinstance(phase, dict):
-                return False
-            application = phase.get("server_application")
-            structured = phase.get("structured_update")
-            if not isinstance(application, dict) or not isinstance(structured, dict):
-                return False
-            application_range = application.get("log_range")
-            structured_range = structured.get("log_range")
-            if (
-                not isinstance(application_range, list)
-                or len(application_range) != 2
-                or not isinstance(structured_range, list)
-                or len(structured_range) != 2
-                or parse_keyboard_server_application(
-                    server_log, application_range[0], application_range[1]
-                )
-                != application
-                or parse_keyboard_structured_update(
-                    server_log, structured_range[0], structured_range[1]
-                )
-                != structured
-            ):
-                return False
-            info_name = phase.get("server_info_artifact")
-            info_digest = phase.get("server_info_sha256")
-            if (
-                not isinstance(info_name, str)
-                or re.fullmatch(r"server-info-keyboard-[a-z0-9-]+\.txt", info_name)
-                is None
-            ):
-                return False
-            info_path = directory / info_name
-            if (
-                not isinstance(info_digest, str)
-                or sha256_file(info_path) != info_digest
-                or parse_keyboard_server_info(info_path) != phase.get("server_info")
-            ):
                 return False
             inputs = phase.get("inputs")
             if not isinstance(inputs, list):
@@ -11671,25 +11180,15 @@ def exercise_wayland_keyboard(
     identity_snapshots = [
         keyboard_identity_snapshot(server, server_pid, client, client_pid)
     ]
-    baseline_rmlvo = scenario["phases"][-1]["rmlvo"]
-    baseline_hash = keyboard_rmlvo_hash(baseline_rmlvo)
-    baseline_patterns = (
-        r"received Wayland structured keymap packet=keyboard-config",
-        (
-            rf"accepted Wayland structured keymap packet=keyboard-config "
-            rf"representation=versioned hash={baseline_hash} "
-            rf"groups={len(baseline_rmlvo['layouts'])} "
-            rf"owner=[A-Za-z0-9][A-Za-z0-9_.:@+-]{{0,127}} "
-            r"result=(?:installed|identical)"
-        ),
-    )
+    # The client was seeded with the last phase's map before it attached.
+    baseline_pattern = keyboard_keymap_installed_pattern(scenario["phases"][-1]["rmlvo"])
     wait_for(
-        "initial structured client keymap acceptance",
+        "initial client keymap installation on the server",
         lambda: container_artifact_suffix_matches(
             server,
             "server.stderr",
             0,
-            baseline_patterns,
+            (baseline_pattern,),
         ),
     )
     phases: list[dict[str, Any]] = []
@@ -11697,41 +11196,30 @@ def exercise_wayland_keyboard(
     input_index = 0
     for phase in scenario["phases"]:
         rmlvo = phase["rmlvo"]
-        rmlvo_hash = keyboard_rmlvo_hash(rmlvo)
         phase_log_start = container_artifact_size(server, "server.stderr")
         query = configure_client_xkb(client, rmlvo)
-        structured_patterns = (
-            r"received Wayland structured keymap packet=keyboard-config",
-            (
-                rf"accepted Wayland structured keymap packet=keyboard-config "
-                rf"representation=versioned hash={rmlvo_hash} "
-                rf"groups={len(rmlvo['layouts'])} "
-                rf"owner=[A-Za-z0-9][A-Za-z0-9_.:@+-]{{0,127}} "
-                r"result=installed"
-            ),
-        )
+        keymap_pattern = keyboard_keymap_installed_pattern(rmlvo)
 
-        def server_accepted_structured_phase(
+        def server_installed_phase_keymap(
             offset: int = phase_log_start,
-            patterns: tuple[str, ...] = structured_patterns,
+            pattern: str = keymap_pattern,
         ) -> bool:
             return container_artifact_suffix_matches(
                 server,
                 "server.stderr",
                 offset,
-                patterns,
+                (pattern,),
             )
 
+        # Synchronisation only: the phase's typed text is the acceptance evidence.
         wait_for(
-            f"structured server keymap acceptance for phase {phase['name']}",
-            server_accepted_structured_phase,
+            f"server keymap installation for phase {phase['name']}",
+            server_installed_phase_keymap,
         )
-        structured_log_end = container_artifact_size(server, "server.stderr")
-        info_name = f"server-info-keyboard-{phase['name']}.txt"
         phase_inputs: list[dict[str, Any]] = []
         for item in phase["inputs"]:
             group = item["group"]
-            physical_keycode = phase["physical_keycode"]
+            keycode = item["keycode"]
             client_log_start = container_artifact_size(client, "client.stdout")
             log_start = container_artifact_size(server, "server.stderr")
             driver = podman_exec(
@@ -11741,7 +11229,7 @@ def exercise_wayland_keyboard(
                     CLIENT_DISPLAY,
                     window_id,
                     str(group),
-                    str(physical_keycode),
+                    str(keycode),
                 ],
             )
             try:
@@ -11758,7 +11246,7 @@ def exercise_wayland_keyboard(
             if client_keysym is None or not isinstance(client_keyname, str):
                 raise LabFailure("keyboard XTEST driver returned invalid symbol evidence")
             client_patterns = keyboard_client_packet_patterns(
-                xpra_window_id, client_keysym, physical_keycode, group, item["expected_text"],
+                xpra_window_id, client_keysym, keycode, group, item["expected_text"],
             )
             wait_for(
                 f"full-stack Xpra client press/release trace for input {input_index + 1}",
@@ -11803,17 +11291,10 @@ def exercise_wayland_keyboard(
             if changed_texts != expected_texts[:expected_count]:
                 raise LabFailure("keyboard fixture observation changed after acceptance")
             observed_text = changed_texts[-1]
+            # The server may use any key that produces the client's symbol.
             trace_patterns = (
-                (
-                    rf"get_keycode: pressed=True .* client-keycode={physical_keycode} "
-                    rf"client-group={group} -> {physical_keycode}/{group}"
-                ),
-                (
-                    rf"get_keycode: pressed=False .* client-keycode={physical_keycode} "
-                    rf"client-group={group} -> {physical_keycode}/{group}"
-                ),
-                rf"wlr_seat_keyboard_notify_key\([^\n]+, {physical_keycode}, 1\)",
-                rf"wlr_seat_keyboard_notify_key\([^\n]+, {physical_keycode}, 0\)",
+                r"wlr_seat_keyboard_notify_key\([^,\n]+, [0-9]+, [0-9]+, 1\)",
+                r"wlr_seat_keyboard_notify_key\([^,\n]+, [0-9]+, [0-9]+, 0\)",
             )
 
             def server_observed_input(
@@ -11840,28 +11321,16 @@ def exercise_wayland_keyboard(
                     "client_log_range": [client_log_start, client_log_end],
                     "expected_text": item["expected_text"],
                     "group": group,
+                    "keycode": keycode,
                     "server_log_range": [log_start, log_end],
                 }
             )
-        write_command_output(
-            server,
-            [
-                "xpra",
-                "info",
-                *command_cli_options("server", "info"),
-            ],
-            directory / info_name,
-        )
         phases.append(
             {
                 "client_query": query,
                 "inputs": phase_inputs,
                 "name": phase["name"],
                 "rmlvo": rmlvo,
-                "rmlvo_hash": rmlvo_hash,
-                "server_application_range": [phase_log_start, structured_log_end],
-                "server_info_artifact": info_name,
-                "structured_update_range": [phase_log_start, structured_log_end],
             }
         )
         identity_snapshots.append(
@@ -11872,9 +11341,8 @@ def exercise_wayland_keyboard(
         "evidence": {
             "identity_snapshots": identity_snapshots,
             "phases": phases,
-            "physical_keycode": scenario["phases"][0]["physical_keycode"],
             "scenario": {"data": scenario, "sha256": scenario_sha256},
-            "schema": 1,
+            "schema": 2,
             "window_id": expected_window_id,
             "xpra_window_id": xpra_window_id,
         },
@@ -11894,25 +11362,6 @@ def finalize_wayland_keyboard_evidence(
     server_log = directory / "server.stderr"
     client_log = directory / "client.stdout"
     for phase in evidence.get("phases", ()):
-        application_range = phase.pop("server_application_range", None)
-        structured_range = phase.pop("structured_update_range", None)
-        if not isinstance(application_range, list) or len(application_range) != 2:
-            raise LabFailure("keyboard configuration trace range is unavailable")
-        if not isinstance(structured_range, list) or len(structured_range) != 2:
-            raise LabFailure("keyboard structured-update trace range is unavailable")
-        phase["server_application"] = parse_keyboard_server_application(
-            server_log,
-            application_range[0],
-            application_range[1],
-        )
-        phase["structured_update"] = parse_keyboard_structured_update(
-            server_log,
-            structured_range[0],
-            structured_range[1],
-        )
-        info_path = directory / phase["server_info_artifact"]
-        phase["server_info"] = parse_keyboard_server_info(info_path)
-        phase["server_info_sha256"] = sha256_file(info_path)
         for item in phase.get("inputs", ()):
             client_log_range = item.get("client_log_range")
             if not isinstance(client_log_range, list) or len(client_log_range) != 2:
@@ -11957,15 +11406,21 @@ def finalize_wayland_keyboard_evidence(
             for role in ("client", "server")
         )
     )
-    phase_hashes = [phase["rmlvo_hash"] for phase in evidence.get("phases", ())]
+    phase_configurations = [phase["rmlvo"] for phase in evidence.get("phases", ())]
     evidence["runtime_replacement"] = {
-        "after_hash": phase_hashes[-1] if phase_hashes else "",
+        "after_rmlvo": phase_configurations[-1] if phase_configurations else {},
         "application_observed_after_replacement": bool(
-            len(phase_hashes) >= 2
+            len(phase_configurations) >= 2
             and evidence["application"]["final_text"] == expected_texts[-1]
         ),
-        "before_hash": phase_hashes[0] if phase_hashes else "",
-        "configuration_changed": len(set(phase_hashes)) == len(phase_hashes) >= 2,
+        "before_rmlvo": phase_configurations[0] if phase_configurations else {},
+        "configuration_changed": bool(
+            len(phase_configurations) >= 2
+            and all(
+                left != right
+                for left, right in pairwise(phase_configurations)
+            )
+        ),
         "connection_unchanged": connection_unchanged,
         "processes_unchanged": process_unchanged,
     }
@@ -16283,9 +15738,9 @@ def run_scenario(
         if args.application == "keyboard":
             assert keyboard_scenario is not None
             # Seed the full-stack client's real X11 display from scenario data
-            # before attach.  Using the final phase as the baseline guarantees
-            # that each later phase changes its model as well as its layouts,
-            # so legacy layout-changed cannot pre-empt the structured update.
+            # before attach.  Using the final phase as the baseline makes the
+            # first phase a runtime keymap change too: every phase changes the
+            # model as well as the layouts of a live, already attached client.
             configure_client_xkb(
                 client,
                 keyboard_scenario["phases"][-1]["rmlvo"],

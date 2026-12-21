@@ -312,16 +312,16 @@ Only these case commits exist, in this stack order:
 2. `video-pipeline-cleanup-race`;
 3. `wayland-subsurface-stream-ownership`;
 4. `wayland-initial-window-state`;
-5. `wayland-client-keymap-sync`;
-6. `x11-client-clipboard-events`;
-7. `libva-decoder-display-lifetime`;
-8. `signalwatcher-resource-lifecycle`;
-9. `ssh-proxy-final-delivery`;
-10. `window-encoder-registry-rebuild`;
-11. `window-debug-snapshot-lifetime`;
-12. `ssh-tunnel-close-owner`;
-13. `wayland-software-buffer-lifetime`;
-14. `wayland-pointer-surface-target`;
+5. `x11-client-clipboard-events`;
+6. `libva-decoder-display-lifetime`;
+7. `signalwatcher-resource-lifecycle`;
+8. `ssh-proxy-final-delivery`;
+9. `window-encoder-registry-rebuild`;
+10. `window-debug-snapshot-lifetime`;
+11. `ssh-tunnel-close-owner`;
+12. `wayland-software-buffer-lifetime`;
+13. `wayland-pointer-surface-target`;
+14. `wayland-keysym-level`;
 15. `upstream-test-quarantine` (test duty, active while upstream tests are broken).
 
 ## Stack contract
@@ -1420,30 +1420,23 @@ and artifact digests cannot substitute a different or missing authority file.
 The `live-wayland-keyboard` profile is the standalone client-driven keymap
 boundary. Its case-owned, versioned scenario and digest are frozen with the
 normal immutable inputs. The full-stack client configures its real X11
-display with each declared structured RMLVO map, locks every declared group,
-and sends complete press/release pairs for one unchanged physical key through
-XTEST. A native-Wayland GTK entry running on the patched server receives no
-expected values and publishes only its actual ordered key events and UTF-8
-buffer. The bound case fixture exercises XKB's four-group maximum twice across
-Latin, Cyrillic, Arabic, Georgian, and Armenian data, then applies a distinct
-replacement on the same connection. Acceptance requires the patched client's
-flat `keyboard-config` packet with `representation=versioned` to be received,
-to install the expected hash,
-and to be explicitly accepted after normalization in that exact order; a
-removed legacy packet, unversioned-only update, an identical-only
-or silent packet, or any rejected-configuration status cannot pass. Each
-injection also binds a bounded patched-client log interval containing exactly the real `keyboard-event`
-press and release sent by Xpra in the current five-field packet plus exact
-attribute dictionary, including its keycode, group, keysym, name,
-Unicode string, and the exact internal Xpra ID of the forwarded fixture window;
-successful XTEST calls alone are not client observation. The
-post-input server information must expose the exact effective RMLVO, compiled
-group count, owner, and final exercised group. It also requires exact client
-XKB state, group-aware server translation and device events, the complete
-authoritative application text sequence, unchanged client/server process and
-established-TCP identities, runtime replacement, zero fixture exit,
-application-exit lifecycle, and owned cleanup. Packet/log/group evidence
-without the application buffer is never sufficient.
+display with each declared RMLVO map, locks the declared groups, and sends
+complete press/release pairs of the declared physical keys through XTEST. A
+native-Wayland GTK entry on the server receives no expected values and
+publishes only its actual ordered key events and UTF-8 buffer. The scenario
+exercises XKB's four-group maximum twice across Latin, Cyrillic, Arabic,
+Georgian and Armenian data, types punctuation which another layout places on a
+different level, and applies a distinct replacement map on the same
+connection. Each injection binds a bounded client log interval containing
+exactly the real `keyboard-event` press and release sent by Xpra, with its
+keycode, group, keysym, name, Unicode string and the exact internal Xpra ID of
+the forwarded fixture window, and a server interval with one wlroots press and
+release of the same server key. Acceptance requires exact client XKB state, the
+complete authoritative application text sequence, unchanged client/server
+process and established-TCP identities, runtime replacement, zero fixture
+exit, application-exit lifecycle, and owned cleanup. The server's keymap
+installation log is only a synchronisation point. Packet/log evidence without
+the application buffer is never sufficient.
 
 H.264 acceptance deliberately assigns different CSC roles to the endpoints.
 The server enables `libyuv` to convert Wayland `BGRX`/`RGBX` source buffers to

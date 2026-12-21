@@ -1,0 +1,42 @@
+{
+  "schema": 2,
+  "name": "four-group-runtime-replacement",
+  "phases": [
+    {
+      "name": "initial",
+      "rmlvo": {
+        "rules": "evdev",
+        "model": "pc104",
+        "layouts": ["us", "fr", "ru", "ara"],
+        "variants": ["", "", "", ""],
+        "options": ""
+      },
+      "inputs": [
+        {"keycode": 24, "group": 0, "expected_text": "q"},
+        {"keycode": 24, "group": 1, "expected_text": "a"},
+        {"keycode": 24, "group": 2, "expected_text": "й"},
+        {"keycode": 24, "group": 3, "expected_text": "ض"},
+        {"keycode": 10, "group": 1, "expected_text": "&"},
+        {"keycode": 61, "group": 1, "expected_text": "!"}
+      ]
+    },
+    {
+      "name": "replaced",
+      "rmlvo": {
+        "rules": "evdev",
+        "model": "pc105",
+        "layouts": ["ge", "am", "us", "fr"],
+        "variants": ["", "", "", ""],
+        "options": ""
+      },
+      "inputs": [
+        {"keycode": 24, "group": 0, "expected_text": "ქ"},
+        {"keycode": 24, "group": 1, "expected_text": "ճ"},
+        {"keycode": 24, "group": 2, "expected_text": "q"},
+        {"keycode": 24, "group": 3, "expected_text": "a"},
+        {"keycode": 10, "group": 3, "expected_text": "&"},
+        {"keycode": 61, "group": 3, "expected_text": "!"}
+      ]
+    }
+  ]
+}

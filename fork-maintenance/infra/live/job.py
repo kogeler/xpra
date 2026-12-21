@@ -762,7 +762,7 @@ def validate_input_provenance(
         not isinstance(keyboard_scenario, dict)
         or set(keyboard_scenario) != {"name", "path", "schema", "sha256"}
         or type(keyboard_scenario.get("schema")) is not int
-        or keyboard_scenario.get("schema") != 1
+        or keyboard_scenario.get("schema") != 2
         or not isinstance(keyboard_scenario.get("name"), str)
         or not isinstance(keyboard_scenario.get("path"), str)
         or re.fullmatch(

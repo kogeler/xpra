@@ -1238,17 +1238,15 @@ changes stay uncommitted with the other control-plane results. The retirement
 is accepted only after the subsequent durable checks pass. No separate scope
 expansion or control commit is authorized or needed.
 
-The current `wayland-client-keymap-sync` case has an additional hard retirement
-boundary. Its versioned `tests/live-wayland-keyboard.json` scenario is the sole
-input for `live-wayland-keyboard`, and both the runner and job provenance
-require that input to be owned by one exact case selection. Removing the case
-as-is makes the mandatory stack-wide keyboard gate fail before Xpra starts.
-During review, migrate the scenario to durable neutral ownership or an
-equivalent generic manifest-declared mechanism, then update the runner,
-provenance schema, immutable inventories, mutation tests, contract and live
-runbook together. After the review gate, prove the migrated gate with
-`STACK=develop`. A redundant production fix is not the long-term owner of a
-still-required live input, and an upstream unit test cannot replace it.
+The `wayland-keysym-level` case has an additional hard retirement boundary.
+Its versioned `tests/live-wayland-keyboard.json` scenario is the sole input for
+`live-wayland-keyboard`, and both the runner and job provenance require that
+input to be owned by one exact case selection. Removing the case as-is makes
+the mandatory stack-wide keyboard gate fail before Xpra starts. During review,
+move the scenario to another case or to an equivalent generic
+manifest-declared owner, then update the runner, provenance, mutation tests,
+contract and live runbook together, and prove the moved gate with
+`STACK=develop` after the review gate.
 
 ## Manual-review exit gate before runtime validation
 
