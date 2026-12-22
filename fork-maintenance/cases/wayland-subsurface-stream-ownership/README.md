@@ -41,20 +41,22 @@ all on the client: translucent parts hide the window under them instead of
 blending, overlapping parts erase each other, and moved or removed parts leave
 stale pixels.
 
-`live-wayland-subsurface` fails at its first phase on the upstream source:
-the fixture's lower child is mapped by wlroots after its parent's commit, so
-upstream drops its first image and the child is missing from the client
-window until the parent commits again; `initial_alpha_composite_exact` times
-out. Each later phase reaches a separate check of the same profile:
+`live-wayland-subsurface` fails at its first phase without the case (observed:
+`timed out waiting for subsurface initial client composites`, and the client
+window shows the parent alone): the fixture's lower child is mapped by wlroots
+after its parent's commit, so upstream drops its first image and the child is
+missing from the client window until the parent commits again;
+`initial_alpha_composite_exact` never holds. Each later phase reaches a
+separate check of the same profile:
 `changed_alpha_composite_exact` and `restored_alpha_composite_exact`
 (replaced instead of blended pixels), `moved_alpha_composite_exact` (pixels
 left at the old position), `overlapping_sibling_stack_exact` and
 `lower_update_preserves_upper` (the lower child erasing the upper one),
 `sibling_destroy_restores_parent_and_upper` and
 `upper_detach_restores_primary` (stale pixels), `reparent_composite_exact`
-(the reparented child not shown). This follows from the upstream code path
-and the event order recorded by the live run; the profile was not run
-against an upstream server.
+(the reparented child not shown). These later phases were not reached without
+the case; what they check follows from the upstream code path and the event
+order which the live run records.
 
 ## Embedded-source context and design
 
@@ -146,15 +148,19 @@ image declarations to `pixman.pxd`, `composite_images()` and the
 `buffer_transform` property to `wayland_surface.pyx`, and links that module
 with `pixman-1` in `setup.py`. It has no manifest dependency.
 
-`wayland-initial-window-state` changes the same model and subsystem files to
-publish the current pixel format; its hunks are independent of the layers.
+`wayland-window-unmap` changes the same subsystem to stop sending a window
+which a client has minimized; its subsurfaces stop with it.
 `wayland-pointer-surface-target` sends pointer events to the child under the
 pointer; together with this case it makes the fixture's click reach the upper
 child. Neither depends on the other.
 
 ## Non-goals
 
-- Children below their parent (`place_below`) are painted above it.
+- Children below their parent (`place_below`) are painted above it. No
+  application was found which does this under Xpra: GTK4 only moves a video
+  below its window when it draws with the GPU, and the server starts its
+  children with `GSK_RENDERER=cairo`; with the GPU renderers forced, GTK4
+  declined in every configuration that was tried and the picture was right.
 - Nested subsurfaces: upstream does not track a child's own children.
 - Separate encoding of a child, for example a video plane (see the known
   divergence above).
@@ -178,8 +184,14 @@ the native surfaces and the client connection are mocks.
   fixture's first child.
 - `test_sending_the_parent_answers_the_subsurface_frame`.
 
-Two upstream tests of the module change their expectation from the child
-window source to `update_subsurface_tree()` and `refresh_window_area()`.
+Two upstream tests of `WaylandWindowServerCommitTest` state where the pixels
+of a child go, which this case changes. Both are green on the clean source and
+fail with the case; every other test of the module passes unchanged.
+
+| Test | Upstream expectation | With the case | Production change |
+| --- | --- | --- | --- |
+| `test_mapped_empty_damage_acknowledges_after_subsurface_updates` | The child's window source gets the new geometry (`update_geometry`). | The window gets the layer with that geometry (`set_subsurfaces`). `subsurface_info`, the size of the facade, the order and the absence of a refresh are checked as before. | `commit()` calls `update_subsurface_tree()` instead of updating child sources. |
+| `test_subsurface_damage_is_marked_before_it_can_be_sent` | The frame is marked pending before `make_subsurface_source().damage()`. | It is marked before `refresh_window_area()` of the parent, for the child's area. | `subsurface_image()` repaints the parent instead of damaging a child source. |
 
 ## Durable live boundary
 
