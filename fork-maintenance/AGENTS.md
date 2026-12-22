@@ -30,7 +30,8 @@ Start every task from the session registry
 before any control commit that records it.
 
 Before changing this directory, read `CONTRACT.md` and the relevant document
-under `docs/runbooks/`. Before changing a case, read
+under `docs/runbooks/`. Before changing or reviewing a case, read
+[`docs/runbooks/case-review.md`](docs/runbooks/case-review.md),
 [`docs/runbooks/case-commits.md`](docs/runbooks/case-commits.md), the case's
 complete `case.toml` and `README.md`, and its commit
 (`make -C fork-maintenance case-show CASE=<slug>`). Before changing a runner,
@@ -43,9 +44,9 @@ whenever creating, changing or reassessing a case. Its semantic completeness
 check is part of the same pass as the case commit, before handoff; do not
 leave a summary-only README for the operator to request expanding.
 
-For product design, follow the single canonical
-[patch-design review](../AGENTS.md#patch-design-and-upstream-xpra-maintainer-alignment) in
-the root guide; this directory does not define a second design policy.
+What a case may contain, how it is developed and how it is reviewed is defined
+once, in [`docs/runbooks/case-review.md`](docs/runbooks/case-review.md). It
+binds every change of a case, also a small one made during testing.
 
 ## Layout
 
@@ -169,8 +170,10 @@ operator owns the decision to start a separate upstream refresh.
 ## Developing cases
 
 Run `isolated-start-check`, then work directly in the `develop` checkout, which
-is the patched product. Follow
-[everyday operations](docs/runbooks/case-commits.md#everyday-operations):
+is the patched product. The order of the work is
+[develop a case](docs/runbooks/case-review.md#develop-a-case) or
+[review a case](docs/runbooks/case-review.md#review-a-case); the commands are
+those of [everyday operations](docs/runbooks/case-commits.md#everyday-operations):
 
 ```bash
 # change a case: edit its product files, then

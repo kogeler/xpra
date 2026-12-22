@@ -58,6 +58,13 @@ live gate, phase and check of the current suite fails because of it (or, for
 a case no live gate reaches, which recorded failure shows it). Name the
 application behavior, not the internal mechanism, and keep it short.
 
+Say also how the failure was caught and who meets it: in which gate or real
+use, by which action, and what was visible; with the default options or only
+with those of our profiles; how often. This is the origin of the case, which
+the maintainer asks about first. It is not the history of the search and needs
+no run name, date or digest. How often a defect appears is a property of the
+defect and belongs here; the counts of one acceptance run do not.
+
 If nothing breaks directly without the case and another case depends on it,
 name that case and explain which of its user-visible behaviors needs this
 one. A case for which neither can be stated is a candidate for removal, not
@@ -74,13 +81,19 @@ upstream replacement must establish before retirement. Applicability and old
 commit messages are not proof. Documentation work never implies fetch, remote
 edits or rebase; existing Git authority rules remain unchanged.
 
-Document the precedents and design decision required by the root guide's
-[patch-design review](../../../AGENTS.md#patch-design-and-upstream-xpra-maintainer-alignment)
+Document the precedents and the design decision which
+[`case-review.md`](case-review.md) requires
 here and in the mechanism/ownership sections below. Link the actual relevant
 maintainer feedback, explain how it affected the solution and alternatives,
 and distinguish reviewed material from relevant material that could not be
 reviewed; the search record itself stays in the ledger.
 Do not copy the design procedure into each README.
+
+A part which stays although it violates a
+[constraint of the canon](case-review.md#the-canon-constraints-from-the-maintainer)
+is stated here as a known divergence, in these words: which constraint, how it
+was shown that the scenario needs the part, and what would allow the divergence
+to be removed.
 
 ### Surrounding code and ownership map
 
@@ -190,6 +203,13 @@ cycle ledger under `work/<session>/`; lasting lessons go into the distilled
 [session record](session-close.md). Label designed/required checks as such; planned tests and
 old results are not current acceptance evidence.
 
+Complete does not mean long: the maintainer called a 25000 character text for
+one defect "unreal" ([M12](case-review.md#the-canon-constraints-from-the-maintainer)).
+A README describes the case as it is now. It does not contain parts and tests
+which were removed, the history of the search and dated observations, the same
+proof a second time, or bare lists of the files and gates which the commit and
+the manifest already hold.
+
 Calibrate analytical depth against
 [Wayland subsurface composition](../../cases/wayland-subsurface-stream-ownership/README.md) and
 [Wayland keysym level](../../cases/wayland-keysym-level/README.md).
@@ -213,9 +233,10 @@ agent must:
 5. Confirm case-specific analysis in all required sections, no skeleton
    placeholders, unsupported guarantees, copied results or stale assumptions.
    Record unresolved questions honestly; they do not pass the affected review.
-6. Confirm the canonical root patch-design review is complete for this candidate
-   and its applicable prior maintainer objections are answered in the existing
-   sections, not in a second competing checklist.
+6. Confirm that every part and test of this candidate has passed
+   [`case-review.md`](case-review.md), that known divergences are recorded, and
+   that applicable prior maintainer objections are answered in the existing
+   sections, not in a second checklist.
 
 This is mandatory semantic review, not a heading-count or length test.
 `case-new` emits a README skeleton and a link to this standard; the skeleton,
