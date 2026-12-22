@@ -133,7 +133,7 @@ module's disabling change only when no failing-leg assignment remains.
 After reassessment, run the case's `PATCH_MODE=patched` focused check and the
 complete stack's three full upstream legs on the stable candidate. An inactive
 duty does not weaken or replace any production, native, package or
-nine-profile complete-stack live requirement. Tests challenge the manual
+ten-profile complete-stack live requirement. Tests challenge the manual
 review; they do not replace it.
 
 Offline fork-control tests protect the retained directory and its empty
