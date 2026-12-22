@@ -84,9 +84,14 @@ selected case.
 ## Commit scope and non-goals
 
 Unchanged: keymap installation and the union of client layouts, the protocol,
-the X11 server, modifier state. Not handled: clients which send a keysym
-without the modifiers its level needs (the key is still pressed without them),
-Caps Lock as a level selector, and the keyname fallback. The union's
+the X11 server, modifier state. The case only compares `Shift` and Level3; a
+symbol which another modifier selects needs no comparison, because that
+modifier is already on the device. Checked with a real client and a GTK3
+entry, with the layouts `us`, `de`, `fr` and combinations of them: Caps Lock,
+the keypad with Num Lock, AltGr, AltGr with `Shift` and text typed by
+`xdotool` all give the right characters. A client which sends a keysym without
+the modifiers its level needs would still get another symbol; no client was
+found which does. The keyname fallback is unchanged. The union's
 treatment of an X11 client's comma-joined layout string (extra groups which
 xkbcommon drops with `XKB-595` errors) is an upstream behaviour this case does
 not change.
@@ -96,10 +101,10 @@ not change.
 `WaylandKeymapInstallTest.test_keysym_level_matches_modifiers` drives the real
 `WaylandKeyboardManager.get_keycode` with a fake device holding the `us,fr`
 entries of `ampersand`: without modifiers the `fr` key (10, group 1) is
-expected, with `shift` the `us` key (16, group 0). The fake also implements the
-upstream single-entry lookup, so on the clean source the manager runs its
-original path and the test fails with `(16, 0) != (10, 1)`, a behavioural
-failure. The real xkbcommon table is not exercised there: no upstream test can
+expected, with `shift` the `us` key (16, group 0). `KeysymDevice`, a subclass of
+the upstream fake device, also implements the upstream single-entry lookup, so
+on the clean source the manager runs its original path and the test fails with
+`(16, 0) != (10, 1)`, a behavioural failure. The real xkbcommon table is not exercised there: no upstream test can
 create a wlroots seat; the native `wayland` gate compiles the module and the
 live profile exercises the real table.
 
