@@ -151,7 +151,7 @@ history, so a published `develop` is intentionally rewritten, not only by an
 upstream refresh. Publication is a separately requested operator operation and
 uses an exact expected remote SHA and `--force-with-lease` whenever published
 commits were rewritten; plain `--force` is forbidden, and the agent pushes
-only on the operator's explicit command for that push (see
+only when the operator asks for it (see
 [`publish-develop.md`](docs/runbooks/publish-develop.md#authority)).
 
 `develop-check` is the publication boundary. It requires a clean tree, a
@@ -1830,8 +1830,7 @@ existing local `master` through the upstream-refresh runbook, including
 conflict continuation or abort. Control commits follow the operator's
 instructions; uncommitted control work survives `develop-squash`, `case-drop`
 and the explicit rebases through `--autostash`, while `develop-rebase`
-requires a clean tree. The agent pushes only on the operator's explicit command for
-that push. Signing is disabled per command
+requires a clean tree. The agent pushes only when the operator asks for it. Signing is disabled per command
 (`-c commit.gpgsign=false`) because the operator's global configuration signs
 with a hardware security token that an agent cannot operate; the configuration
 itself is never changed. Agent commits and pull-request texts never name an

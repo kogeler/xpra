@@ -277,5 +277,4 @@ Case commits are the storage of case work: the agent creates, fixes up, squashes
 drops and rebases them itself, always unsigned, as part of the task. Control
 commits follow the operator's instructions; uncommitted control work survives
 `develop-squash`, `case-drop` and the explicit rebases through `--autostash`
-(`develop-rebase` requires a clean tree). The agent pushes only on the operator's
-explicit command for that push ([authority](publish-develop.md#authority)).
+(`develop-rebase` requires a clean tree). The agent pushes only when the operator asks for it ([authority](publish-develop.md#authority)).
