@@ -101,37 +101,42 @@ class ProgramVerdictTest(unittest.TestCase):
     def test_states(self) -> None:
         # what the program reports after each step, and the client window 5ns later:
         sizes = {"normal": [320, 240], "maximized": [1600, 1200], "fullscreen": [1600, 1200]}
+        expected = [(group, *step) for group, steps in programs.STATE_STEPS.items() for step in steps]
 
         def follow(told: dict[int, dict] | None = None, shown: dict[int, dict] | None = None, first: int = 20) -> None:
             events: list[dict] = [{"event": "ready", "mode": "states"}]
             steps, state = [], "normal"
-            for index, (_by, action, expected) in enumerate(programs.STATE_STEPS):
-                window = {"state": expected, "size": sizes["normal" if expected == "minimized" else expected]}
-                if expected != "minimized":
-                    state = expected
+            for index, (group, _by, action, after) in enumerate(expected):
+                window = {"state": after, "size": sizes["normal" if after == "minimized" else after]}
+                if after != "minimized":
+                    state = after
                 events.append({"event": "state", "monotonic_ns": 200 + 10 * index, "state": state, "size": sizes[state],
                                **(told or {}).get(index, {})})
-                steps.append({"action": action, "observed_ns": 205 + 10 * index,
+                steps.append({"group": group, "action": action, "observed_ns": 205 + 10 * index,
                               "window": {**window, **(shown or {}).get(index, {})}})
             events.append({"event": "exit", "monotonic_ns": 900})
             self.events(*events)
             log = b""
-            for step, draws in zip([step for step in steps if step["action"] == "restore"], (first, 20)):
+            for step, draws in zip([step for step in steps if step["action"] == "restore"], (first, 20, 20)):
                 start, log = len(log), log + DRAW % WID * draws
                 step["restored"] = {"log_range": [start, len(log)]}
             self.write("client.stdout", log)
             self.write(programs.STATES_ARTIFACT, json.dumps(steps))
         follow()
         self.assertEqual(self.failed("program-states"), set())
-        # the program is not told that the user has left fullscreen:
-        left = programs.STATE_STEPS.index(("user", "unfullscreen", "normal"))
-        follow(told={left: {"state": "fullscreen"}})
-        self.assertEqual(self.failed("program-states"), {"program_told_every_state"})
-        follow(told={left: {"size": sizes["fullscreen"]}})
-        self.assertEqual(self.failed("program-states"), {"program_fills_the_window"})
-        # the second time, the program is not minimized:
-        follow(shown={len(programs.STATE_STEPS) - 2: {"state": "normal"}})
-        self.assertEqual(self.failed("program-states"), {"window_follows_every_step"})
+        # the program is not told that the user has left fullscreen, or still draws for the whole screen:
+        left = expected.index(("fullscreen", "user", "unfullscreen", "normal"))
+        for told in ({"state": "fullscreen"}, {"size": sizes["fullscreen"]}):
+            follow(told={left: told})
+            with self.subTest(told=told):
+                self.assertEqual(self.failed("program-states"), {"fullscreen_steps_right"})
+        # a normal window is maximized when it is restored for the second time:
+        restored = expected.index(("maximize", "program", "n", "normal")) + 1
+        follow(told={restored: {"state": "maximized"}}, shown={restored: {"state": "maximized"}})
+        self.assertEqual(self.failed("program-states"), {"maximize_steps_right"})
+        # a double click brings the window back:
+        follow(shown={expected.index(("minimize", "program", "d", "minimized")): {"state": "normal"}})
+        self.assertEqual(self.failed("program-states"), {"minimize_steps_right"})
         # one update per second is all that a window which is still "minimized" for the server gets:
         follow(first=2)
         self.assertEqual(self.failed("program-states"), {"drawn_after_restore"})
