@@ -215,7 +215,7 @@ reflog.
 Any case rewrite (fixup and squash, drop, split, merge, reword, or rebase)
 rewrites already published `develop` history. It is published with an
 exact-SHA `--force-with-lease`; plain `--force` is forbidden, and the agent
-pushes only on the operator's explicit command for that push
+pushes only when the operator asks for it
 ([authority](fork-maintenance/docs/runbooks/publish-develop.md#authority)).
 
 ## Case commit contract
@@ -1095,7 +1095,7 @@ commits, case directories, or unrelated Podman objects.
 - Neither case work nor refresh authorizes a preservation commit, a revert
   commit for a case, another branch or a worktree, a fetch, branch switch,
   local-master update, remote/configuration change, or publication.
-- The agent pushes only on the operator's explicit command for that push. Any
+- The agent pushes only when the operator asks for it. Any
   case rewrite changes `develop` history, so `develop` is published with an
   exact-SHA `--force-with-lease`
   ([publication runbook](fork-maintenance/docs/runbooks/publish-develop.md)).

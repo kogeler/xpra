@@ -601,7 +601,6 @@ commits follow the operator's instructions; uncommitted control work is never
 automatically committed; it survives `develop-squash` and `case-drop` through
 `--autostash`, while `develop-rebase` requires a clean tree. All
 other Git operations are performed by the operator or explicitly delegated to
-the agent. The agent pushes only on the operator's explicit command for that
-push: after any case rewrite `develop` is published with an exact-SHA
+the agent. The agent pushes only when the operator asks for it: after any case rewrite `develop` is published with an exact-SHA
 `--force-with-lease`
 ([`docs/runbooks/publish-develop.md`](docs/runbooks/publish-develop.md)).

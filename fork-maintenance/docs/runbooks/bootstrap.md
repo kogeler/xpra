@@ -216,7 +216,7 @@ make -C fork-maintenance stack-check STACK=develop
 A rebase, like any other case rewrite, replaces commits that may already be
 published. The reviewed branch is later published with the exact-SHA
 `--force-with-lease` procedure in [`publish-develop.md`](publish-develop.md);
-the agent pushes only on the operator's explicit command for that push.
+the agent pushes only when the operator asks for it.
 
 For ordinary work on the unchanged embedded base, do not switch branches or
 rebase onto a new base. Use `isolated-start-check` and the case-commit flow in
