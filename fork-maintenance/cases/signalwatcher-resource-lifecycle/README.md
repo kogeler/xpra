@@ -164,7 +164,7 @@ The broader Task1 persistent-systemd and notification/multiwindow teardown
 flows still need their own actual reproduction and exit attribution. This
 case does not claim to provide those flows or resolve the server's native
 abort. The Python-only change adds no native dependency, package split or
-Elsewindow configuration requirement; exact final DEBs must carry the module.
+parent-product configuration requirement; exact final DEBs must carry the module.
 
 ## Invariants not to simplify
 
