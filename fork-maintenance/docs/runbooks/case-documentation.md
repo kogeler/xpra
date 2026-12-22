@@ -61,7 +61,9 @@ application behavior, not the internal mechanism, and keep it short.
 If nothing breaks directly without the case and another case depends on it,
 name that case and explain which of its user-visible behaviors needs this
 one. A case for which neither can be stated is a candidate for removal, not
-for a vaguer section.
+for a vaguer section. A defect which was only read in the code is no reason
+for a case
+([rule](../../../AGENTS.md#a-defect-visible-only-in-the-code-is-not-fixed)).
 
 ### Embedded-source context
 
@@ -144,8 +146,8 @@ application. Reused upstream tests need the same durable boundary explanation.
 When the case changes existing lines of an upstream test, list each changed
 test with its old and new expectation, the production change which requires
 it, and the result of the unchanged test on the clean source (green) and with
-the case (red). A changed line which cannot be explained this way is reverted
-([test ownership](../../../AGENTS.md#test-ownership-and-defects)).
+the case (red). This is the record which the root guide's
+[upstream tests](../../../AGENTS.md#upstream-tests) rule requires.
 
 ### Durable live or package boundary
 

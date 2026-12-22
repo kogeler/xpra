@@ -126,10 +126,8 @@ not by a merge. `--fixup=amend:` opens an editor for the new message; supply it
 non-interactively through `GIT_EDITOR` (a command which writes the message
 file).
 
-The files of an upstream test module may be part of a case commit in two ways:
-new test methods of the case, or a changed line which describes behavior this
-case replaces on purpose. Any other edit of an upstream test is forbidden
-([test ownership](../../../AGENTS.md#test-ownership-and-defects)).
+What a case commit may change in an upstream test module is defined by the
+root guide's [upstream tests](../../../AGENTS.md#upstream-tests) rule.
 
 ### Add a case
 
@@ -247,8 +245,8 @@ Rollback is always possible: `git reset --keep <recorded tip>` or the reflog.
 ## Publication
 
 Any rewrite of a case (fixup, squash, drop, rebase) changes `develop` history,
-so the operator publishes `develop` with `--force-with-lease` whenever needed;
-see [`publish-develop.md`](publish-develop.md). Nothing in this workflow pushes.
+so `develop` is published with an exact-SHA `--force-with-lease`; see
+[`publish-develop.md`](publish-develop.md). No target of this workflow pushes.
 
 ## Agent commits
 
@@ -278,4 +276,6 @@ configured Git identity. Check the messages of new commits before handing off.
 Case commits are the storage of case work: the agent creates, fixes up, squashes,
 drops and rebases them itself, always unsigned, as part of the task. Control
 commits follow the operator's instructions; uncommitted control work survives
-every rewrite through `--autostash`. The agent never pushes.
+`develop-squash`, `case-drop` and the explicit rebases through `--autostash`
+(`develop-rebase` requires a clean tree). The agent pushes only on the operator's
+explicit command for that push ([authority](publish-develop.md#authority)).
