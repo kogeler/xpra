@@ -71,6 +71,8 @@ Gtk.StyleContext.add_provider_for_screen(
 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=22)
 box.set_border_width(28)
 label = Gtk.Label(label="Native Wayland keyboard input")
+# the window is captured twice and must not change by itself in between:
+Gtk.Settings.get_default().set_property("gtk-cursor-blink", False)
 entry = Gtk.Entry()
 entry.set_hexpand(True)
 box.pack_start(label, False, False, 0)
