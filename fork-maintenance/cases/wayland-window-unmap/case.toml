@@ -1,0 +1,19 @@
+schema = 2
+slug = "wayland-window-unmap"
+kind = "production"
+title = "Stop sending the Wayland windows which a client does not show"
+dependencies = []
+
+[tests]
+list = [
+  "unit.wayland.window_test",
+  "wayland",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-wayland-programs",
+]

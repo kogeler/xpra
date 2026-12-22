@@ -1,0 +1,19 @@
+schema = 2
+slug = "scaled-rgb-updates"
+kind = "production"
+title = "Accept scaled rgb updates"
+dependencies = []
+
+[tests]
+list = [
+  "unit.client.subsystem.window_draw_test",
+  "unit.client.backing_validation_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-wayland-programs",
+]

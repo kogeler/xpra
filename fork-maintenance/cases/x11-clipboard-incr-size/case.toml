@@ -1,0 +1,19 @@
+schema = 2
+slug = "x11-clipboard-incr-size"
+kind = "production"
+title = "Accept incremental selection transfers without a size"
+dependencies = []
+
+[tests]
+list = [
+  "unit.x11.clipboard_incr_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-wayland-programs",
+  "live-x11-clipboard",
+]

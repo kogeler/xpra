@@ -1,0 +1,18 @@
+schema = 2
+slug = "early-window-video-decoders"
+kind = "production"
+title = "Give the first windows their video decoders"
+dependencies = []
+
+[tests]
+list = [
+  "unit.client.subsystem.encodings_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-wayland-programs",
+]
