@@ -62,6 +62,7 @@ CLIPBOARD_POLICIES = ("both", "to-server", "off")
 PROGRAM_SCENARIOS = {
     "program-minimized": "rgb",
     "program-fullscreen": "rgb",
+    "program-states": "rgb",
     "program-gpu": "pictures",
     "program-attach": "attach",
     "program-video": "video",

@@ -13740,30 +13740,35 @@ def exercise_program(
             # the verdict on the last capture is `programs.evaluate`, the other scenarios still run:
             print(f"KEPT: {error}", flush=True)
 
+    def observe(seconds: float) -> dict[str, list[int]]:
+        start = container_artifact_size(client, "client.stdout"), time.monotonic_ns()
+        time.sleep(seconds)
+        end = container_artifact_size(client, "client.stdout"), time.monotonic_ns()
+        return {"log_range": [start[0], end[0]], "observed_ns": [start[1], end[1]]}
+
+    def window_state() -> str:
+        return programs.client_window_state(podman_exec(
+            client, ["env", f"DISPLAY={CLIENT_DISPLAY}", "xprop", "-id", window_id, "WM_STATE", "_NET_WM_STATE"],
+            announce=False).stdout)
+
+    def iconic() -> bool:
+        return window_state() == "minimized"
+
+    def restore_window() -> None:
+        podman_exec(client, ["env", f"DISPLAY={CLIENT_DISPLAY}", "xdotool", "windowactivate", "--sync", window_id])
+
     wait_for_event("ready")
     if program == "animation":
-        intervals: dict[str, Any] = {}
-
-        def observe(phase: str, seconds: float) -> None:
-            start = container_artifact_size(client, "client.stdout"), time.monotonic_ns()
-            time.sleep(seconds)
-            end = container_artifact_size(client, "client.stdout"), time.monotonic_ns()
-            intervals[phase] = {"log_range": [start[0], end[0]], "observed_ns": [start[1], end[1]]}
-
-        def iconic() -> bool:
-            state = podman_exec(client, ["env", f"DISPLAY={CLIENT_DISPLAY}", "xprop", "-id", window_id, "WM_STATE"],
-                                announce=False).stdout
-            return "window state: Iconic" in state
-        observe("shown", 2)
+        intervals = {"shown": observe(2)}
         podman_exec(client, ["env", f"DISPLAY={CLIENT_DISPLAY}", "xdotool", "windowminimize", window_id])
         wait_for("minimized client window", iconic)
         # the client tells the server after a short delay, and packets can still be in flight:
         time.sleep(2)
-        observe("minimized", 3)
-        podman_exec(client, ["env", f"DISPLAY={CLIENT_DISPLAY}", "xdotool", "windowactivate", "--sync", window_id])
+        intervals["minimized"] = observe(3)
+        restore_window()
         wait_for("restored client window", lambda: not iconic())
         time.sleep(1)
-        observe("restored", 2)
+        intervals["restored"] = observe(2)
         (directory / programs.INTERVALS_ARTIFACT).write_text(
             json.dumps(intervals, indent=2, sort_keys=True) + "\n", encoding="utf-8",
         )
@@ -13771,6 +13776,43 @@ def exercise_program(
         frame = wait_for_event("paused")["frame"]
         expected = programs.gtk_picture(program, frame, 0)
         capture_until("final", lambda path: programs.same_picture(expected, path))
+    elif program == "states":
+        steps: list[dict[str, Any]] = []
+
+        def window() -> dict[str, Any]:
+            size = podman_exec(client, ["env", f"DISPLAY={CLIENT_DISPLAY}", "xdotool", "getwindowgeometry", "--shell",
+                                        window_id], announce=False).stdout
+            values = dict(line.split("=", 1) for line in size.splitlines())
+            return {"state": window_state(), "size": [int(values["WIDTH"]), int(values["HEIGHT"])]}
+
+        for by, action, expected in programs.STATE_STEPS:
+            if action == "restore":
+                restore_window()
+            elif by == "user":
+                podman_exec(client, ["env", f"DISPLAY={CLIENT_DISPLAY}", "GDK_BACKEND=x11",
+                                     "python3", PROGRAM_FIXTURE_SCRIPT, action, window_id])
+            elif action != "start":
+                key(action)
+
+            def settled(state: str = expected) -> bool:
+                shown = window()
+                return shown["state"] == state and (
+                    state == "minimized" or shown == programs.program_window_state(events(), time.monotonic_ns())
+                )
+            try:
+                wait_for(f"{expected} window after {action} by the {by}", settled, timeout=5)
+            except LabFailure as error:
+                # `programs.evaluate` decides, and the following steps still say how far it goes:
+                print(f"KEPT: {error}", flush=True)
+            # a state which is reached must also last:
+            time.sleep(1)
+            step = {"action": action, "window": window(), "observed_ns": time.monotonic_ns()}
+            if action == "restore":
+                step["restored"] = observe(2)
+            steps.append(step)
+        (directory / programs.STATES_ARTIFACT).write_text(
+            json.dumps(steps, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+        )
     elif program == "editor":
         # `xclip` keeps the selection from the background, until another program takes it:
         podman_exec(client, ["bash", "-c", (
