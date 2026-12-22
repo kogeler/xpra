@@ -16,4 +16,6 @@ list = [
 required_gates = [
   "live-wayland-keyboard",
   "live-x11-clipboard",
+  "live-xpra-detach",
+  "live-xpra-transport-loss",
 ]
