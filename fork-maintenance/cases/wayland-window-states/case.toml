@@ -1,11 +1,12 @@
 schema = 2
-slug = "wayland-fullscreen-state"
+slug = "wayland-window-states"
 kind = "production"
-title = "Tell Wayland applications that they are fullscreen"
+title = "Tell Wayland applications the state of their windows"
 dependencies = []
 
 [tests]
 list = [
+  "unit.wayland.window_test",
   "wayland",
   "full",
   "full-cython",

@@ -340,7 +340,7 @@ Only these case commits exist, in this stack order:
 14. `png-rgbx-pixels`;
 15. `thin-updates-after-video`;
 16. `x11-clipboard-incr-size`;
-17. `wayland-fullscreen-state`;
+17. `wayland-window-states`;
 18. `early-window-video-decoders`.
 
 ## Stack contract
