@@ -27,21 +27,23 @@ only. All fork-process changes belong in the root fork guide or
 The active case commits, in stack order, are:
 
 1. `wayland-subsurface-stream-ownership`;
-2. `wayland-initial-window-state`;
-3. `x11-client-clipboard-events`;
-4. `libva-decoder-display-lifetime`;
-5. `signalwatcher-resource-lifecycle`;
-6. `ssh-proxy-final-delivery`;
-7. `window-encoder-registry-rebuild`;
-8. `window-debug-snapshot-lifetime`;
-9. `ssh-tunnel-close-owner`;
-10. `wayland-software-buffer-lifetime`;
-11. `wayland-pointer-surface-target`;
-12. `wayland-keysym-level`;
-13. `window-destroy-before-hello`;
-14. `encoding-packets-main-thread`;
-15. `wayland-damage-window-coordinates`;
-16. `upstream-test-quarantine` (test duty).
+2. `libva-decoder-display-lifetime`;
+3. `window-debug-snapshot-lifetime`;
+4. `ssh-tunnel-close-owner`;
+5. `wayland-software-buffer-lifetime`;
+6. `wayland-pointer-surface-target`;
+7. `wayland-keysym-level`;
+8. `window-destroy-before-hello`;
+9. `encoding-packets-main-thread`;
+10. `wayland-damage-window-coordinates`;
+11. `upstream-test-quarantine` (test duty);
+12. `wayland-window-unmap`;
+13. `scaled-rgb-updates`;
+14. `png-rgbx-pixels`;
+15. `thin-updates-after-video`;
+16. `x11-clipboard-incr-size`;
+17. `wayland-fullscreen-state`;
+18. `early-window-video-decoders`.
 
 The quarantine duty case is currently active: it skips two tests of the
 upstream `unit.auth.auth_email_test` module in all three legs (see

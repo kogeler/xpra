@@ -1,0 +1,18 @@
+schema = 2
+slug = "png-rgbx-pixels"
+kind = "production"
+title = "Save RGBX pixels as png"
+dependencies = []
+
+[tests]
+list = [
+  "unit.codecs.pillow_encoder_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-wayland-programs",
+]
