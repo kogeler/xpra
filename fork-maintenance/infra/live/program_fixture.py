@@ -180,6 +180,10 @@ def gtk_program(mode: str, events: Events) -> int:
             window.unmaximize()
         elif key == "i":
             window.iconify()
+        elif key == "d":
+            # a double click on its minimize button: over a slow network, the second one still finds the window
+            window.iconify()
+            window.iconify()
 
     def key_pressed(_window, event) -> bool:
         name = Gdk.keyval_name(event.keyval)

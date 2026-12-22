@@ -30,26 +30,37 @@ MIN_SHOWN_DRAWS = 10
 PICTURES_SECONDS = 5
 FRAMES_PER_PICTURE = 3
 # who acts on the window of `states`, what they do, and how the client shows it afterwards:
-# the program answers to keys, and decides from the state which it has been told
-STATE_STEPS = (
-    ("program", "start", "maximized"),
-    ("user", "unmaximize", "normal"),
-    ("program", "n", "normal"),
-    ("program", "m", "maximized"),
-    ("program", "m", "normal"),
-    ("user", "maximize", "maximized"),
-    ("program", "m", "normal"),
-    ("program", "f", "fullscreen"),
-    ("user", "unfullscreen", "normal"),
-    ("program", "f", "fullscreen"),
-    ("program", "f", "normal"),
-    ("user", "fullscreen", "fullscreen"),
-    ("program", "f", "normal"),
-    ("program", "i", "minimized"),
-    ("user", "restore", "normal"),
-    ("program", "i", "minimized"),
-    ("user", "restore", "normal"),
-)
+# the program answers to keys, and decides from the state which it has been told.
+# Each group starts with a normal window, also when the previous one has gone wrong.
+STATE_STEPS = {
+    "maximize": (
+        ("program", "start", "maximized"),
+        ("user", "unmaximize", "normal"),
+        # a toggle can be right once by accident:
+        ("program", "n", "normal"),
+        ("program", "n", "normal"),
+        ("program", "m", "maximized"),
+        ("program", "m", "normal"),
+        ("user", "maximize", "maximized"),
+        ("program", "m", "normal"),
+    ),
+    "fullscreen": (
+        ("program", "f", "fullscreen"),
+        ("user", "unfullscreen", "normal"),
+        ("program", "f", "fullscreen"),
+        ("program", "f", "normal"),
+        ("user", "fullscreen", "fullscreen"),
+        ("program", "f", "normal"),
+    ),
+    "minimize": (
+        ("program", "i", "minimized"),
+        ("user", "restore", "normal"),
+        ("program", "i", "minimized"),
+        ("user", "restore", "normal"),
+        ("program", "d", "minimized"),
+        ("user", "restore", "normal"),
+    ),
+}
 THIN_LINES = 10
 GAME_UPDATES = 2
 CLIENT_DRAW_RE = re.compile(rb"process_draw: .* for window +(?P<wid>[0-9]+), ")
@@ -78,8 +89,7 @@ SCENARIOS = {
         *COMMON_CHECKS, "surface_fills_the_client_window", "first_picture_shown", "each_partial_update_shown",
     )),
     "program-states": ProgramScenario("states", (
-        *COMMON_CHECKS, "window_follows_every_step", "program_told_every_state", "program_fills_the_window",
-        "drawn_after_restore",
+        *COMMON_CHECKS, *(f"{group}_steps_right" for group in STATE_STEPS), "drawn_after_restore",
     )),
     "program-gpu": ProgramScenario("game", (
         *COMMON_CHECKS, "gpu_buffer_used", "first_picture_exact", "each_update_exact",
@@ -204,6 +214,12 @@ def program_window_state(events: list[dict[str, Any]], observed_ns: int) -> dict
     return {name: told[-1][name] for name in ("state", "size")} if told else {"state": "", "size": []}
 
 
+def state_step_right(expected: str, window: dict[str, Any], program: dict[str, Any]) -> bool:
+    """The window has the expected state, and the program knows its state and its size."""
+    # nothing tells a Wayland program that it is minimized:
+    return window["state"] == expected and (expected == "minimized" or program == window)
+
+
 def capture_name(step: str) -> str:
     return f"program-{step}"
 
@@ -250,25 +266,22 @@ def evaluate(name: str, directory: Path, wid: int) -> dict[str, Any]:
         evidence["draws"] = draws
     elif scenario.program == "states":
         steps = json.loads((directory / STATES_ARTIFACT).read_text(encoding="utf-8"))
-        if [step["action"] for step in steps] != [action for _by, action, _state in STATE_STEPS]:
+        expected = [(group, *step) for group, group_steps in STATE_STEPS.items() for step in group_steps]
+        if [(step["group"], step["action"]) for step in steps] != [(group, action) for group, _, action, _ in expected]:
             raise ValueError("the steps of the window states are incomplete")
-        told = [program_window_state(events, step["observed_ns"]) for step in steps]
-        # nothing tells a Wayland program that it is minimized:
-        shown = [(step["window"], state) for step, state in zip(steps, told) if step["window"]["state"] != "minimized"]
+        evidence["steps"] = [
+            {"group": group, "by": by, "action": action, "expected": state, "window": step["window"],
+             "program": (program := program_window_state(events, step["observed_ns"])),
+             "right": state_step_right(state, step["window"], program)}
+            for (group, by, action, state), step in zip(expected, steps)
+        ]
         restored = [client_draws(client_log, step["restored"]["log_range"], wid)
                     for step in steps if step["action"] == "restore"]
         checks.update({
-            "window_follows_every_step": all(
-                step["window"]["state"] == state for step, (_by, _action, state) in zip(steps, STATE_STEPS)
-            ),
-            "program_told_every_state": all(window["state"] == state["state"] for window, state in shown),
-            "program_fills_the_window": all(window["size"] == state["size"] for window, state in shown),
-            "drawn_after_restore": min(restored) >= MIN_SHOWN_DRAWS,
+            f"{group}_steps_right": all(step["right"] for step in evidence["steps"] if step["group"] == group)
+            for group in STATE_STEPS
         })
-        evidence["steps"] = [
-            {"by": by, "action": action, "expected": state, "window": step["window"], "program": program}
-            for (by, action, state), step, program in zip(STATE_STEPS, steps, told)
-        ]
+        checks["drawn_after_restore"] = min(restored) >= MIN_SHOWN_DRAWS
         evidence["draws"] = {"restored": restored}
     elif scenario.program == "movie":
         captures = json.loads((directory / PICTURES_ARTIFACT).read_text(encoding="utf-8"))

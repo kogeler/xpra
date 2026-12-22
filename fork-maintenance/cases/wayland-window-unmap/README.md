@@ -24,8 +24,9 @@ closes also leaves `unimplemented packet handler for 'window-unmap'` in the
 server log, because clients unmap a window which they are told to destroy.
 
 A window which its own application has minimized is updated once per second
-after the user has restored it, and the next client to attach shows it
-minimized again: the server never learns that it was restored. In the scenario
+after the user has restored it, the application cannot minimize it again, and
+the next client to attach shows it minimized: the server never learns that it
+was restored. In the scenario
 `program-states` the check `drawn_after_restore` fails: 3 updates in two
 seconds instead of more than 60.
 
