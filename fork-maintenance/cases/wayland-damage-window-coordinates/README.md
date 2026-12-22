@@ -64,7 +64,7 @@ damage is in buffer pixels: for a surface with a buffer scale or a viewport it
 is still not converted to window pixels, as in the source without the case.
 Xpra's output has a scale of 1, and no live test shows a visible effect, so
 the case does not change it
-([rule](../../../AGENTS.md#a-defect-is-fixed-only-after-a-live-test-reproduces-it)).
+([rule](../../../AGENTS.md#a-defect-visible-only-in-the-code-is-not-fixed)).
 
 ## Regression design and clean control
 
@@ -75,8 +75,9 @@ the module.
 
 ## Durable live or package boundary
 
-`live-wayland-keyboard`, and `live-x11-clipboard` whose fixture is a GTK window
-too. Every live endpoint carries the complete stack.
+`live-wayland-keyboard`, `live-x11-clipboard`, `live-xpra-detach` and
+`live-xpra-transport-loss`: their fixtures are GTK windows. Every live endpoint
+carries the complete stack.
 
 ## Invariants not to simplify
 
