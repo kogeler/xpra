@@ -1961,7 +1961,7 @@ class LiveJobTest(unittest.TestCase):
         )
         for selection in (
             "cases/x11-client-clipboard-events",
-            "cases/wayland-client-keymap-sync",
+            "cases/wayland-keysym-level",
         ):
             args.selection = selection
             selected = live_run.PatchSelection(
@@ -6823,7 +6823,7 @@ class LiveTransportProfileTest(unittest.TestCase):
                 ("stacks/partial", "stack"),
                 ("cases/x11-client-clipboard-events", "case"),
                 ("cases/wayland-subsurface-stream-ownership", "case"),
-                ("cases/wayland-client-keymap-sync", "case"),
+                ("cases/wayland-keysym-level", "case"),
                 ("cases/wayland-initial-window-state", "case"),
                 ("master", "legacy"),
                 ("", "legacy"),
@@ -7052,7 +7052,7 @@ class LiveTransportProfileTest(unittest.TestCase):
     def test_runner_rejects_the_wrong_clipboard_selection(self) -> None:
         for selection in (
             "cases/x11-client-clipboard-events",
-            "cases/wayland-client-keymap-sync",
+            "cases/wayland-keysym-level",
         ):
             with (
                 self.subTest(selection=selection),
