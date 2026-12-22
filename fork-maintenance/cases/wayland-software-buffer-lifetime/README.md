@@ -34,6 +34,15 @@ every software-rendered session whose screen was ever resized: containers and
 VMs without GPU access, `XPRA_WAYLAND_GPU=no`, or a service manager which does
 not grant the render node (the live failure ran under `systemd --user`).
 
+## What breaks without the case
+
+A Wayland server without a usable GPU crashes when it stops, once a client has
+resized its screen. The exit status is 139 or 134 instead of 0, which a service
+manager reports as a failed service. In `live-xpra-transport-loss` all twelve
+`ssh-group-*` scenarios, which run the server under `systemd --user` without a
+render node, fail with a segmentation fault of the server at exit. With the
+case they exit with 0.
+
 ## Embedded-source context
 
 Source: `a07b426259a2447ce6eb2773d40dac7b9df72257` (refreshed from `d2940c7ddc`;
@@ -155,8 +164,7 @@ the compositor; there is no new state, lock or callback into Python.
 The commit changes `xpra/wayland/server/compositor.pyx` (C block and
 allocator choice) and adds `tests/unittests/unit/wayland/software_allocator_test.py`.
 No dependency: it applies to the upstream base alone.
-`x11-client-clipboard-events` also edits `compositor.pyx` in unrelated hunks.
-Upstream tears the keyboard device down before the compositor;
+No other case edits `compositor.pyx`. Upstream tears the keyboard device down before the compositor;
 `wayland-keysym-level` only changes its keysym table, and neither changes
 renderer, allocator or output ownership. Composed risk: every case which
 captures or encodes surface pixels uses client buffers and texture readback,
@@ -235,7 +243,7 @@ Follow [canonical validation](../../docs/runbooks/validation.md):
 `case-check`, the case's `focused` and native `wayland` targets patched and
 tests-only (the clean control must fail in `software_allocator_test`), the
 stack `focused` and `wayland` runs, new DEBs for both distributions, then the
-live walk from `live-xpra-detach` and one complete nine-profile pass with
+live walk from `live-xpra-detach` and one complete ten-profile pass with
 `live-suite-check`, followed by the `full`, `full-cython` and
 `full-no-compat` legs. The C block is compiled by the normal Cython build;
 there is no separate static check beyond the compiler warnings.
