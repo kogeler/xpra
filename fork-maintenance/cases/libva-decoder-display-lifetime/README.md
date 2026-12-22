@@ -19,6 +19,20 @@ This case keeps hardware decoding available without granting file access.
 Runtime capability-loss notification/fallback is a separate behavior; this
 case does not make a failed GPU infallible or prevent unrelated invalid streams.
 
+## What breaks without the case
+
+Hardware decoding of H.264 never works in a client with the default
+configuration: its seccomp filter blocks the second opening of the render
+node. The client offers libva to the server, rejects the first frame with
+`decoder libva does not support 'h264': failed to create libva h264 decoder
+... not_available`, and falls back to a software decoder or, with
+`--video-decoders=libva`, to pictures. Observed for a window which plays
+continuously, 9 seconds with that option: 1 h264 frame and 443 webp pictures
+without the case, 438 h264 frames and no warning with it. The live profiles
+`live-h264`, `live-wayland-h264-hardware` and
+`live-wayland-opengl-h264-hardware` fail at their hardware decoder probe,
+which decodes under the installed filter.
+
 ## Embedded-source context
 
 The embedded source is `a07b426259a2447ce6eb2773d40dac7b9df72257` (refreshed from `d2940c7ddc`;
@@ -196,7 +210,7 @@ evidence must prove the default `errno` decode policy is installed before
 accepted libva frames. A Python seccomp package, startup capability list, or
 successful unfiltered self-test alone proves none of those conditions.
 
-Every endpoint contains the entire queue. All nine profiles remain mandatory;
+Every endpoint contains the entire queue. All ten profiles remain mandatory;
 H.264 exercises the disputed resource path, while other profiles challenge
 cleanup and the now-enforced shared filter. Real release packages must retain
 native decoder linkage and imports on Ubuntu and Debian. Transient results and
@@ -224,7 +238,7 @@ behavioral negative plus patched focused regression/adjacent modules, composed
 focused checks, compiled and no-compat coverage, full fork-control suite and
 all three upstream full legs after candidate freeze. Build/import the actual
 native decoder; mocks alone do not accept native changes. Run the full
-nine-profile live loop on both complete-stack endpoints, then one uninterrupted
+ten-profile live loop on both complete-stack endpoints, then one uninterrupted
 pass and `live-suite-check`. Applicable native package boundaries require
 real extracted-module imports, not merely source inclusion. Static checks use
 the current Ruff configuration; this C/Cython boundary does not add modules to
