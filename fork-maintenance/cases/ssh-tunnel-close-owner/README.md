@@ -19,6 +19,15 @@ left as a zombie with PPID 1, which this case removed.
 Shared tunnels (`exit_ssh=False`) and an already-exited child keep their
 behavior: they are not signalled.
 
+## What breaks without the case
+
+Every client which has attached through `ssh://` with its own tunnel leaves a
+defunct `ssh` process behind when it exits. On a host whose init collects
+orphans it disappears again; in a container without such an init, one more
+stays for each `xpra attach`. `live-xpra-detach` fails in `ssh-detach-01`:
+after a detach which was successful in every other respect, an `ssh` zombie
+with parent 1 remains in the client container.
+
 ## Embedded-source context
 
 Source: `a07b426259a2447ce6eb2773d40dac7b9df72257` (refreshed from `d2940c7ddc`;
@@ -69,8 +78,8 @@ collected.
 ## Case-commit and integration ownership
 
 The commit changes `stop_tunnel()` and adds
-`tests/unittests/unit/net/ssh_tunnel_close_test.py`. It has no dependency.
-`ssh-proxy-final-delivery` owns the remote relay, not the client's child.
+`tests/unittests/unit/net/ssh_tunnel_close_test.py`. It has no dependency. The
+relay on the server host (`xpra _proxy`) is not this child and is unchanged.
 
 ## Commit scope and non-goals
 
@@ -93,7 +102,9 @@ is upstream's and covered by `unit.net.protocol_test`
 ## Durable live or package boundary
 
 The live SSH detach and transport-loss profiles close exec-SSH transports with
-the complete stack on both endpoints; all nine profiles are required.
+the complete stack on both endpoints; all ten profiles are required.
+`live-xpra-detach` lists the processes of the client container after each
+detach and rejects any which is left.
 
 ## Invariants not to simplify
 
@@ -105,5 +116,8 @@ the complete stack on both endpoints; all nine profiles are required.
 
 ## Required validation
 
-Run the manifest's focused modules (patched, and tests-only as the clean
-control), the full legs and the complete nine-profile live suite.
+Follow [validation](../../docs/runbooks/validation.md): the manifest's focused
+modules `unit.net.ssh_tunnel_close_test`, `unit.net.ssh_exec_client_test`,
+`unit.net.ssh_test`, `unit.net.bytestreams_test` and `unit.net.protocol_test`
+(patched, and tests-only as the clean control), the full legs and the complete
+ten-profile live suite.
