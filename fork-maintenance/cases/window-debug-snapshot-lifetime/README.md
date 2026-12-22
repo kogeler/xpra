@@ -22,6 +22,18 @@ available. An opportunistic snapshot with no current window, positive geometry
 or capturable image has nothing to write; it should return without rescheduling.
 A later ordinary capture may succeed when a matching buffer arrives.
 
+## What breaks without the case
+
+A server which records its screen updates (`XPRA_SCREEN_UPDATES_DIRECTORY`,
+the diagnostic mode of every live gate) prints a Python traceback each time a
+window closes or changes its size before its snapshot is taken:
+`ValueError: invalid sub-image size: 0x0` in `save_screenshot`. Nothing else
+is lost, but the recording cannot be used to look for real errors. Two of the
+four `ssh-detach-churn` scenarios of `live-xpra-detach` and the
+`default-alpha` scenario of `live-wayland-h264-hardware` contain it, and the
+suite's peer log check rejects them. Servers which do not record are not
+affected.
+
 ## Embedded-source context
 
 The source is `a07b426259a2447ce6eb2773d40dac7b9df72257` (refreshed from
@@ -110,6 +122,8 @@ from writing a real PNG with exact pixel values. A geometry/buffer mismatch
 must produce no screenshot, then a later matching buffer must produce a real
 3x3 PNG. The retained model image must remain unfreed. Pillow decoding of the
 written file verifies the result; conversion/output are not mocked.
+The upstream modules `unit.server.window.compress_test` and
+`unit.server.window.video_compress_test` cover the callers and stay unchanged.
 
 The tests-only control reaches the original null dereferences and real crop
 `ValueError`, rather than requiring a new method or field. Existing compression
@@ -128,7 +142,7 @@ remain required; debug evidence must not be turned off to pass the suite.
 
 Use both exact validated Ubuntu server and Debian client DEBs with the complete
 current stack. Continue the live loop from the earliest failed gate, finish
-its remaining profiles and obtain one complete nine-profile pass without a
+its remaining profiles and obtain one complete ten-profile pass without a
 fix, followed by suite check. Runtime identities/results live in the ignored
 session ledger, not this README.
 
@@ -142,7 +156,8 @@ session ledger, not this README.
 
 ## Required validation
 
-Run tests-only and repaired focused controls, existing compression tests and
+Follow [validation](../../docs/runbooks/validation.md): run tests-only and
+repaired focused controls, existing compression tests and
 the composed stack and all three full legs. Complete offline
 oracle controls, both real DEB builds and the package-backed live loop, keeping
-recording enabled and ending in one full nine-profile pass with peer-log checks.
+recording enabled and ending in one full ten-profile pass with peer-log checks.
