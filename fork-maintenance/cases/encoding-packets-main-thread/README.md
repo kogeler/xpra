@@ -76,15 +76,21 @@ The packets, `init_encoders()` and the way the encode thread is started are
 unchanged.
 
 `init_encoders()` empties the registry before it fills it again, so a frame
-which the encode thread looks up in between would be dropped with `no encoder
-found`. The fork used to hold a lock there; upstream declined it
-(Xpra-org/xpra#5218), and with this case and without that lock the loss could
-not be reproduced: no frame was dropped in 750 attaches to eight windows which
-were all playing, with and without debug logging, nor by a client which
-repeated its configuration 5,800 times. By the
+which the encode thread looks up in between is dropped with `no encoder found`.
+The fork used to hold a lock there; upstream declined it
+(Xpra-org/xpra#5218), and with this case and without that lock the loss has no
+visible effect. It happens to the first frame of a window, sent while the
+client's `encoding-config` arrives, and the `window-map` which follows makes the
+server send the complete window again: the client window was right in every
+one of 40 attaches, 14 of which had dropped a frame. The debug logging of the
+rebuild opens the gap: with `-d window,metadata,wayland` a third of the
+attaches to an idle window dropped its first frame, and without `-d` none of
+100 did, on both server backends. No frame was dropped either in 750 attaches to
+eight windows which were all playing, nor by a client which repeated its
+configuration 5,800 times. By the
 [rule for such defects](../../../AGENTS.md#a-defect-visible-only-in-the-code-is-not-fixed)
-the lock was removed. A live gate which reports `failed to create data packet`
-with that message would be the missing evidence.
+the lock was removed. A window which stays wrong after that message, or a live
+gate which reports it, would be the missing evidence.
 
 ## Regression design and clean control
 
