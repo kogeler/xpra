@@ -163,7 +163,7 @@ The local acceptance order is binding:
    `FROM=<gate>` and a fresh prefix. Build matching DEBs only when actual
    package inputs changed; reuse unchanged validated packages.
 3. After the walk reaches `live-rgb`, close the implementation and structural
-   review below. Only then start one complete nine-profile pass and its
+   review below. Only then start one complete ten-profile pass and its
    `live-suite-check`.
 4. After that pass succeeds and functional work is closed, fill missing final
    `full`, `full-cython`, and `full-no-compat` evidence. Do not run this matrix
@@ -318,7 +318,7 @@ Fill the ledger's gaps on the reviewed stable candidate:
 1. Required non-vacuous clean controls, case/dependency and composed focused
    checks, affected native/subsystem gates, current clean quarantine proof and
    complete offline fork-control checks.
-2. All nine positive live profiles with the complete `stacks/develop` stack on
+2. All ten positive live profiles with the complete `stacks/develop` stack on
    both endpoints, for every case validation, including an unchanged-base fix.
    Reach it through the live loop; the acceptance is one complete
    `live-all STACK=develop RUN=<fresh-prefix>` pass without a fix in between,
@@ -372,13 +372,13 @@ or an assumption that a small diff is harmless.
 | Change | Required decision |
 | --- | --- |
 | Embedded source changes | Old-base results cannot accept the new base; complete the new-base final set. |
-| Exercised production behavior changes | Recheck its regression and affected native consumers and composed stack. All nine live results bind the entire applied product: a semantic product change invalidates the complete live suite, not merely its topical profile. Resume the development walk before another full pass. |
+| Exercised production behavior changes | Recheck its regression and affected native consumers and composed stack. All ten live results bind the entire applied product: a semantic product change invalidates the complete live suite, not merely its topical profile. Resume the development walk before another full pass. |
 | Case history/ownership changes, applied product and tests unchanged | Check affected case owners/dependencies and the whole stack. Prove old/new applied-tree equality and unchanged test inventories, assertions, harness, build/runtime inputs. Retain completed full, package and live results under the exact equivalence rule below; do not rebuild merely to obtain new provenance IDs. |
 | Regression or oracle changes | Recheck that assertion against its subject; redo the clean control if its trigger/assertion changes. Do not reuse the old weaker assertion as proof of the new one. |
 | Production-only edit with identical clean control | Retain the clean result only with exact tests-only applied-tree, commands, mode, image and relevant environment equivalence; equality of the case diff alone is not the criterion. |
 | Runner preflight guard only | Narrow runner regression and direct preflight reproduction; no full Xpra run when the downstream source, selection, entrypoint, image inputs and commands are unchanged. |
 | Live harness only | Test the affected control behavior (replay an oracle change on the retained evidence), continue the live loop from the affected gate, then finish with one complete pass. Do not rerun upstream suites or DEBs when their inputs are unchanged. Rebuild an image only when its actual input key changes. |
-| Non-semantic source/documentation refresh | Resolve, check whitespace and affected fork controls. Reuse unchanged focused/native/full/package/live evidence under the strict rule. Complete nine-profile coverage remains mandatory, but an equivalent already accepted pass satisfies it. |
+| Non-semantic source/documentation refresh | Resolve, check whitespace and affected fork controls. Reuse unchanged focused/native/full/package/live evidence under the strict rule. Complete ten-profile coverage remains mandatory, but an equivalent already accepted pass satisfies it. |
 | Build/ABI/toolchain/installed-module composition | Exercise the actual affected build/import boundary; image tag equality alone cannot justify reuse. |
 
 Raw provenance and semantic equivalence are distinct. If a raw digest changes,

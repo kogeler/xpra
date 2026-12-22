@@ -9,6 +9,7 @@ from pathlib import Path
 
 from live_config import CLIPBOARD_POLICIES as CONFIGURED_CLIPBOARD_POLICIES
 from live_config import (
+    PROGRAM_SCENARIOS,
     LiveConfigError,
     load_network_profiles,
     network_profile,
@@ -26,6 +27,7 @@ APPLICATIONS = (
     "keyboard",
     "clipboard",
     "subsurface",
+    "programs",
 )
 LIFECYCLES = ("application-exit", "detach", "transport-loss")
 ENCODINGS = ("rgb", "h264")
@@ -56,6 +58,7 @@ STACK_LIVE_ACCEPTANCE_PROFILES = frozenset(
         ("keyboard", "application-exit", "rgb", "strict", "default"),
         ("clipboard", "application-exit", "rgb", "strict", "default"),
         ("subsurface", "application-exit", "rgb", "strict", "default"),
+        ("programs", "application-exit", "rgb", "strict", "default"),
     }
 )
 LIVE_ACCEPTANCE_PROFILES = STACK_LIVE_ACCEPTANCE_PROFILES
@@ -105,6 +108,13 @@ LIVE_PROFILE_REQUIRED_GATES = {
         "strict",
         "default",
     ): "live-wayland-subsurface",
+    (
+        "programs",
+        "application-exit",
+        "rgb",
+        "strict",
+        "default",
+    ): "live-wayland-programs",
 }
 DEFAULT_NETWORK_PROFILE = load_network_profiles()[0]
 NETWORK_PROFILES = network_profile_names()
@@ -230,6 +240,8 @@ def scenario_specs(
                                for order in SHUTDOWN_ORDERS for iteration in range(1, SHUTDOWN_ITERATIONS + 1))
             scenarios += ((SHUTDOWN_ABORT_CONTROL, False),)
         return scenarios
+    if application == "programs":
+        return tuple((name, False) for name in PROGRAM_SCENARIOS)
     scenarios = {
         "default": (("default-alpha", False),),
         "disabled": (("alpha-disabled", True),),

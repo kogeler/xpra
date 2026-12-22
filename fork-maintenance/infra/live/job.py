@@ -90,6 +90,8 @@ HARNESS_INPUTS = (
     INFRA_ROOT / "wayland_clipboard_fixture.py",
     INFRA_ROOT / "x11_clipboard_fixture.py",
     INFRA_ROOT / "subsurface_fixture.c",
+    INFRA_ROOT / "programs.py",
+    INFRA_ROOT / "program_fixture.py",
     INFRA_ROOT / "xkb_xtest_driver.c",
     INFRA_ROOT / "virtual_pointer_device.c",
     INFRA_ROOT / "wlr-virtual-pointer-v1.xml",
@@ -2497,6 +2499,19 @@ def subsurface_fixture_artifact_evidence_matches(
     )
 
 
+def program_artifact_evidence_matches(embedded: dict[str, Any], root: Path, runner: Any) -> bool:
+    """Recompute the verdict of one program scenario from its artifacts."""
+    try:
+        interaction = {
+            "attempted": True,
+            **runner.programs.evaluate(embedded["name"], root, embedded["window"]["xpra_id"]),
+        }
+        checks = embedded["classification"]["boundaries"]["interaction"]
+    except (KeyError, OSError, TypeError, ValueError):
+        return False
+    return interaction == embedded.get("interaction") and checks == interaction["checks"] and all(checks.values())
+
+
 def scroll_fixture_artifact_evidence_matches(
     embedded: dict[str, Any], scenario_root: Path, runner, application: str,
 ) -> bool:
@@ -2710,6 +2725,10 @@ def evidence_tree_validation(payload: dict[str, Any], report: Path) -> bool:
                 scenario_root,
                 runner,
             )
+        ):
+            return False
+        if payload.get("application") == "programs" and not (
+            program_artifact_evidence_matches(embedded, scenario_root, runner)
         ):
             return False
         if keyboard_scenario is not None:

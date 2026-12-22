@@ -1,0 +1,262 @@
+# Copyright (C) 2026 kogeler
+"""Decide from retained artifacts whether ordinary programs work through Xpra.
+
+Each scenario runs one program of `program_fixture.py`. The client window is compared with the
+picture which that program has drawn, computed here from its own event stream.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from PIL import Image
+
+import program_fixture as fixture
+from live_config import PROGRAM_SCENARIOS
+
+EVENTS_ARTIFACT = fixture.EVENTS_ARTIFACT.name
+INTERVALS_ARTIFACT = "program-intervals.json"
+PICTURES_ARTIFACT = "program-pictures.json"
+MAX_EVENTS_BYTES = 256 * 1024
+MIN_SHOWN_DRAWS = 10
+# `movie` is captured as often as possible for `PICTURES_SECONDS`, and the client must show at least one
+# in `FRAMES_PER_PICTURE` of the frames which the program has drawn meanwhile:
+PICTURES_SECONDS = 5
+FRAMES_PER_PICTURE = 3
+THIN_LINES = 10
+GAME_UPDATES = 2
+CLIENT_DRAW_RE = re.compile(rb"process_draw: .* for window +(?P<wid>[0-9]+), ")
+VIDEO_DRAW = b"using   h264 encoding"
+WINDOW_CREATED = b" make_new_window("
+# the decode thread installs its filter once it has loaded every codec:
+CODECS_LOADED = b" seccomp installed=True"
+COMMIT_RE = re.compile(r"commit wid (?P<wid>[0-9]+) mapped=True, size=\((?P<width>[0-9]+), (?P<height>[0-9]+)\)")
+# flat areas of `game`, away from every edge, relative to its picture:
+GAME_POINTS = ((600, 100), (450, 200), (100, 450), (300, 400), (440, 400), (500, 420))
+
+
+@dataclass(frozen=True)
+class ProgramScenario:
+    program: str
+    checks: tuple[str, ...]
+
+
+COMMON_CHECKS = ("events_complete", "no_encode_error", "no_decode_error")
+SCENARIOS = {
+    "program-minimized": ProgramScenario("animation", (
+        *COMMON_CHECKS, "drawn_while_shown", "nothing_sent_while_minimized", "application_kept_drawing",
+        "drawn_after_restore", "final_picture_exact",
+    )),
+    "program-fullscreen": ProgramScenario("game-fullscreen", (
+        *COMMON_CHECKS, "surface_fills_the_client_window", "first_picture_shown", "each_partial_update_shown",
+    )),
+    "program-gpu": ProgramScenario("game", (
+        *COMMON_CHECKS, "gpu_buffer_used", "first_picture_exact", "each_update_exact",
+    )),
+    "program-attach": ProgramScenario("movie", (
+        *COMMON_CHECKS, "window_before_codecs", "video_used", "picture_keeps_moving", "final_picture_exact",
+    )),
+    "program-video": ProgramScenario("player", (
+        *COMMON_CHECKS, "video_used", "each_thin_line_shown",
+    )),
+    "program-paste": ProgramScenario("editor", (
+        *COMMON_CHECKS, "large_text_pasted_whole",
+    )),
+}
+if set(SCENARIOS) != set(PROGRAM_SCENARIOS):
+    raise RuntimeError("the program scenarios and their transports differ")
+
+
+def load_events(path: Path) -> list[dict[str, Any]]:
+    """Return the fixture's ordered event stream, or raise ValueError."""
+    raw = path.read_bytes()
+    if not raw or len(raw) > MAX_EVENTS_BYTES or not raw.endswith(b"\n"):
+        raise ValueError("program events are missing, truncated or too large")
+    events = [json.loads(line) for line in raw.decode("utf-8").splitlines()]
+    previous = 0
+    for index, event in enumerate(events):
+        if (not isinstance(event, dict) or event.get("schema") != 1 or event.get("seq") != index
+                or type(event.get("monotonic_ns")) is not int or event["monotonic_ns"] < previous
+                or not isinstance(event.get("event"), str)):
+            raise ValueError(f"invalid program event {index}")
+        previous = event["monotonic_ns"]
+    return events
+
+
+def gtk_picture(program: str, frame: int, lines: int) -> Image.Image:
+    """The picture which `animation`, `movie` or `player` draws for this frame."""
+    size = fixture.SIZE if program == "animation" else fixture.GAME_SIZE
+    image = Image.new("RGB", size, (255, 255, 255))
+
+    def paint(colour, x: int, y: int, w: int, h: int) -> None:
+        image.paste(colour, (x, y, x + w, y + h))
+    fixture.noise(paint, frame, size[0], fixture.VIDEO_HEIGHT if program == "player" else size[1])
+    for i in range(lines):
+        paint((0, 0, 0), fixture.LINE_X + fixture.LINE_STEP * i, fixture.LINE_Y, 1, fixture.LINE_HEIGHT)
+    return image
+
+
+def game_picture(count: int) -> Image.Image:
+    """The picture which `game` shows after this many updates of its counter."""
+    image = Image.new("RGB", fixture.GAME_SIZE, fixture.BACKGROUND)
+
+    def paint(colour, x: int, y: int, w: int, h: int) -> None:
+        image.paste(colour, (x, y, x + w, y + h))
+    fixture.noise(paint, 1, 400, 330)
+    if count:
+        paint(fixture.BOX_COLOURS[count % 2], *fixture.BOX)
+    return image
+
+
+def same_picture(expected: Image.Image, capture: Path) -> bool:
+    with Image.open(capture) as image:
+        observed = image.convert("RGB")
+    return observed.size == expected.size and observed.tobytes() == expected.tobytes()
+
+
+def same_lower_part(expected: Image.Image, capture: Path) -> bool:
+    """Compare the area of `player` which is never encoded as video."""
+    with Image.open(capture) as image:
+        observed = image.convert("RGB")
+    area = (0, fixture.VIDEO_HEIGHT, *expected.size)
+    return observed.size == expected.size and observed.crop(area).tobytes() == expected.crop(area).tobytes()
+
+
+def same_scaled_picture(expected: Image.Image, capture: Path) -> bool:
+    """Compare flat areas of a picture which fills the client window, whatever its size."""
+    with Image.open(capture) as image:
+        observed = image.convert("RGB")
+    return observed.size != expected.size and all(
+        observed.getpixel((x * observed.width // expected.width, y * observed.height // expected.height))
+        == expected.getpixel((x, y))
+        for x, y in GAME_POINTS
+    )
+
+
+def surface_size(server_log: str, wid: int) -> tuple[int, int] | None:
+    """The size of this window in its latest commit, which is not the size of its buffer when it is scaled."""
+    sizes = [(int(match["width"]), int(match["height"]))
+             for match in COMMIT_RE.finditer(server_log) if int(match["wid"]) == wid]
+    return sizes[-1] if sizes else None
+
+
+def picture_changes(checksums: Any) -> int:
+    """How often the picture has changed between these consecutive captures."""
+    if (not isinstance(checksums, list) or len(checksums) < 2
+            or any(not isinstance(line, str) or re.fullmatch(r"[0-9a-f]{64}", line) is None for line in checksums)):
+        raise ValueError("the captures of the moving picture are incomplete")
+    return sum(before != after for before, after in zip(checksums, checksums[1:]))
+
+
+def drawn_frames(events: list[dict[str, Any]], observed_ns: list[int]) -> int:
+    """How many frames the program has drawn between its first and last report of this interval."""
+    start, end = observed_ns
+    frames = [event["frame"] for event in events
+              if event["event"] == "frames" and start <= event["monotonic_ns"] <= end]
+    return frames[-1] - frames[0] if frames else 0
+
+
+def capture_name(step: str) -> str:
+    return f"program-{step}"
+
+
+def client_draws(log: bytes, bounds: Any, wid: int) -> int:
+    if (not isinstance(bounds, list) or len(bounds) != 2 or any(type(value) is not int for value in bounds)
+            or not 0 <= bounds[0] <= bounds[1] <= len(log)):
+        raise ValueError("invalid program log interval")
+    return sum(int(match["wid"]) == wid for match in CLIENT_DRAW_RE.finditer(log[bounds[0]:bounds[1]]))
+
+
+def evaluate(name: str, directory: Path, wid: int) -> dict[str, Any]:
+    """Recompute the whole verdict of one scenario from its artifacts."""
+    scenario = SCENARIOS[name]
+    events = load_events(directory / EVENTS_ARTIFACT)
+    names = [event["event"] for event in events]
+    server_log = (directory / "server.stderr").read_text(encoding="utf-8", errors="replace")
+    client_log = (directory / "client.stdout").read_bytes()
+
+    def picture(step: str) -> Path:
+        return directory / f"{capture_name(step)}.rgb.png"
+
+    checks: dict[str, bool] = {
+        "events_complete": names[0] == "ready" and events[0].get("mode") == scenario.program
+        and names[-1] == "exit" and names.count("exit") == names.count("ready") == 1,
+        "no_encode_error": "failed to create data packet" not in server_log,
+        "no_decode_error": "client decoding error" not in server_log,
+    }
+    evidence: dict[str, Any] = {"schema": 1, "program": scenario.program, "transport": PROGRAM_SCENARIOS[name]}
+    if scenario.program == "animation":
+        intervals = json.loads((directory / INTERVALS_ARTIFACT).read_text(encoding="utf-8"))
+        if not isinstance(intervals, dict) or set(intervals) != {"shown", "minimized", "restored"}:
+            raise ValueError("program intervals are incomplete")
+        draws = {phase: client_draws(client_log, value["log_range"], wid) for phase, value in intervals.items()}
+        paused = [event for event in events if event["event"] == "paused"]
+        checks.update({
+            "drawn_while_shown": draws["shown"] >= MIN_SHOWN_DRAWS,
+            "nothing_sent_while_minimized": draws["minimized"] == 0,
+            "application_kept_drawing": drawn_frames(events, intervals["minimized"]["observed_ns"]) > 0,
+            "drawn_after_restore": draws["restored"] >= MIN_SHOWN_DRAWS,
+            "final_picture_exact": len(paused) == 1
+            and same_picture(gtk_picture("animation", paused[0]["frame"], 0), picture("final")),
+        })
+        evidence["draws"] = draws
+    elif scenario.program == "movie":
+        captures = json.loads((directory / PICTURES_ARTIFACT).read_text(encoding="utf-8"))
+        changes = picture_changes(captures["sha256"])
+        frames = drawn_frames(events, captures["observed_ns"])
+        paused = [event for event in events if event["event"] == "paused"]
+        window, codecs = client_log.find(WINDOW_CREATED), client_log.find(CODECS_LOADED)
+        checks.update({
+            # otherwise this is not the client which the scenario is about:
+            "window_before_codecs": 0 <= window < codecs,
+            "video_used": VIDEO_DRAW in client_log,
+            "picture_keeps_moving": changes * FRAMES_PER_PICTURE >= frames > 0,
+            "final_picture_exact": len(paused) == 1
+            and same_picture(gtk_picture("movie", paused[0]["frame"], 0), picture("final")),
+        })
+        evidence["pictures"] = {"drawn": frames, "shown": changes}
+    elif scenario.program == "game-fullscreen":
+        size = surface_size(server_log, wid)
+        counts = [event["count"] for event in events if event["event"] == "count"]
+        with Image.open(picture("0")) as image:
+            window = image.size
+        checks.update({
+            # the program scales its smaller picture itself, with a viewport:
+            "surface_fills_the_client_window": size == window != fixture.GAME_SIZE,
+            "first_picture_shown": same_scaled_picture(game_picture(0), picture("0")),
+            "each_partial_update_shown": counts == list(range(1, GAME_UPDATES + 1))
+            and all(same_scaled_picture(game_picture(count), picture(str(count))) for count in counts),
+        })
+        evidence["surface_size"] = list(size) if size else None
+    elif scenario.program == "game":
+        counts = [event["count"] for event in events if event["event"] == "count"]
+        checks.update({
+            "gpu_buffer_used": f"new surface image for window {wid}: DMABufImageWrapper(" in server_log,
+            "first_picture_exact": same_picture(game_picture(0), picture("0")),
+            "each_update_exact": counts == list(range(1, GAME_UPDATES + 1))
+            and all(same_picture(game_picture(count), picture(str(count))) for count in counts),
+        })
+    elif scenario.program == "editor":
+        text = fixture.large_text()
+        pasted = [event for event in events if event["event"] == "pasted"]
+        checks["large_text_pasted_whole"] = bool(
+            len(pasted) == 1 and pasted[0]["characters"] == len(text)
+            and pasted[0]["sha256"] == hashlib.sha256(text.encode("utf-8")).hexdigest()
+        )
+    else:
+        paused = [event for event in events if event["event"] == "paused"]
+        lines = [event["lines"] for event in events if event["event"] == "line"]
+        checks.update({
+            "video_used": VIDEO_DRAW in client_log,
+            "each_thin_line_shown": len(paused) == 1 and lines == list(range(1, THIN_LINES + 1))
+            and same_lower_part(gtk_picture("player", paused[0]["frame"], THIN_LINES), picture("lines")),
+        })
+    if tuple(checks) != scenario.checks:
+        raise ValueError("program checks are inconsistent")
+    evidence["checks"] = checks
+    return evidence

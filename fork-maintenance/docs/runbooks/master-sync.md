@@ -115,7 +115,7 @@ when every case commit replays unchanged: offline fork checks, clean quarantine
 reassessment, tests-only controls for cases which own retained tests,
 case-specific no-test semantic inspection, durable package boundaries against
 the resulting stack, including both real Ubuntu 26.04 and Debian 13 builds,
-patched focused/native gates, all three full author-test legs and all nine
+patched focused/native gates, all three full author-test legs and all ten
 fixed positive live profiles with the complete stack selection. Do not execute
 that complete set after each intermediate case adaptation; retain
 input-verified development results and fill final gaps. If the operator does

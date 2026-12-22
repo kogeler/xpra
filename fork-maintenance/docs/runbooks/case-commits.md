@@ -81,7 +81,7 @@ dependencies = []              # slugs whose commits must precede this one
 list = ["unit.<module>_test", "focused", "full", "full-cython", "full-no-compat"]
 
 [evidence]
-required_gates = ["live-rgb", "live-h264", ...]   # the nine live gates
+required_gates = ["live-rgb", "live-h264", ...]   # the ten live gates
 ```
 
 `stacks/develop.toml` (schema 2) keeps only the stack-level `[tests]` list; the

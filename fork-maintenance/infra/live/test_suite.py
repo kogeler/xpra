@@ -52,13 +52,13 @@ class LiveSuiteTest(unittest.TestCase):
             )),
         ):
             result = suite.check("suite-control")
-            self.assertEqual(peer_logs.call_count, 9)
+            self.assertEqual(peer_logs.call_count, 10)
             return result
 
-    def test_exact_nine_profiles_and_both_former_case_gates(self):
+    def test_exact_ten_profiles_and_both_former_case_gates(self):
         members = suite.members("suite-control")
-        self.assertEqual(len(members), 9)
-        self.assertEqual(len({run for run, _profile in members}), 9)
+        self.assertEqual(len(members), 10)
+        self.assertEqual(len({run for run, _profile in members}), 10)
         self.assertEqual(members[0][1][0], "clipboard")
         self.assertEqual(members[1][1][0], "subsurface")
         report = self.check(self.records())
@@ -114,8 +114,8 @@ class LiveSuiteTest(unittest.TestCase):
             ):
                 args = Namespace(run="fresh-suite", network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None, zed_directory=None, from_gate=None)
                 self.assertEqual(suite.run_all(args), 0)
-                self.assertEqual(validate.call_count, 9)
-            self.assertEqual(len(commands), 27)
+                self.assertEqual(validate.call_count, 10)
+            self.assertEqual(len(commands), 30)
             for start, wait, remove in zip(commands[::3], commands[1::3], commands[2::3], strict=True):
                 self.assertIn("STACK=develop", start)
                 self.assertIn("CASE=", start)
@@ -156,7 +156,7 @@ class LiveSuiteTest(unittest.TestCase):
             started = [call.args[0] for call in run.call_args_list[::3]]
             self.assertEqual([f"RUN={name}" for name, _profile in members[6:]],
                              [next(value for value in argv if value.startswith("RUN=")) for argv in started])
-            self.assertEqual(validate.call_count, 3)
+            self.assertEqual(validate.call_count, 4)
             check.assert_not_called()
             args.from_gate = "live-unknown"
             with self.assertRaisesRegex(suite.job.JobError, "unknown live suite gate"):

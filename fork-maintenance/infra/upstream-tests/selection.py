@@ -46,6 +46,7 @@ SUPPORTED_GATES = frozenset(
         "live-x11-clipboard",
         "live-wayland-keyboard",
         "live-wayland-subsurface",
+        "live-wayland-programs",
         "live-wayland-h264-hardware",
         "live-wayland-opengl-h264-hardware",
     }

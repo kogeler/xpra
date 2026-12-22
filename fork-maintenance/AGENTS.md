@@ -357,9 +357,10 @@ render-node descriptor, AMD Mesa/Radeon mapping, non-software renderer metadata,
 and changing nonuniform forwarded frames. The Vulkan and OpenGL primary gates
 are independent positive proofs.
 
-The exact complete-stack live suite has nine profiles: Zed RGB, adaptive-alpha
+The exact complete-stack live suite has ten profiles: Zed RGB, adaptive-alpha
 Zed H.264, RGB detach, RGB transport loss, keymap input, Vulkan hardware,
-OpenGL hardware, X11 clipboard and Wayland subsurface composition. Every live
+OpenGL hardware, X11 clipboard, Wayland subsurface composition and ordinary
+Wayland programs. Every live
 test MUST run the entire current `stacks/develop` on both endpoints.
 Developing or running case-only, partial-stack or clean-endpoint live tests
 is forbidden. For every case validation follow the live loop of
@@ -368,7 +369,7 @@ is forbidden. For every case validation follow the live loop of
 (`live-all ... FROM=<gate>`) to the last gate, then one complete
 `live-all STACK=develop RUN=<prefix>` pass, repeated the same way until a
 complete pass succeeds without a fix; never rerun the whole set to test a fix.
-`live-suite-check` must verify that complete current nine-profile pass.
+`live-suite-check` must verify that complete current ten-profile pass.
 An already accepted pass with proved equivalent exercised inputs satisfies
 this requirement; metadata-only history repair does not demand another pass.
 Topical fixtures and case `required_gates` metadata do not waive this policy.
@@ -527,7 +528,7 @@ exception explicitly; never silently discard protected state to obtain an
 empty directory.
 
 Keep direct Xpra behavior separate from parent-product
-orchestration. The live runner owns all nine profiles itself: direct-TCP and
+orchestration. The live runner owns all ten profiles itself: direct-TCP and
 OpenSSH-mux detach and transport loss, RGB, adaptive Wayland H.264, both
 multi-window hardware profiles, keymap input, the full-stack
 X11-to-native-Wayland clipboard gate and Wayland subsurface composition. Do not replace these with foreground one-off commands when
@@ -675,7 +676,7 @@ refresh on an unchanged embedded source. It never applies after
 `develop-rebase`: a changed base requires every clean quarantine,
 fork-control, tests-only clean control or documented no-test semantic
 substitute, patched focused/native gate, durable package boundary on the
-resulting stack, full-matrix leg and all nine positive live gates with the
+resulting stack, full-matrix leg and all ten positive live gates with the
 complete stack selection even if no case commit needed modification.
 That is the final new-base acceptance set, not a per-edit development sequence.
 
