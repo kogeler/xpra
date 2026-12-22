@@ -79,8 +79,8 @@ checks.
 ## Activation and deactivation
 
 Before activation, review current source and test ownership, reproduce the
-upstream failure in every affected clean leg, and establish task authority to
-quarantine it. Populate the human-authored module, test and gate lists and
+upstream failure in every affected clean leg. A reproduced failure needs no
+separate scope ([upstream tests](../../../AGENTS.md#upstream-tests)). Populate the human-authored module, test and gate lists and
 document each current failure here. Then disable the admitted modules in the
 `develop` checkout and commit exactly those test files as the one quarantine
 case commit (see
