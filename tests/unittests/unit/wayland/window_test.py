@@ -733,6 +733,46 @@ class WaylandWindowServerMapTest(unittest.TestCase):
                     connection.damage.assert_called_once_with(7, window, 0, 0, 160, 120, None)
 
 
+class WaylandWindowStateTest(unittest.TestCase):
+
+    def setUp(self):
+        self.window = window_model.Window({"surface": Mock(), "geometry": (0, 0, 160, 120), "iconic": False})
+        self.window.setup()
+        self.addCleanup(self.window.unmanage)
+        self.server = Mock(ui_driver=None)
+        self.manager = WaylandWindowServer(self.server)
+        patcher = patch.multiple(
+            WaylandWindowServer, get_window=Mock(return_value=self.window),
+            get_server_source=Mock(return_value=Mock(uuid="client")),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_application_is_told_what_the_user_does(self):
+        def configure(**state) -> tuple:
+            self.manager.do_process_window_configure(None, 7, typedict({"state": state}))
+            return self.window.get_property("maximized"), self.window.get_property("fullscreen")
+        self.assertEqual(configure(maximized=True), (True, False))
+        self.server.compositor.flush.assert_called_once_with()
+        self.assertEqual(configure(fullscreen=True), (True, True))
+        # the user of this client is only watching:
+        self.server.ui_driver = "another"
+        self.assertEqual(configure(maximized=False, fullscreen=False), (True, True))
+        # this client has already gone:
+        with patch.object(WaylandWindowServer, "get_server_source", return_value=None):
+            self.assertEqual(configure(maximized=False, fullscreen=False), (True, True))
+        told = self.window.get_property("surface").set_state.call_args_list
+        self.assertEqual([tuple(args) for args, _ in told], [(True, False), (True, True)])
+
+    def test_each_request_to_minimize_is_sent(self):
+        # ie: a double click on its minimize button, before the window is gone
+        changes = []
+        self.window.connect("notify::iconic", lambda window, _pspec: changes.append(window.get_property("iconic")))
+        self.manager.minimize(7)
+        self.manager.minimize(7)
+        self.assertEqual(changes, [True, True])
+
+
 def main():
     unittest.main()
 

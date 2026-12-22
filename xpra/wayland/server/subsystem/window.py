@@ -239,24 +239,26 @@ class WaylandWindowServer(WindowServer):
             window.set_property("iconic", True)
 
     def minimize(self, wid: int) -> None:
-        self._toggle_state(wid, "iconic")
+        if window := self.get_window(wid):
+            window.set_property("iconic", True)
 
-    def maximize(self, wid: int) -> None:
-        window = self.get_window(wid)
-        if not window:
-            return
-        window._updateprop("iconic", False)
-        self._toggle_state(wid, "maximized")
+    def maximize(self, wid: int, maximized: bool) -> None:
+        if window := self.get_window(wid):
+            window._updateprop("iconic", False)
+            self.update_state(window, {"maximized": maximized})
 
-    def fullscreen(self, wid: int) -> None:
-        self._toggle_state(wid, "fullscreen")
+    def fullscreen(self, wid: int, fullscreen: bool) -> None:
+        if window := self.get_window(wid):
+            self.update_state(window, {"fullscreen": fullscreen})
 
-    def _toggle_state(self, wid, name: str) -> None:
-        window = self.get_window(wid)
-        if not window:
-            log.warn("Warning: cannot toggle %r state, window %i not found", name, wid)
-            return
-        window._updateprop(name, not window._gproperties.get(name, None))
+    @staticmethod
+    def update_state(window, state: dict[str, bool]) -> None:
+        for name in ("maximized", "fullscreen"):
+            if name in state:
+                window._updateprop(name, bool(state[name]))
+        # applications only believe the state they are configured with:
+        surface = window.get_property("surface")
+        surface.set_state(window.get_property("maximized"), window.get_property("fullscreen"))
 
     def commit(self, wid: int, mapped: bool,
                size: tuple[int, int],
@@ -562,10 +564,16 @@ class WaylandWindowServer(WindowServer):
         if properties := self.get_configure_client_properties(proto, wid, config):
             log("window client properties updates: %s", properties)
             self._set_client_properties(proto, wid, window, properties)
+        ss = self.get_server_source(proto)
+        ui_driver = self.server.ui_driver
+        state = config.dictget("state")
+        if state and ss and (not ui_driver or ui_driver == ss.uuid):
+            self.update_state(window, state)
         if geometry := config.inttupleget("geometry"):
             w, h = geometry[2:4]
             surface.resize(w, h)
             surface.frame_done()
+        if state or geometry:
             self.server.compositor.flush()
 
     def _focus(self, _server_source, wid: int, modifiers) -> None:
