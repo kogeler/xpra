@@ -268,12 +268,7 @@ remain in the ignored cycle ledger.
 The currently retained active cases, in stack order, are:
 
 - `wayland-subsurface-stream-ownership`;
-- `wayland-initial-window-state`;
-- `x11-client-clipboard-events`;
 - `libva-decoder-display-lifetime`;
-- `signalwatcher-resource-lifecycle`;
-- `ssh-proxy-final-delivery`;
-- `window-encoder-registry-rebuild`;
 - `window-debug-snapshot-lifetime`;
 - `ssh-tunnel-close-owner`;
 - `wayland-software-buffer-lifetime`;
@@ -282,7 +277,14 @@ The currently retained active cases, in stack order, are:
 - `window-destroy-before-hello`;
 - `encoding-packets-main-thread`;
 - `wayland-damage-window-coordinates`;
-- `upstream-test-quarantine` (test duty, see below).
+- `upstream-test-quarantine` (test duty, see below);
+- `wayland-window-unmap`;
+- `scaled-rgb-updates`;
+- `png-rgbx-pixels`;
+- `thin-updates-after-video`;
+- `x11-clipboard-incr-size`;
+- `wayland-fullscreen-state`;
+- `early-window-video-decoders`.
 
 The quarantine duty case is currently active with one upstream module
 (`unit.auth.auth_email_test`, see its README), and
