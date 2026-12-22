@@ -537,7 +537,10 @@ upstream refresh.
 - The runners test committed `HEAD`. Record `git rev-parse HEAD` immediately
   before each ablation. Remove the production hunks of the part, or of the
   whole case, with a fixup and `develop-squash`. The tests of the case and its
-  directory stay: a live profile may take its input from there. A case which
+  directory stay: a live profile may take its input from there. The live server
+  image runs a few unit modules while it is built (`Containerfile`); mark the
+  tests of the removed part there with `@unittest.skip` in the same fixup, or
+  the image does not build and no scenario runs. A case which
   owns no test, no live input and no dependent can be removed with `case-drop`
   instead. For the unit tests, the ablation of a whole case is
   `PATCH_MODE=tests-only`. No other branch and no worktree is created.
