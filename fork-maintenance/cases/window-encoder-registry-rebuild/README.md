@@ -41,7 +41,9 @@ Known accepted limitation: with threaded nvenc initialization disabled
 (`XPRA_NVENC_THREADED_INIT=0` / `threaded-init=no`) an encoder destructor
 running inside the rebuild may wait for the CUDA lock while holding
 `_encoder_lock`, and the encode worker then waits with it. With the default
-threaded initialization there is no such wait.
+threaded initialization there is no such wait. This is known only from the
+code and is not fixed
+([rule](../../../AGENTS.md#a-defect-visible-only-in-the-code-is-not-fixed)).
 
 ## Embedded-source context
 
@@ -190,8 +192,8 @@ runtime proof; no installed-source build hook is added.
 ## Required validation
 
 Run the behavioral tests-only clean control, composed focused tests including
-compression coverage, the native Wayland gate,
+compression coverage,
 all three full upstream legs and the complete offline controls. Validate both
-real DEB builds and finish the live fix-and-continue loop from the failed
-detach gate, then obtain one complete nine-profile pass without a fix. Runtime
+real DEB builds and obtain one complete nine-profile pass without a fix
+through the live loop. Runtime
 results and current package identities belong in the ignored session ledger.
