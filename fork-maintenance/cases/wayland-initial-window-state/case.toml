@@ -1,5 +1,6 @@
 schema = 2
 slug = "wayland-initial-window-state"
+kind = "production"
 title = "Select Wayland codecs from current frame state"
 dependencies = []
 
