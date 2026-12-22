@@ -157,8 +157,9 @@ authority:
    `pyproject.toml`;
 6. the current source, adjacent tests, and recent maintainer-authored history
    for every active production path and quarantine-owned test module, read for
-   the root [patch-design review](../../../AGENTS.md#patch-design-and-upstream-xpra-maintainer-alignment);
+   the [criteria of a case](case-review.md#the-five-criteria);
 7. [`bootstrap.md`](bootstrap.md),
+   [`case-review.md`](case-review.md),
    [`case-commits.md`](case-commits.md),
    [`test-quarantine.md`](test-quarantine.md),
    [`upstream-tests.md`](upstream-tests.md),
@@ -955,6 +956,16 @@ announcement survives that transition.
 
 ### Required reasoning for every case
 
+The criteria, the [order of priorities](case-review.md#order-of-priorities) and
+the [outcome of a part](case-review.md#the-outcome-of-a-part) are those of
+[`case-review.md`](case-review.md): split the production diff into parts and
+give each one its verdicts on the new source. The map below is where their
+evidence is written in a refresh, in the per-case note and beside the table of
+parts: necessity (A) in "Original defect and present trigger" and "Current
+necessity", the owner (B) in "Ownership and lifetime", neighboring paths (D) in
+"Entry and exit paths" and "Compatibility and scope". Add the canon (C) and the
+size (E) of each part.
+
 Build the following map in the ignored cycle ledger. Identify concrete source
 commits, paths and symbols for each claim. A checkbox, commit SHA, test name,
 or statement that the code "looks correct" is not a review.
@@ -998,6 +1009,19 @@ Conclude the review of every production case with one of:
 - `retire`: upstream now establishes all required invariants, or the original
   production path no longer exists with no equivalent affected consumer;
   specify the durable regression and gate ownership after removal.
+
+In the terms of [`case-review.md`](case-review.md) these are the outcomes of the
+parts taken together: `keep` is "keep" for every part and test, `retire` is
+"remove" or "replace by upstream" for every part, and `adapt` is everything
+else. The refresh carries the decision out at once and does not wait for an
+order to start a second stage. Runtime runs wait for the exit gate, so verdict A
+rests here on recorded failures and on the upstream path. Where a recorded
+failure no longer follows on the new source, state the code-supported conclusion
+now and name the open point; the [ablation](case-review.md#diagnostic-runs) is
+its planned control after the exit gate, and a contrary result reopens the
+review. A
+[question to the operator](case-review.md#what-the-reviewer-decides-and-what-is-asked)
+passes the same test as in a review.
 
 These decisions keep, narrow or remove what a case already does on the new
 source. A new defect which the review finds only in the code, in upstream or

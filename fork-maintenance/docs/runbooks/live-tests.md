@@ -184,7 +184,10 @@ they do not use a separate `IMAGE_RUN`. A retry therefore uses a new live
 Every live test applies the entire current `stacks/develop` queue to BOTH
 endpoints. Developing or running isolated-case, partial-stack or clean-endpoint
 live tests is forbidden. Atomic case commits and focused unit controls remain
-useful; isolated live product configurations do not represent production.
+useful; isolated live product configurations do not represent production. An
+[ablation](case-review.md#diagnostic-runs) takes a part or a case out of the
+stack first and then runs everything which remains on both endpoints; it is a
+negative control and accepts nothing.
 
 For validation of any case change, including an unchanged-base repair, all
 ten must pass in one complete pass:
@@ -241,7 +244,9 @@ appears, and the walk continues from that gate:
    gate (`live-rgb`) has passed. Record each failure, its classification, fix
    and continuation prefix in the session ledger.
    Live fixtures, scenarios and oracles are
-   [fork tests](../../../AGENTS.md#fork-tests) under that rule.
+   [fork tests](../../../AGENTS.md#fork-tests) under that rule. A check bound to
+   a replaced implementation follows the
+   [rule for live checks](case-review.md#live-checks-of-a-case).
 2. **Complete pass.** Once the walk has reached the end, every problem found so
    far is fixed. First satisfy the
    [required order and entry gate](validation.md#required-order-and-entry-gate):
