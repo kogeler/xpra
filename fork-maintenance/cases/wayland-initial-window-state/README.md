@@ -462,6 +462,7 @@ The case commit changes exactly these paths:
 - `xpra/server/window/metadata.py`;
 - `xpra/server/window/compress.py`;
 - `xpra/server/window/video_compress.py`;
+- `tests/unittests/unit/server/window/compress_test.py`;
 - `tests/unittests/unit/server/window/make_metadata_test.py`;
 - `tests/unittests/unit/wayland/window_test.py`;
 - new downstream test `tests/unittests/unit/server/window/initial_damage_test.py`; and
@@ -623,8 +624,7 @@ The clean tests-only selection must fail non-vacuously at these behavior
 assertions on the frozen source. The patched standalone selection must pass
 all four case-owned focused modules plus the existing generic compression module;
 those modules must pass through the complete stack after
-the adjacent subsurface, timer and video-cleanup cases compose with upstream's
-frame-callback model.
+the adjacent subsurface case composes with upstream's frame-callback model.
 
 Resize controls use the actual `WindowPerformanceStatistics` owner, including
 its numeric packet counter and resize history, through generic encoding-option
