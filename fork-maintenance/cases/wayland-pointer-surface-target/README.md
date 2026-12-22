@@ -36,8 +36,10 @@ fixture's `sibling-click` event (`fixture_pointer_path`). The GTK and hardware
 fixtures of `live-xpra-detach`, `live-xpra-transport-loss`,
 `live-wayland-h264-hardware` and `live-wayland-opengl-h264-hardware` get no
 scroll event, which fails `scroll_application_displacement_exact` and
-`scroll_visible_response`. This follows from the upstream code path; these
-profiles were not run without the case.
+`scroll_visible_response`. Observed without the case: the subsurface profile
+stops with `timed out waiting for subsurface upper sibling pointer release`,
+and the detach and Vulkan hardware profiles with `timed out waiting for GTK
+pointer marker`, the click on an ordinary button.
 
 ## Embedded-source context
 
@@ -94,7 +96,8 @@ picture of overlapping subsurfaces on the client is wrong.
 
 - Confinement of a constrained pointer is still computed in window
   coordinates, as upstream does; this case does not translate the
-  constraint's region of a subsurface.
+  constraint's region of a subsurface. An SDL2 program which confines the
+  pointer to its window received exact positions, also in all four corners.
 - Keyboard focus is unchanged: it stays on the toplevel.
 
 ## Regression design
