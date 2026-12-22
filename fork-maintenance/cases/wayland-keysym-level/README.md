@@ -42,7 +42,7 @@ The X11 server solves the same problem in
 provide `(keycode, level)` entries per group for each keyval, and
 `find_keyval_keycode` takes the entry with the lowest `level_cost` against the
 client's `shift` and `mode` state. This case applies that rule to the Wayland
-table. It replaces the former `wayland-client-keymap-sync` case, which solved
+table. It replaces a former, much larger keymap synchronization case, which solved
 this along with a full keymap ownership model; the maintainer preferred the
 simpler union in #5037 item 5, and that union passes the live scenario.
 
