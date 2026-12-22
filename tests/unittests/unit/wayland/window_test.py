@@ -210,6 +210,43 @@ class WaylandSubsurfaceFrameTest(unittest.TestCase):
         self.assertFalse(self.facade.is_managed())
 
 
+class WaylandUnmapTest(unittest.TestCase):
+
+    def test_unmapped_windows_are_not_sent(self):
+        # ie: minimized by the client, the application keeps drawing them
+        ws = Mock(suspended=False)
+        server = Mock()
+        manager = WaylandWindowServer(server)
+        with patch.multiple(WaylandWindowServer, _set_client_properties=Mock(), refresh_window=Mock(),
+                            get_server_source=Mock(return_value=Mock(window_sources={7: ws})),
+                            get_window=Mock(return_value=Mock()), get_surface=Mock(return_value=Mock())):
+            manager._process_unmap(None, Packet("window-unmap", 7, True, {}))
+            ws.suspend.assert_called_once_with()
+            ws.suspended = True
+            manager._process_map(None, Packet("window-map", 7, 0, 0, 100, 80, {}))
+            ws.resume.assert_called_once_with()
+            # a window which has already been destroyed:
+            manager._process_unmap(None, Packet("window-unmap", 8, False))
+
+    def test_restoring_a_window_which_its_application_has_minimized(self):
+        window = window_model.Window({"surface": Mock(), "geometry": (0, 0, 100, 80), "iconic": False})
+        window.setup()
+        self.addCleanup(window.unmanage)
+        ws = Mock(suspended=False, window=window)
+        ws.suspend.side_effect = lambda: setattr(ws, "suspended", True)
+        manager = WaylandWindowServer(Mock())
+        with patch.multiple(WaylandWindowServer, _set_client_properties=Mock(), refresh_window=Mock(),
+                            get_server_source=Mock(return_value=Mock(window_sources={7: ws})),
+                            get_window=Mock(return_value=window)):
+            manager.minimize(7)
+            # the client has sent this one before it was told:
+            manager._process_map(None, Packet("window-map", 7, 0, 0, 100, 80, {}))
+            self.assertTrue(window.get_property("iconic"))
+            manager._process_unmap(None, Packet("window-unmap", 7, True, {}))
+            manager._process_map(None, Packet("window-map", 7, 0, 0, 100, 80, {}))
+            self.assertFalse(window.get_property("iconic"))
+
+
 class WaylandWindowServerCommitTest(unittest.TestCase):
 
     @staticmethod

@@ -533,7 +533,26 @@ class WaylandWindowServer(WindowServer):
         self.server.compositor.flush()
         # Flushing dispatches Wayland events, including this window's destruction.
         if self.get_window(wid) is window:
+            self.suspend_window(proto, wid, False)
             self.refresh_window(window)
+
+    def _process_unmap(self, proto, packet: Packet) -> None:
+        # nothing hides a toplevel here: the application keeps drawing it,
+        # but there is no point in sending the pixels to a client which does not show them.
+        # (the frame timeout still answers the application, see `FrameCallbackModel`)
+        self.suspend_window(proto, packet.get_wid(), True)
+
+    def suspend_window(self, proto, wid: int, suspend: bool) -> None:
+        ss = self.get_server_source(proto)
+        # clients also unmap the windows which have already been destroyed:
+        ws = ss.window_sources.get(wid) if ss else None
+        if ws and ws.suspended != suspend:
+            if suspend:
+                ws.suspend()
+            else:
+                # its application may have minimized it:
+                ws.window._updateprop("iconic", False)
+                ws.resume()
 
     def do_process_window_configure(self, proto, wid, config: typedict) -> None:
         window = self.get_window(wid)
