@@ -173,7 +173,7 @@ class UpstreamMakeContractTest(unittest.TestCase):
 
     def test_wayland_build_and_linkage_are_gate_driven(self) -> None:
         entrypoint = ENTRYPOINT.read_text(encoding="utf-8")
-        self.assertNotIn("wayland-initial-window-state", entrypoint)
+        self.assertNotIn("wayland-subsurface-stream-ownership", entrypoint)
         self.assertGreaterEqual(
             entrypoint.count('grep -Fx wayland <<<"$gates_output"'),
             2,

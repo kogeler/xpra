@@ -191,7 +191,7 @@ not establish those build outcomes.
 ### Case applicability
 
 ```bash
-make -C fork-maintenance case-check CASE=wayland-initial-window-state
+make -C fork-maintenance case-check CASE=wayland-keysym-level
 make -C fork-maintenance stack-check STACK=develop
 ```
 
@@ -216,7 +216,7 @@ modes, executable data, configuration, test assertions, source
 selection/application, build commands, and runner behavior. Run `case-check`,
 `stack-check`, whitespace and fork-control checks, and report the proof
 instead. This exception concerns the unchanged unit-test inputs only:
-accepting any case change still requires the complete nine-profile live suite
+accepting any case change still requires the complete ten-profile live suite
 with all case commits at both endpoints. Any uncertainty or semantic difference
 requires the affected development checks and final coverage. This exception
 never spans an upstream rebase. After adaptation and candidate freeze following
@@ -270,7 +270,7 @@ code by applying only the selected test paths in the relevant mode:
 
 ```bash
 make -C fork-maintenance test-start \
-  CASE=wayland-initial-window-state PATCH_MODE=tests-only \
+  CASE=wayland-keysym-level PATCH_MODE=tests-only \
   TARGET=focused RUN=wayland-master-regression-01
 make -C fork-maintenance test-wait RUN=wayland-master-regression-01
 ```
@@ -297,7 +297,7 @@ controls: only selected test paths, not dependency production code, are applied.
 
 ```bash
 make -C fork-maintenance test-start \
-  CASE=wayland-initial-window-state TARGET=focused \
+  CASE=wayland-keysym-level TARGET=focused \
   RUN=wayland-focused-01
 make -C fork-maintenance test-wait RUN=wayland-focused-01
 ```
@@ -306,12 +306,12 @@ For compiled Python or compatibility-policy changes, respectively:
 
 ```bash
 make -C fork-maintenance test-start \
-  CASE=wayland-initial-window-state TARGET=focused-cython \
+  CASE=thin-updates-after-video TARGET=focused-cython \
   RUN=wayland-focused-cython-01
 make -C fork-maintenance test-wait RUN=wayland-focused-cython-01
 
 make -C fork-maintenance test-start \
-  CASE=x11-client-clipboard-events TARGET=focused-no-compat \
+  CASE=x11-clipboard-incr-size TARGET=focused-no-compat \
   RUN=clipboard-focused-no-compat-01
 make -C fork-maintenance test-wait RUN=clipboard-focused-no-compat-01
 ```
@@ -339,7 +339,7 @@ ends in `test.py`; an invalid name or missing subject fails before the build,
 not as a skipped test.
 When the selection declares the `wayland` gate, focused setup enables the
 native Wayland server extension for any owning case; this is gate-driven and
-must not depend on the `wayland-initial-window-state` slug.
+must not depend on the slug of any case.
 
 ## Native boundaries
 
@@ -425,9 +425,10 @@ quarantine inputs and stabilize the candidate before filling the affected final
 matrix gaps; a quarantine edit does not automatically launch three full suites.
 
 Every full leg passes `setup.py unittests` the exclusions of the upstream
-workflow's Ubuntu job: `--skip-fail unit.client.splash_test` and the
-`--skip-slow` modules listed in `run_full` of
-`infra/upstream-tests/entrypoint.sh`. They are upstream's handling of its own
+workflow's Ubuntu job: the `--skip-fail` modules `unit.client.splash_test` and
+`unit.client.x11_client_paint_test`, and the `--skip-slow` modules listed in
+`run_full` of `infra/upstream-tests/entrypoint.sh`. Its `--without-pytorch`
+is not needed, because the test image has no pytorch. They are upstream's handling of its own
 tests, not fork decisions
 ([whose test it is](../../../AGENTS.md#whose-test-it-is)): the fork does not
 remove one to run more tests and does not add one to hide a failure, whose

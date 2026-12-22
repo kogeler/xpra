@@ -107,7 +107,7 @@ The directive is sufficient authorization for the whole local pass:
   restarting still-valid expensive gates unless their frozen semantic inputs
   changed;
 - run all required clean controls, quarantine, focused/native and fork-control
-  checks, both real DEB builds, all three full upstream legs, and all nine
+  checks, both real DEB builds, all three full upstream legs, and all ten
   positive complete-stack live profiles;
 - store every case adaptation in its unsigned case commit and leave
   control-plane repairs uncommitted for operator review unless the operator
@@ -696,7 +696,7 @@ gates define final coverage, not a sequence to repeat after every edit.
 Its [required order and entry gate](fork-maintenance/docs/runbooks/validation.md#required-order-and-entry-gate)
 are binding: nearest controls and live failure/`FROM` loop; close all known
 implementation, fixture ownership and documentation work; pass every active
-`case-check` and the complete `stack-check`; obtain one uninterrupted nine-profile
+`case-check` and the complete `stack-check`; obtain one uninterrupted ten-profile
 pass plus `live-suite-check`; only then fill missing final upstream matrix legs.
 Do not put `full`, `full-cython`, or `full-no-compat` between live corrections.
 Never announce a final pass while structural checks or known repairs remain.
@@ -727,7 +727,7 @@ the server and client. Case-only, partial-stack and clean-endpoint live tests
 are forbidden, including newly developed fixtures. A scenario may target one
 behavior, but its running product must contain every active case commit. One
 commit per case and case-only unit/negative controls do not authorize isolated
-live runs. For validation of ANY case change, the entire nine-profile live
+live runs. For validation of ANY case change, the entire ten-profile live
 suite must pass in one
 complete `make -C fork-maintenance live-all STACK=develop RUN=<fresh-prefix>`
 pass. Reach it through the live loop in `fork-maintenance/docs/runbooks/live-tests.md`
@@ -773,7 +773,7 @@ packages required by the canonical runtime rule. Freeze a reviewed candidate
 only when source, tests, fixtures/oracles and build inputs are stable; then fill
 missing or invalidated final gates. The full queue/rebase acceptance still
 requires clean controls/quarantine, focused/native and full fork-control checks,
-all three full upstream legs, both DEB builds and all nine complete-stack live
+all three full upstream legs, both DEB builds and all ten complete-stack live
 profiles. Reuse exact valid development evidence rather than
 rerunning it merely because the phase changed. A defect which
 [showed itself](#a-defect-which-showed-itself-is-fixed) returns its owner to
@@ -821,7 +821,8 @@ complements the Vulkan gate; neither is a substitute for the other.
 The fixed complete-stack positive live profiles remain Zed RGB, adaptive-alpha
 Zed H.264, RGB detach, RGB transport-loss fault injection, native-Wayland
 client-keymap input, multi-window Vulkan hardware, and multi-window OpenGL
-hardware, clipboard synchronization, and subsurface composition.
+hardware, clipboard synchronization, subsurface composition, and ordinary
+Wayland programs.
 The two hardware profiles and GTK detach/transport-loss profiles also require
 real client scroll input, exact packet/native-axis accounting, remote GTK
 displacement and visible feedback. Hardware uses Sway-to-Xwayland smooth input
@@ -863,11 +864,21 @@ require both the real frame callback and a 50 ms monotonic cadence floor,
 without catch-up bursts or blocking input/stop handling. The live client uses
 the profile's fixed Cairo renderer.
 
-All nine gates belong to one mandatory complete-stack suite. The Make wrappers
+The `live-wayland-programs` gate runs ordinary GTK3 and pygame programs with
+the complete stack, one scenario each: a minimized animation, a fullscreen
+game whose surface is scaled, a window with a GPU buffer, a moving picture
+which the client finds already playing, a video player which draws one-pixel
+lines, and a text editor which receives a large `xclip` copy.
+The client window must equal the picture computed from what the program
+recorded, no update may be sent for the minimized window, and the editor must
+receive the whole text. See
+[ordinary programs](fork-maintenance/docs/runbooks/live-tests.md#ordinary-programs-on-native-wayland).
+
+All ten gates belong to one mandatory complete-stack suite. The Make wrappers
 fix every acceptance dimension and require exactly `STACK=develop`,
 `PATCH_MODE=patched`, and no `CASE`. The
 orthogonal client-only `NETWORK_PROFILE` is loaded from
-`fork-maintenance/profiles.yml`; its YAML default is used for the nine gates.
+`fork-maintenance/profiles.yml`; its YAML default is used for the ten gates.
 Static Xpra arguments come only from `fork-maintenance/live-cli.yml`.
 Neither YAML value set may be duplicated in Python, Make, or unit-test
 assertions. A clean-source or picture-fallback diagnostic cannot publish live
@@ -920,7 +931,7 @@ after `develop-rebase`: every explicit
 upstream rebase requires the clean quarantine reassessment, all fork-control,
 tests-only clean controls or documented no-test semantic substitutes, patched
 focused/native gates, every durable package boundary on the resulting stack,
-all three full upstream legs and all nine positive complete-stack live profiles,
+all three full upstream legs and all ten positive complete-stack live profiles,
 even when every retained case commit replays without textual changes.
 Complete this set on the stable new-base candidate, not after each
 intermediate edit. Any

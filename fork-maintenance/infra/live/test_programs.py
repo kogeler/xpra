@@ -1,0 +1,194 @@
+# Copyright (C) 2026 kogeler
+"""Exercise the verdicts of the ordinary program scenarios on synthetic artifacts."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+LIVE_DIRECTORY = Path(__file__).resolve().parent
+sys.path.insert(0, str(LIVE_DIRECTORY))
+sys.path.insert(0, str(LIVE_DIRECTORY.parents[1] / "tools"))
+
+import program_fixture as fixture  # noqa: E402 - needs the path bootstrap above
+import programs  # noqa: E402 - needs the path bootstrap above
+import run as live_run  # noqa: E402 - needs the path bootstrap above
+
+WID = 3
+DRAW = b"2026-12-22 10:00:00,000 process_draw: 100 <class 'bytes'> for window   %i, sequence        1, 1x1 at 0,0\n"
+SURFACE = "commit wid 3 mapped=True, size=(%i, %i), rects=((0, 0, 640, 480),), subsurfaces=[]\n"
+
+
+class ProgramVerdictTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.write("server.stderr", "")
+        self.write("client.stdout", "")
+
+    def write(self, name: str, text: str | bytes) -> None:
+        (self.root / name).write_bytes(text if isinstance(text, bytes) else text.encode())
+
+    def events(self, *events: dict) -> None:
+        self.write(programs.EVENTS_ARTIFACT, "".join(
+            json.dumps({"schema": 1, "seq": index, "monotonic_ns": 100 + index, **event}) + "\n"
+            for index, event in enumerate(events)
+        ))
+
+    def picture(self, step: str, image) -> None:
+        image.save(self.root / f"{programs.capture_name(step)}.rgb.png", format="PNG")
+
+    def failed(self, scenario: str) -> set[str]:
+        checks = programs.evaluate(scenario, self.root, WID)["checks"]
+        self.assertEqual(tuple(checks), programs.SCENARIOS[scenario].checks)
+        return {name for name, passed in checks.items() if not passed}
+
+    def game(self, scenario: str, count: int = programs.GAME_UPDATES) -> None:
+        self.events({"event": "ready", "mode": programs.SCENARIOS[scenario].program},
+                    *({"event": "count", "count": i} for i in range(1, count + 1)), {"event": "exit"})
+
+    def test_minimized(self) -> None:
+        shown, hidden = DRAW % WID * 12, DRAW % 9 * 4
+        self.write("client.stdout", shown + hidden + shown)
+        bounds = {
+            "shown": [0, len(shown)], "minimized": [len(shown), len(shown) + len(hidden)],
+            "restored": [len(shown) + len(hidden), 2 * len(shown) + len(hidden)],
+        }
+        intervals = {name: {"log_range": value, "observed_ns": [100, 200]} for name, value in bounds.items()}
+        self.write(programs.INTERVALS_ARTIFACT, json.dumps(intervals))
+        self.events({"event": "ready", "mode": "animation"}, {"event": "frames", "frame": 5},
+                    {"event": "frames", "frame": 6}, {"event": "paused", "frame": 9}, {"event": "exit"})
+        self.picture("final", programs.gtk_picture("animation", 9, 0))
+        self.assertEqual(self.failed("program-minimized"), set())
+        # the picture of the previous frame:
+        self.picture("final", programs.gtk_picture("animation", 8, 0))
+        self.assertEqual(self.failed("program-minimized"), {"final_picture_exact"})
+        # a single update of the minimized window:
+        self.picture("final", programs.gtk_picture("animation", 9, 0))
+        self.write("client.stdout", shown + DRAW % WID + DRAW % 9 * 3 + shown)
+        self.assertEqual(self.failed("program-minimized"), {"nothing_sent_while_minimized"})
+        # an application which has stopped proves nothing:
+        self.write("client.stdout", shown + hidden + shown)
+        self.events({"event": "ready", "mode": "animation"}, {"event": "frames", "frame": 5},
+                    {"event": "frames", "frame": 5}, {"event": "paused", "frame": 9}, {"event": "exit"})
+        self.assertEqual(self.failed("program-minimized"), {"application_kept_drawing"})
+
+    def test_fullscreen(self) -> None:
+        size = (1600, 1200)
+        self.write("server.stderr", SURFACE % size)
+        self.game("program-fullscreen")
+        for count in range(programs.GAME_UPDATES + 1):
+            self.picture(str(count), programs.game_picture(count).resize(size))
+        self.assertEqual(self.failed("program-fullscreen"), set())
+        # an update which never arrived:
+        self.picture("2", programs.game_picture(1).resize(size))
+        self.assertEqual(self.failed("program-fullscreen"), {"each_partial_update_shown"})
+        # the picture in a corner of the window, in its original size:
+        corner = programs.Image.new("RGB", size, "black")
+        corner.paste(programs.game_picture(0), (0, 0))
+        self.write("server.stderr", SURFACE % fixture.GAME_SIZE)
+        self.picture("0", corner)
+        self.assertEqual(self.failed("program-fullscreen"), {
+            "surface_fills_the_client_window", "first_picture_shown", "each_partial_update_shown",
+        })
+
+    def test_gpu(self) -> None:
+        self.write("server.stderr", "new surface image for window 3: DMABufImageWrapper(0x34325258:(0, 0, 640, 480, 32)\n")
+        self.game("program-gpu")
+        for count in range(programs.GAME_UPDATES + 1):
+            self.picture(str(count), programs.game_picture(count))
+        self.assertEqual(self.failed("program-gpu"), set())
+        self.write("server.stderr", "Error: failed to create data packet\n")
+        self.picture("1", programs.Image.new("RGB", fixture.GAME_SIZE, "white"))
+        self.assertEqual(self.failed("program-gpu"), {"no_encode_error", "gpu_buffer_used", "each_update_exact"})
+
+    def test_video(self) -> None:
+        self.write("client.stdout", b"process_draw: 9 <class 'bytes'> for window   3, using   h264 encoding\n")
+        self.events({"event": "ready", "mode": "player"}, {"event": "playing", "frame": 0},
+                    {"event": "paused", "frame": 40},
+                    *({"event": "line", "lines": i} for i in range(1, programs.THIN_LINES + 1)), {"event": "exit"})
+        # the video area is lossy, the lines are not:
+        image = programs.gtk_picture("player", 41, programs.THIN_LINES)
+        self.picture("lines", image)
+        self.assertEqual(self.failed("program-video"), set())
+        self.picture("lines", programs.gtk_picture("player", 40, programs.THIN_LINES - 1))
+        self.assertEqual(self.failed("program-video"), {"each_thin_line_shown"})
+        self.picture("lines", image)
+        self.write("client.stdout", b"process_draw: 9 <class 'bytes'> for window   3, using   webp encoding\n")
+        self.assertEqual(self.failed("program-video"), {"video_used"})
+
+    def test_attach(self) -> None:
+        def captured(changes: int, *checksums: str) -> None:
+            # each picture is captured more than once:
+            pictures = [hashlib.sha256(bytes([i // 4])).hexdigest() for i in range(4 * (changes + 1))]
+            self.write(programs.PICTURES_ARTIFACT, json.dumps({
+                "observed_ns": [100, 102], "sha256": list(checksums) if checksums else pictures,
+            }))
+        start = programs.WINDOW_CREATED + b"..)\n", programs.CODECS_LOADED + b"\n"
+        draw = b"process_draw: 9 <class 'bytes'> for window   3, using   h264 encoding\n"
+        self.write("client.stdout", b"".join((*start, draw)))
+        self.events({"event": "ready", "mode": "movie"}, {"event": "frames", "frame": 5},
+                    {"event": "frames", "frame": 305}, {"event": "paused", "frame": 400}, {"event": "exit"})
+        self.picture("final", programs.gtk_picture("movie", 400, 0))
+        captured(100)
+        self.assertEqual(self.failed("program-attach"), set())
+        # the few pictures which are shown when every video frame is rejected:
+        captured(50)
+        self.write("server.stderr", "Warning: client decoding error:\n")
+        self.assertEqual(self.failed("program-attach"), {"no_decode_error", "picture_keeps_moving"})
+        self.write("server.stderr", "")
+        self.picture("final", programs.gtk_picture("movie", 399, 0))
+        captured(200)
+        self.assertEqual(self.failed("program-attach"), {"final_picture_exact"})
+        # a client which has loaded its codecs before the first window proves nothing:
+        self.write("client.stdout", b"".join((*reversed(start), draw)))
+        self.assertEqual(self.failed("program-attach"), {"final_picture_exact", "window_before_codecs"})
+        for incomplete in (("xwd:", "xwd:"), (hashlib.sha256(b"").hexdigest(), )):
+            captured(0, *incomplete)
+            with self.subTest(incomplete=incomplete), self.assertRaises(ValueError):
+                programs.evaluate("program-attach", self.root, WID)
+
+    def test_paste(self) -> None:
+        text = fixture.large_text()
+        self.assertGreater(len(text), 2 * 1024 * 1024)
+        for pasted, failures in ((text, set()), (text[:1048575], {"large_text_pasted_whole"})):
+            self.events({"event": "ready", "mode": "editor"},
+                        {"event": "pasted", "characters": len(pasted), "sha256": hashlib.sha256(pasted.encode()).hexdigest()},
+                        {"event": "exit"})
+            self.assertEqual(self.failed("program-paste"), failures)
+
+    def test_invalid_events_are_not_evidence(self) -> None:
+        for raw in (b"", b"{}\n", b'{"schema": 1, "seq": 0, "monotonic_ns": 1, "event": "ready"}'):
+            self.write(programs.EVENTS_ARTIFACT, raw)
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                programs.evaluate("program-paste", self.root, WID)
+
+    def test_the_scenarios_are_the_configured_ones(self) -> None:
+        self.assertEqual(
+            tuple(name for name, _alpha in live_run.scenario_specs(
+                alpha_scenarios="default", lifecycle="application-exit", application="programs", encoding="rgb",
+            )),
+            tuple(live_run.live_config.PROGRAM_SCENARIOS),
+        )
+        for name, scenario in programs.SCENARIOS.items():
+            command, patterns, pid_file = live_run.application_contract("programs", name)
+            self.assertTrue(command.endswith(f"/program_fixture.py {scenario.program}"))
+            self.assertEqual((patterns, pid_file), ((fixture.TITLE.lower(), ), fixture.PID_ARTIFACT.name))
+        for artifact in (fixture.PID_ARTIFACT.name, programs.EVENTS_ARTIFACT):
+            self.assertTrue(any(pattern.fullmatch(artifact) for pattern in live_run.SERVER_ARTIFACT_PATTERNS))
+        for step in ("0", "final", "lines"):
+            self.assertTrue(any(pattern.fullmatch(f"{programs.capture_name(step)}.xwd")
+                                for pattern in live_run.CLIENT_ARTIFACT_PATTERNS))
+        recipe = (LIVE_DIRECTORY / "Containerfile").read_text(encoding="utf-8")
+        self.assertEqual(recipe.count("COPY program_fixture.py /opt/xpra-fork-maintenance/program_fixture.py"), 2)
+        self.assertIn("!program_fixture.py", (LIVE_DIRECTORY / ".containerignore").read_text(encoding="utf-8").splitlines())
+
+
+if __name__ == "__main__":
+    unittest.main()
