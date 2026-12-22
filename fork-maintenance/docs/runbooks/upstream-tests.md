@@ -175,8 +175,8 @@ boundary, not a quarantine test failure.
 
 The image package list follows upstream's Ubuntu 26.04 unit-test job, including
 `python3-asyncssh`, `weston`, `wl-clipboard` and `wtype` added in the
-`0a80430b6506` workflow. Compare the list with `.github/workflows/test.yml` at
-every refresh; the workflow digest is part of the image key.
+`0a80430b6506` workflow. Compare the list with `.github/upstream-workflows/test.yml`
+at every refresh; the workflow digest is part of the image key.
 
 The pin retains annotation typing, all compiled module selection and all test
 assertions. It neither repairs nor edits clean production. Its exact image
@@ -353,8 +353,9 @@ that subject is incomplete, not proof of upstream replacement. This adds no
 skip or reduced test list.
 
 The current [neutral regressions](../../infra/upstream-tests/neutral/README.md)
-(the native pointer protocol pair and the client codec-startup module) are
-runner-owned after upstream absorbed their production fixes. The image-bound
+(the native pointer protocol pair, the client codec-startup module and the
+public capability checks) are runner-owned; the first two remain after
+upstream absorbed their production fixes. The image-bound
 helper installs/stages only its declared test files, each into its declared
 upstream test package, in the private source copy after case application,
 in clean, tests-only and patched modes alike.
@@ -418,9 +419,21 @@ After an explicit upstream rebase these three legs are mandatory as the full
 repository-author test suite for the rebased source. A failure is not added to
 the quarantine from the patched run alone: first reproduce its exact module on
 the clean embedded source in the same leg, update only the single duty
-quarantine when that control proves it is upstream-owned. Reassess the changed
+quarantine when that control proves it is upstream-owned
+([upstream tests](../../../AGENTS.md#upstream-tests)). Reassess the changed
 quarantine inputs and stabilize the candidate before filling the affected final
 matrix gaps; a quarantine edit does not automatically launch three full suites.
+
+Every full leg passes `setup.py unittests` the exclusions of the upstream
+workflow's Ubuntu job: `--skip-fail unit.client.splash_test` and the
+`--skip-slow` modules listed in `run_full` of
+`infra/upstream-tests/entrypoint.sh`. They are upstream's handling of its own
+tests, not fork decisions
+([whose test it is](../../../AGENTS.md#whose-test-it-is)): the fork does not
+remove one to run more tests and does not add one to hide a failure, whose
+only place is the quarantine. Compare the list with
+`.github/upstream-workflows/test.yml` at every refresh. A leg may stay
+stricter than that workflow while the additional module passes.
 
 The fork's hosted `develop` workflow fans the same three patched legs out to
 three independent matrix runners. Every runner uses the same thin entry point:
@@ -488,17 +501,18 @@ Stop escalation at the first unexplained failure. Inspect the affected module
 and surrounding source; matching upstream Actions output for the exact base
 and leg is technical diagnostic context, not a scheduling authority or a
 substitute for the current clean reproduction required for quarantine.
-Then apply [test ownership](../../../AGENTS.md#test-ownership-and-defects):
+The owner of the failing test and its result on the clean source select the
+only allowed resolution. The rule is in the root guide and is not restated
+here:
 
-| Failing test | Clean source | Decision |
+| Failing test | Clean source | Rule |
 | --- | --- | --- |
-| upstream's | red | Quarantine its module; never repair it. |
-| upstream's | green | A case changed what it checks. Find the case and the hunk. Correct the case, unless the failing line describes exactly the behavior which the case replaces on purpose; only then adapt that line, in that case's commit. |
-| ours | any | Never leave it broken or flaky. Correct the test when it does not reproduce the real behavior; otherwise fix the defect it shows, in its case commit or as a new case. |
+| upstream | red | [Upstream tests](../../../AGENTS.md#upstream-tests), situation 1, then [`test-quarantine.md`](test-quarantine.md) |
+| upstream | green | [Upstream tests](../../../AGENTS.md#upstream-tests), situation 2 |
+| fork | any | [Fork tests](../../../AGENTS.md#fork-tests) |
 
 Admission to the single duty quarantine requires a non-vacuous same-mode clean
-control and no separate scope. A repeat which passes explains nothing: a
-failure is closed only by its cause.
+control. A repeat which passes does not close a failure.
 
 Use the narrowest supported control which observes the failure. The focused
 family rejects `PATCH_MODE=clean`, and the quarantine targets select only their

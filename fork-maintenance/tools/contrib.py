@@ -1396,6 +1396,8 @@ Code: the `Fork-Case: {slug}` commit on `develop`
 
 ## Boundary
 
+## What breaks without the case
+
 ## Embedded-source context
 
 ## Surrounding code and ownership map
@@ -4474,7 +4476,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands.add_parser(
         "ci-layout-check",
-        help="verify disabled upstream workflows and the thin fork workflow",
+        help="verify disabled upstream workflows and the thin fork workflows",
     )
     commands.add_parser(
         "ci-prepare",

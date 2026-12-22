@@ -61,8 +61,8 @@ failure paths that mattered; dead ends that cost time and why they failed. -->
 
 ## Changes
 
-<!-- Cases/patches/tooling changed and why; keep/adapt/retire decisions;
-resulting patch digests; what was deliberately left alone. -->
+<!-- Cases (by slug) and tooling changed and why; keep/adapt/retire decisions;
+what was deliberately left alone. -->
 
 ## Verification
 
@@ -72,7 +72,8 @@ close: record conclusions, never paste logs. Remaining or failed gates. -->
 ## Next time
 
 <!-- Where to start, commands and oracles that helped, pitfalls, open risks and
-follow-ups. -->
+follow-ups. Defects seen only in the code and not reproduced, with what was
+tried (root AGENTS.md, "Test ownership and defects"). -->
 """
 
 

@@ -150,8 +150,9 @@ Any rewrite of a case (fixup and squash, drop, rebase) changes `develop`
 history, so a published `develop` is intentionally rewritten, not only by an
 upstream refresh. Publication is a separately requested operator operation and
 uses an exact expected remote SHA and `--force-with-lease` whenever published
-commits were rewritten; plain `--force` is forbidden and the agent never
-pushes (see [`publish-develop.md`](docs/runbooks/publish-develop.md)).
+commits were rewritten; plain `--force` is forbidden, and the agent pushes
+only on the operator's explicit command for that push (see
+[`publish-develop.md`](docs/runbooks/publish-develop.md#authority)).
 
 `develop-check` is the publication boundary. It requires a clean tree, a
 unique embedded boundary and the ignore boundary; every fork commit must be a
@@ -257,7 +258,8 @@ Every case commit must satisfy all of these conditions; `case-check` and
   line, and a downstream-created file is never attributed to an upstream
   maintainer;
 - a production case owns one behavior and includes at least one focused
-  `unit.*` test;
+  `unit.*` test, or, when it retains no test path, names an existing focused
+  control and binds its durable real boundary as stated above;
 - the test-quarantine case has no dependencies and changes only
   `tests/unittests/<unit-module>.py` files, exactly those of the modules named
   in the ordered `[quarantine].modules` union;
@@ -268,19 +270,11 @@ Every case commit must satisfy all of these conditions; `case-check` and
 - the test-quarantine case requires all three clean `quarantine`,
   `quarantine-cython`, and `quarantine-no-compat` gates.
 
-[Test ownership and defects](../AGENTS.md#test-ownership-and-defects) binds
-every case commit:
-
-- upstream tests are not repaired. One which is red on the clean embedded
-  source is quarantined; a production case changes an existing line of an
-  upstream test only when that test is green on the clean source and the line
-  describes behavior which this case changes on purpose. Its README names the
-  line's test and the production change which requires it;
-- fork tests, fixtures and oracles are never left broken or flaky. They
-  reproduce the real behavior; a defect they show is fixed in its own case
-  commit or becomes a new case;
-- product code is not changed for a defect visible only in the code. A live
-  test which reproduces its visible effect comes first and stays as its gate.
+Every case commit, every change of a test and every decision to fix a defect
+is also bound by the root guide's
+[test ownership and defects](../AGENTS.md#test-ownership-and-defects). This
+contract does not restate that rule; where a sentence here seems to allow
+more, that rule decides.
 
 There may be at most one active test-quarantine case; its README states the
 current assignments. Its directory is permanent: never delete
@@ -302,7 +296,7 @@ fixes up that commit so its files equal the new union. Deactivation follows
 commit and empty the lists again, preserving the directory rather than
 following the production-case retirement procedure. The full three-leg matrix
 and every production gate still apply. An active assignment is an explicit
-temporary exception, never a production fix or a place for unrelated test
+temporary exception, never a production fix or a place for any test
 repair. Each entry requires a current embedded-clean-source failure in the
 frozen matrix. After every explicitly selected upstream rebase and the
 whole-queue manual review exit gate, each clean quarantine gate runs the
@@ -375,7 +369,7 @@ change.
 The native pointer protocol regression has both clean-source and resulting-
 stack `wayland` gates plus complete-stack focused selection after its upstream
 replacement. The client codec-startup regression, retained after
-`client-codec-startup-order` retired, has its clean-source proof in the clean
+its production case retired, has its clean-source proof in the clean
 full leg and its resulting-stack proof in complete-stack focused selection
 and the full legs. A neutral test cannot introduce a production delta, waive live
 coverage, overwrite an upstream test, or satisfy acceptance without execution.
@@ -384,8 +378,9 @@ coverage, overwrite an upstream test, or satisfy acceptance without execution.
 
 All case work happens in the `develop` checkout; the operations are specified
 in [`docs/runbooks/case-commits.md`](docs/runbooks/case-commits.md#everyday-operations).
-Uncommitted control-path changes may stay in the tree: every rewriting command
-stashes and restores them (`--autostash`). Product paths must be clean before a
+Uncommitted control-path changes may stay in the tree: `develop-squash`,
+`case-drop` and the explicit rebases stash and restore them (`--autostash`),
+while `develop-rebase` refuses any uncommitted change. Product paths must be clean before a
 rewrite or a runner start, so a product edit is committed first (as a fixup or
 a new case commit). Runners always test committed `HEAD`.
 
@@ -548,7 +543,8 @@ exact valid new-base controls instead of repeating them at each numbered phase.
    positive stack live profiles, even if the case commits replayed without
    textual changes;
 8. reproduce any newly failing author test on this exact clean master before
-    adding it to the single duty quarantine, then rerun its clean quarantine
+    adding it to the single duty quarantine
+    ([upstream tests](../AGENTS.md#upstream-tests)), then rerun its clean quarantine
     gates for changed inputs and fill the final patched-matrix gaps after the
     updated candidate is stable;
 9. run `develop-check` before handoff when the tree is clean; when reviewed
@@ -556,9 +552,11 @@ exact valid new-base controls instead of repeating them at each numbered phase.
     intentionally outstanding for the operator. Do not create a control commit
     to satisfy a clean-tree gate.
 
-If the pass reveals an error or omission in a case, the control plane, a test,
-package/live harness, contract, documentation, or this runbook, that repair is
-already in scope. Repair and re-review it in the same uninterrupted pass, using
+If the pass reveals an error or omission in a case, the control plane, a fork
+test, package/live harness, contract, documentation, or this runbook, that
+repair is already in scope, within the limits of
+[test ownership and defects](../AGENTS.md#test-ownership-and-defects). Repair
+and re-review it in the same uninterrupted pass, using
 offline fork-control checks during review and runtime tests only after the
 review exit gate. A case repair lands in its case commit; a control-plane
 repair stays uncommitted with the other control results. Maintain exact
@@ -570,8 +568,8 @@ result.
 
 Refresh authorizes the case-commit rewrites it needs (the rebase, fixups,
 squashes, new case commits and drops), never a control commit. Uncommitted
-control work does not block a case rewrite or a runner start; only
-`develop-check` needs a clean tree. No fetch, synchronization or remote-URL
+control work does not block a later case rewrite or a runner start; only
+`develop-rebase` and `develop-check` need a clean tree. No fetch, synchronization or remote-URL
 check is a refresh step. Ordinary case work does not implicitly start a
 rebase.
 
@@ -1073,8 +1071,9 @@ reused. Phase changes and raw commit/selection/cache IDs are insufficient.
 
 An explicit upstream refresh has the mandatory whole-queue manual-review
 phase described above before this development testing loop. Complete its
-code-supported decisions, initial repairs/removals, regression migrations and
-final code re-review first; later runtime results confirm or reopen those
+code-supported decisions (within
+[test ownership and defects](../AGENTS.md#test-ownership-and-defects)),
+initial repairs/removals, regression migrations and final code re-review first; later runtime results confirm or reopen those
 conclusions, never supply the missing manual analysis. Reopen affected reviews
 and update the gate after a material candidate change or contradictory result;
 unchanged case reviews and exact independent evidence remain reusable.
@@ -1097,7 +1096,9 @@ may satisfy an unchanged final requirement; its phase or age alone is not
 invalidation. Do not alter immutable reports to claim new provenance.
 
 Stop escalation at an unexplained failure. A final defect returns its owner to
-the development loop; stabilize the correction before scheduling affected final
+the development loop under
+[test ownership and defects](../AGENTS.md#test-ownership-and-defects);
+stabilize the correction before scheduling affected final
 jobs. Do not automatically restart independent valid checks, all full legs,
 package builds or every live profile after each intermediate edit. Keep shared
 runner and other bound inputs frozen until named jobs are collected/removed.
@@ -1162,12 +1163,10 @@ diagnostic scope. Exact canonical CI evidence may help, but its availability
 does not authorize or block fork diagnosis and never replaces the required
 current clean-source proof for quarantine admission. Do not automatically run a
 clean full suite when a narrow control can establish the boundary. The failure
-is never skipped, weakened, reconfigured, or fixed inside an unrelated
-production case. With explicit user scope (including an already-authorized
-queue-wide refresh), an exact current clean-source failure may enter only the
-duty quarantine and must satisfy its reassessment gates. Prior acceptance does
-not excuse a current failure; materially new repair/quarantine scope still
-requires operator direction.
+is never skipped, weakened or reconfigured. The clean control establishes the
+owner of the failing test, and with it the only allowed resolution under
+[test ownership and defects](../AGENTS.md#test-ownership-and-defects). Prior
+acceptance does not excuse a current failure.
 
 A failure before a downstream test target starts is a control-plane failure,
 not a failed Xpra test. When the change only removes or narrows that pre-test
@@ -1189,7 +1188,8 @@ profile, a `FROM=<gate>` continuation, a case gate declaration or a previous
 partial suite cannot accept an alteration. Each profile uses its own named
 supervised job; the suite runs them serially, collects and removes each
 completed runtime before the next, and stops at the first failure. A fix is
-never tested by rerunning the whole set: the failed gate is fixed and the walk
+never tested by rerunning the whole set: the failed gate is fixed (under
+[test ownership and defects](../AGENTS.md#test-ownership-and-defects)) and the walk
 continues from it (`FROM=<gate>`, next fresh prefix) to the last gate, then a
 new complete pass starts, following the live loop of
 [`live-tests.md`](docs/runbooks/live-tests.md#the-live-loop-fix-and-continue-then-one-complete-pass).
@@ -1828,8 +1828,10 @@ includes `develop-squash`, `case-drop`, the explicit non-interactive rebases
 for splitting, merging or rewording cases, and the local `develop` rebase onto
 existing local `master` through the upstream-refresh runbook, including
 conflict continuation or abort. Control commits follow the operator's
-instructions; uncommitted control work survives every rewrite through
-`--autostash`. The agent never pushes. Signing is disabled per command
+instructions; uncommitted control work survives `develop-squash`, `case-drop`
+and the explicit rebases through `--autostash`, while `develop-rebase`
+requires a clean tree. The agent pushes only on the operator's explicit command for
+that push. Signing is disabled per command
 (`-c commit.gpgsign=false`) because the operator's global configuration signs
 with a hardware security token that an agent cannot operate; the configuration
 itself is never changed. Agent commits and pull-request texts never name an
@@ -1873,4 +1875,5 @@ Git configuration without an explicit operator request. Invoking a hosted
 workflow is likewise a separate operator decision. The operator reviews and
 performs control commits and publication, pushing `develop` with
 `--force-with-lease` whenever a case rewrite changed published history; the
-agent creates control commits only on explicit instruction and never pushes.
+agent creates control commits and pushes only on explicit instruction
+([authority](docs/runbooks/publish-develop.md#authority)).

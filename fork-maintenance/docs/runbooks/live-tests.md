@@ -224,8 +224,7 @@ appears, and the walk continues from that gate:
 
 1. **Walk.** Start `live-all` under a fresh prefix. When a gate fails, stop
    there: read its evidence, decide from evidence whether the product or the
-   test is at fault (a failing gate is never a handoff, and a pass on repeat
-   explains nothing), fix it under
+   test is at fault (a failing gate is never a handoff), fix it under
    [test ownership and defects](../../../AGENTS.md#test-ownership-and-defects), and prove the
    fix offline first (its focused/unit test, and for an oracle change a replay
    on the retained evidence of the failed run). Then remove the failed member
@@ -240,9 +239,8 @@ appears, and the walk continues from that gate:
    continuation goes on to the following gates. Keep walking until the last
    gate (`live-rgb`) has passed. Record each failure, its classification, fix
    and continuation prefix in the session ledger.
-   Live fixtures and oracles are our tests. They do what a real application,
-   client and compositor do; they are never fitted to a result by a wider
-   tolerance, a longer sleep, a retry or a removed check.
+   Live fixtures, scenarios and oracles are
+   [fork tests](../../../AGENTS.md#fork-tests) under that rule.
 2. **Complete pass.** Once the walk has reached the end, every problem found so
    far is fixed. First satisfy the
    [required order and entry gate](validation.md#required-order-and-entry-gate):
@@ -312,7 +310,7 @@ qualifies.
 ## Client keymap synchronization with a native-Wayland server
 
 Run the required keyboard profile on the full stack; do not substitute `live-rgb`, whose Zed
-scenario intentionally exercises the unrelated empty-damage case:
+scenario intentionally exercises the unrelated empty-damage scenario:
 
 ```bash
 make -C fork-maintenance live-wayland-keyboard \
@@ -739,7 +737,7 @@ This shared observer covers ordinary-root H.264 and its picture auxiliary.
 ## Xpra-only lifecycle profiles
 
 These profiles own their direct TCP and OpenSSH transports independently of
-Elsewindow or other parent-product orchestration.
+any parent-product orchestration.
 
 ### Owned SSH-mux lifecycle coverage
 
@@ -904,8 +902,7 @@ exact Xpra connection-lost client status 1, reaped lease/peer processes, and no
 forced group kill. Both peer streams and all helper/supervisor streams remain
 subject to the diagnostic audit. An unexpected abort in a teardown order is a
 failed result with retained native evidence. Record the actual observed
-baseline and iteration count in the ignored session ledger; adding these
-scenarios alone does not identify or fix the reported heap corruption.
+baseline and iteration count in the ignored session ledger.
 
 ### Running and inspecting the lifecycle profiles
 

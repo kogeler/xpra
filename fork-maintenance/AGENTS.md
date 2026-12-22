@@ -108,7 +108,9 @@ procedure is
 Every active case receives equally deep manual correctness and necessity
 review after the rebase has replayed its commit. Review one case, immediately
 implement its justified changes (including necessary cross-case repairs) in the
-case commits, then re-review and checkpoint before the next case. Persist
+case commits, then re-review and checkpoint before the next case. A defect
+seen only in the code is not such a change
+([rule](../AGENTS.md#a-defect-visible-only-in-the-code-is-not-fixed)). Persist
 findings and concrete resume actions during work; do not accumulate a
 whole-queue read-only review
 before implementing. The older optional `PRIMARY_CASE=<slug>` spelling affects
@@ -195,10 +197,11 @@ writing the prepared todo list) and update the case directories in the same
 change.
 
 Product paths must be clean before any rewrite or runner start; runners test
-committed `HEAD`. Uncommitted control work survives every rewrite through
-`--autostash`. Resolve case SHAs only when needed (`case-list`, `case-show`,
+committed `HEAD`. Uncommitted control work survives `develop-squash` and
+`case-drop` through `--autostash`; `develop-rebase` requires a clean tree. Resolve case SHAs only when needed (`case-list`, `case-show`,
 `case-commit`); never store one in a tracked file. The scoped
-`make -C fork-maintenance typecheck` gate also runs on the `develop` checkout.
+`make -C fork-maintenance typecheck` gate also runs on the `develop` checkout
+while its scope is not empty ([typecheck](docs/runbooks/typecheck.md)).
 
 Before committing, inspect every `new file mode` entry of the case diff. Each
 new downstream-authored source or test file must carry
@@ -211,21 +214,14 @@ For integration diagnosis, the `develop` checkout itself is the complete
 stack; for acceptance use the embedded-source runners with `STACK=develop`.
 Never fold several cases into one case commit.
 
-Whose test it is decides what may be done with it; the canonical rule is
-[test ownership and defects](../AGENTS.md#test-ownership-and-defects). In short:
+What may be done with a failing test, and whether a found defect is fixed at
+all, is decided by the root guide's
+[test ownership and defects](../AGENTS.md#test-ownership-and-defects) before
+anything in this section applies. This guide does not restate that rule.
 
-- an upstream test which is red on the clean source goes into the quarantine
-  and is not repaired;
-- an existing line of an upstream test changes only in the commit of the case
-  whose deliberate behavior change it describes, never to remove a failure;
-- fork tests are never left broken or flaky: correct the test to reproduce the
-  real behavior, or fix the defect it shows in its case commit or a new case;
-- a defect visible only in the code is not fixed before a live test
-  reproduces it.
-
-All known upstream-only test failures belong in
-`upstream-test-quarantine`, never in a production case. A quarantine addition
-requires a clean-source reproduction in every affected matrix leg. After each
+An upstream failure which that rule sends to `upstream-test-quarantine` is
+added only after a clean-source reproduction in every affected matrix leg.
+After each
 explicitly selected upstream rebase, complete the whole-queue manual-review
 exit gate, then run the three clean `quarantine*` gates before using that case
 in runtime validation. Inspecting or replaying its commit is not quarantine
@@ -269,7 +265,8 @@ summarize it, but no tracked evidence archive is created.
 For an explicit upstream refresh, the mandatory whole-queue manual-review exit
 gate in [upstream refresh](docs/runbooks/upstream-refresh.md) precedes this
 testing loop. Applicability and green tests cannot establish correctness or
-continued necessity. Analyze uncovered paths, implement the review decisions,
+continued necessity. Analyze uncovered paths, implement the review decisions
+(within [test ownership and defects](../AGENTS.md#test-ownership-and-defects)),
 and re-review affected consumers within each case iteration, saving the
 updated case commit and a checkpoint before moving on. The final composed
 review closes these incremental records before runtime validation starts. Narrow
@@ -299,7 +296,8 @@ inputs before filling the final acceptance ledger's missing/invalidated gates.
 Valid named development results can satisfy final requirements on the same
 inputs. A rebase requires complete acceptance on the new base, not a complete
 rerun after every case adaptation. A final failure returns its owning boundary
-to development before affected expensive gates restart.
+to development before affected expensive gates restart; its resolution
+follows [test ownership and defects](../AGENTS.md#test-ownership-and-defects).
 
 Flow improvements stay in fork-owned files and use narrow infrastructure tests
 first. Preserve pending case work and named evidence; finish collection/removal
@@ -365,7 +363,8 @@ OpenGL hardware, X11 clipboard and Wayland subsurface composition. Every live
 test MUST run the entire current `stacks/develop` on both endpoints.
 Developing or running case-only, partial-stack or clean-endpoint live tests
 is forbidden. For every case validation follow the live loop of
-`docs/runbooks/live-tests.md`: fix each failing gate and continue from it
+`docs/runbooks/live-tests.md`: fix each failing gate (under
+[test ownership and defects](../AGENTS.md#test-ownership-and-defects)) and continue from it
 (`live-all ... FROM=<gate>`) to the last gate, then one complete
 `live-all STACK=develop RUN=<prefix>` pass, repeated the same way until a
 complete pass succeeds without a fix; never rerun the whole set to test a fix.
@@ -527,10 +526,11 @@ or `artifacts-close-check` to report no leftovers. Report every protected
 exception explicitly; never silently discard protected state to obtain an
 empty directory.
 
-Keep direct Xpra behavior separate from parent-product (Elsewindow)
-orchestration. The live runner owns its own direct-TCP and OpenSSH-mux detach
-and transport loss, RGB, adaptive Wayland H.264, multi-window hardware, and the
-full-stack X11-to-native-Wayland clipboard gate. Do not replace these with foreground one-off commands when
+Keep direct Xpra behavior separate from parent-product
+orchestration. The live runner owns all nine profiles itself: direct-TCP and
+OpenSSH-mux detach and transport loss, RGB, adaptive Wayland H.264, both
+multi-window hardware profiles, keymap input, the full-stack
+X11-to-native-Wayland clipboard gate and Wayland subsurface composition. Do not replace these with foreground one-off commands when
 deciding whether a case is ready.
 
 Invoke job lifecycle operations only through the root Makefile targets. Never
@@ -690,8 +690,9 @@ execution behavior changed.
 No target in this directory creates a new commit, pushes the checked-out
 branch, creates a pull request, or changes the default branch. The rewriting
 targets `develop-squash`, `case-drop`, and `develop-rebase` only fold, drop, or
-replay existing local commits of `develop` in the checkout, unsigned and with
-`--autostash`. The hosted-only
+replay existing local commits of `develop` in the checkout, unsigned. The first
+two carry uncommitted control work with `--autostash`; `develop-rebase`
+refuses any uncommitted change. The hosted-only
 `ci-master-sync` target may fast-forward fork `master`; `ci-deb-release` may
 create its unique draft, ordinary release with the exact version title, tag,
 and two assets and may perform only its exact just-created
@@ -719,7 +720,8 @@ author or co-author ([agent commits](docs/runbooks/case-commits.md#agent-commits
 No runbook implies authority for a control commit: control commits follow the
 operator's instructions, and uncommitted control work survives every rewrite
 through `--autostash`. Every other Git change is performed by the operator or
-by the agent on explicit operator instruction. The agent never pushes; after
-any case rewrite the operator publishes `develop` with `--force-with-lease`
-([publication](docs/runbooks/case-commits.md#publication)). Read-only
+by the agent on explicit operator instruction. That includes a push: the agent
+pushes only on the operator's explicit command for that push, and after any
+case rewrite `develop` is published with an exact-SHA `--force-with-lease`
+([authority](docs/runbooks/publish-develop.md#authority)). Read-only
 inspection and the runners' private test indexes do not change host Git state.

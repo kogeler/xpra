@@ -109,8 +109,8 @@ retirements (`case-drop`) and regression migrations, and re-review the
 resulting stack before runtime validation.
 After that manual-review exit gate, reassess quarantine and follow development
 then frozen-candidate final acceptance in
-[`validation.md`](validation.md) before the operator publishes the rewritten
-`develop` with an exact-SHA force-with-lease. Final coverage is mandatory even
+[`validation.md`](validation.md) before the rewritten `develop` is published
+with an exact-SHA force-with-lease on the operator's command. Final coverage is mandatory even
 when every case commit replays unchanged: offline fork checks, clean quarantine
 reassessment, tests-only controls for cases which own retained tests,
 case-specific no-test semantic inspection, durable package boundaries against

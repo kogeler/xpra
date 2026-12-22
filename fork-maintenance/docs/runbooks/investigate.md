@@ -38,10 +38,9 @@ symptom. This runbook schedules the work; it does not restate the design policy.
 
 ## Create one case
 
-A product case needs a reproduction first. A defect found only by reading the
-code gets a live test which shows its visible effect, and is fixed only after
-that test fails because of it
-([rule](../../../AGENTS.md#a-defect-is-fixed-only-after-a-live-test-reproduces-it)).
+Before creating a case, decide under the root guide's
+[test ownership and defects](../../../AGENTS.md#test-ownership-and-defects)
+whether the defect may be fixed at all, and what must exist first.
 
 Use a behavior-based lowercase slug:
 
@@ -86,7 +85,7 @@ tracked report or history directory for the investigation.
 An upstream-only failing test is the exception to behavior-based case
 creation: update the single `upstream-test-quarantine` duty case under the
 rules in [`test-quarantine.md`](test-quarantine.md); do not create a production
-case for it.
+case for it ([upstream tests](../../../AGENTS.md#upstream-tests)).
 
 ## Reassess an existing case
 
@@ -126,8 +125,7 @@ part of the failure.
 When a test outside selected paths fails, follow the narrow same-mode control
 procedure in [upstream tests](upstream-tests.md#failure-triage). Matching
 canonical Actions output is technical diagnostic context, not a prerequisite
-or substitute for current clean proof. Never skip, weaken, reconfigure, or
-repair an upstream test which is red on the clean source: it goes into the
-duty quarantine with its clean gates. An upstream test which is red only with
-our cases shows what a case changed; follow
-[test ownership](../../../AGENTS.md#test-ownership-and-defects).
+or substitute for current clean proof. That control establishes the owner of
+the failing test and its only allowed resolution under
+[test ownership and defects](../../../AGENTS.md#test-ownership-and-defects).
+Never skip, weaken or reconfigure the failing test.

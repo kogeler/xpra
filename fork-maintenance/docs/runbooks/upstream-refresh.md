@@ -118,8 +118,8 @@ result produced by the refresh (case directories, manifests and READMEs,
 quarantine lists, CI layout, documentation, runners, runbooks) remains
 uncommitted for operator review; it survives later case rewrites through
 `--autostash`. The rebase and every case rewrite change `develop` history, so
-the operator publishes `develop` with `--force-with-lease` after the refresh
-(see [`publish-develop.md`](publish-develop.md)).
+`develop` is published with `--force-with-lease` after the refresh, on the
+operator's command (see [`publish-develop.md`](publish-develop.md)).
 
 ## Inputs and reading
 
@@ -200,7 +200,11 @@ python3 -m venv .artifacts/fork-maintenance/tooling-venv
 ```
 
 Record the pinned version and absolute executable/interpreter paths in the
-ledger, then pass the absolute Ruff path as `RUFF` to Make. Keep generated
+ledger, then pass the absolute Ruff path as `RUFF` to Make. An executable of
+another version can enable other default rules and report findings which the
+embedded lint configuration does not select. Such a result means the wrong
+executable: `check` has no accepted lint baseline, it passes with the pinned
+version or the work is not finished. Keep generated
 tooling below the artifact root; a repository bind mount or a generated
 wrapper under `/tmp` is not an allowed provisioning route.
 
@@ -815,7 +819,9 @@ targets autostash control paths and runners accept dirty control paths.
 An upstream rebase is never a single-case operation. The invocation expressly
 authorizes the agent to inspect, retain, adapt, narrow, or retire every active
 production case; update the quarantine duty; and repair the fork control,
-tests, runners, documentation, and runbook needed to complete this refresh.
+fork tests, runners, documentation, and runbook needed to complete this
+refresh, within the root guide's
+[test ownership and defects](../../../AGENTS.md#test-ownership-and-defects).
 There is no low-priority or applicability-only review path. Before any new
 runtime validation:
 
@@ -847,8 +853,8 @@ because it still replays, or run the expensive final matrix on an unresolved
 stack.
 
 When execution exposes an in-scope error or omission in this runbook, a related
-contract, control-plane implementation, test, live/package harness, or case
-documentation, repair it immediately and add or update the narrow regression
+contract, control-plane implementation, fork test, live/package harness, or
+case documentation, repair it immediately and add or update the narrow regression
 which proves the correction. Runtime checks of review-driven changes wait for
 the manual-review exit gate; narrow offline fork-control checks may run during
 review. Keep control-plane changes with the other uncommitted refresh results;
@@ -928,9 +934,10 @@ that boundary. Resolve local coordinates at the property-bearing target hook,
 after generic admission/adjustment; exercise the real client serializer and
 server handlers with distinct desktop/local values and the local origin.
 
-If the operator explicitly requests fixing a newly exposed upstream production
-bug, keep it atomic in its own production case rather than disabling its test
-or putting the repair in the case being reviewed. A one-shot CLI must not
+A newly exposed upstream production bug is fixed only under the root guide's
+[rules for defects](../../../AGENTS.md#a-defect-which-showed-itself-is-fixed).
+Its fix is then atomic in its own production case, never a disabled test or a
+repair inside the case being reviewed. A one-shot CLI must not
 acquire a long-lived subsystem watcher merely because the corresponding GUI
 client needs that initialization. Trace allocation and exit, including missing
 external services, and retain a real subprocess-exit regression; a mocked
@@ -992,6 +999,12 @@ Conclude the review of every production case with one of:
   production path no longer exists with no equivalent affected consumer;
   specify the durable regression and gate ownership after removal.
 
+These decisions keep, narrow or remove what a case already does on the new
+source. A new defect which the review finds only in the code, in upstream or
+in a case, is not one of them: record it in the ledger and follow the root
+guide's
+[rule](../../../AGENTS.md#a-defect-visible-only-in-the-code-is-not-fixed).
+
 The conclusion must explain both correctness and continued necessity.
 Separately record findings, code references, uncovered risks, required
 production/test/metadata changes, and planned positive and negative checks.
@@ -1002,9 +1015,8 @@ Do not keep a redundant case commit only because its tests or a live fixture
 are stored with it. A case whose commit Git dropped during the rebase has its
 whole change upstream; review it like every other case and retire it. A
 residual defect found in that review becomes a new case
-([add a case](case-commits.md#add-a-case)) once a live test reproduces it; a
-defect seen only in the code is not fixed
-([rule](../../../AGENTS.md#a-defect-is-fixed-only-after-a-live-test-reproduces-it)).
+([add a case](case-commits.md#add-a-case)) only under the root guide's
+[rule for a defect visible only in the code](../../../AGENTS.md#a-defect-visible-only-in-the-code-is-not-fixed).
 
 A test cannot be the reason to skip the decision until later. State a
 code-supported conclusion now and label its runtime verification as pending.
@@ -1286,9 +1298,12 @@ exhaustive test coverage, and do not equate untested branches with safe code.
 
 After the gate, execute clean controls and the development tests below, then
 freeze the runtime-validated candidate for final acceptance. A contradicting
-test, newly found code defect or material candidate change reopens its owner
-and affected consumers for manual review and correction before starting
-further runtime validation. Update the whole-queue gate for the changed inputs;
+test, a defect which showed itself or a material candidate change reopens its
+owner and affected consumers for manual review and correction before starting
+further runtime validation. A defect seen only in the code changes no product
+code: the root guide's
+[rule](../../../AGENTS.md#a-defect-visible-only-in-the-code-is-not-fixed)
+says what must exist first. Update the whole-queue gate for the changed inputs;
 unchanged case analyses and exact independent results need not be repeated.
 This keeps early live diagnosis and nearest-regression iteration after review,
 without allowing them to bypass it.
@@ -1391,7 +1406,8 @@ gate-specific subset is the ordered ignored-failure set, every complement
 module passes, and there are no unignored failures or skipped modules. An
 assigned module which becomes green makes that assignment stale; a complement
 failure requires current clean-source diagnosis and an exact new assignment.
-The autonomous invocation already authorizes that queue-wide duty update.
+That duty update needs no separate scope
+([upstream tests](../../../AGENTS.md#upstream-tests)).
 Update the manifest lists and the `Fork-Case: upstream-test-quarantine` commit
 together (a fixup of that commit and `develop-squash`) as specified in
 [`test-quarantine.md`](test-quarantine.md), then complete the clean gates whose
@@ -1427,7 +1443,9 @@ proof precedes runtime use of the quarantine commit. Start the live loop
 early in this post-review development phase once its focused/native and
 complete-stack prerequisites are satisfied, without waiting for the full
 upstream matrix. Keep every control-plane repair uncommitted. Any newly
-required source or test correction first reopens its affected manual review,
+required source or test correction (within
+[test ownership and defects](../../../AGENTS.md#test-ownership-and-defects))
+first reopens its affected manual review,
 then is folded into its case commit through the adapt or rebuild flow; runners
 test committed `HEAD`, so fold it before the next runner start. After the
 candidate is stable and frozen, fill missing or invalidated final coverage; do
@@ -1484,11 +1502,11 @@ focused/native checks through the durable ownership and selection migrated
 during review. A missing replacement gate reopens review; deletion never waives
 a behavioral boundary.
 
-A production case may name an existing upstream focused module but own no
-test file. No active case currently does; the retired
-`debian-libva-codecs-package` packaging case was the last one. `tests-only` correctly
+A production case may own no test file. `wayland-damage-window-coordinates`
+currently does not: its regression is its live boundary. `tests-only` correctly
 refuses such a selection, and the focused runner also rejects
-`PATCH_MODE=clean`; do not turn either guard failure into a control. Inspect the
+`PATCH_MODE=clean`; do not turn either guard failure into a control. For a
+packaging case of this kind, inspect the
 clean new upstream packaging, dependency resolution, install ownership and
 import paths by reading the code during manual review to justify the necessity
 decision. A patched focused run still covers the existing codec helper, but
@@ -1539,7 +1557,8 @@ launch full legs before that gate or to repeat an accepted pass for new IDs.
 
 There is no old-base or unchanged-case waiver after rebase: every requirement
 must be proved on the new embedded source and final candidate. Stop escalation
-at the first unexplained failure, return its owner to development, and stabilize
+at the first unexplained failure, return its owner to development under
+[test ownership and defects](../../../AGENTS.md#test-ownership-and-defects), and stabilize
 the correction before scheduling affected final gates with new run identities.
 
 ### Offline, clean controls, focused, and native
@@ -1700,10 +1719,10 @@ make -C fork-maintenance test-remove RUN=<cycle>-full-no-compat-01
 Review every status and complete log before its exact remove command. A foreign
 failure is not fixed or skipped in whichever production case happened to be
 under review. First reproduce its module on the exact clean source in the same
-leg. Red there: the test arrived broken, follow the already-authorized
-queue-wide quarantine procedure in `test-quarantine.md` and do not repair it.
-Green there: one of our cases changed what it checks, follow
-[test ownership](../../../AGENTS.md#test-ownership-and-defects).
+leg. Its result there selects the resolution under the root guide's
+[upstream tests](../../../AGENTS.md#upstream-tests) rule: the quarantine
+procedure in `test-quarantine.md` when it is red, the owning case when it is
+green.
 
 ### Live preflight
 
@@ -1742,7 +1761,7 @@ the continuation starts, because the runner freezes committed `HEAD`:
 
 ```bash
 make -C fork-maintenance live-all STACK=develop RUN=<cycle>-live-01
-# gate G failed: diagnose, fold the fix into its case commit, prove offline,
+# gate G failed: diagnose, fix its owner (a case commit or a fork test), prove offline,
 # then continue from G
 make -C fork-maintenance live-remove RUN=<cycle>-live-01-G
 make -C fork-maintenance live-all STACK=develop RUN=<cycle>-live-02 FROM=G
@@ -1753,6 +1772,7 @@ make -C fork-maintenance live-suite-check STACK=develop RUN=<cycle>-live-03
 
 The suite orders clipboard/subsurface first and runs every profile through its
 named start/wait/remove lifecycle. A failed gate stops the controller: fix it
+(under [test ownership and defects](../../../AGENTS.md#test-ownership-and-defects))
 and continue from that gate under the next prefix instead of restarting the
 whole set, until the last gate passes. Then run one complete pass; if one of
 its gates fails, fix and continue the same way and finish with another complete
@@ -1836,9 +1856,9 @@ The handoff must state:
 - any incomplete gate or missing authority;
 - the exact final staged, unstaged, and untracked status and why
   `develop-check` is outstanding when the control plane is dirty;
-- that local `develop` history was rewritten and must be published by the
-  operator with `--force-with-lease`, and that no remote ref was changed by the
-  agent.
+- that local `develop` history was rewritten and must be published with
+  `--force-with-lease` on the operator's command, and that no remote ref was
+  changed by the agent.
 
 After all collected jobs have had their exact remove targets run, write the
 refresh session record before the handoff: the old/new source commits, one
@@ -1856,8 +1876,8 @@ make -C fork-maintenance artifacts-close-check
 Results remain ignored local state until that reviewed close; never copy
 them into Git. Report the session record path in the handoff; the run
 identities it names are deleted and cannot be reused. Publication is a separate
-operator operation: the rebase and every case rewrite changed `develop`
-history, so the operator force-pushes it with the exact-SHA
+operation which the refresh never includes: the rebase and every case rewrite
+changed `develop` history, so it is force-pushed with the exact-SHA
 `--force-with-lease` procedure in [`publish-develop.md`](publish-develop.md)
-after the refresh, and again after any later case rewrite. The agent never
-pushes.
+after the refresh, and again after any later case rewrite, each time on the
+operator's explicit command.

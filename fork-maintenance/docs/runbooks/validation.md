@@ -102,7 +102,8 @@ Do not run all three full upstream legs or both DEB builds automatically after
 each edit, and never rerun the whole live set to test a fix. Live validation
 follows [the live loop](live-tests.md#the-live-loop-fix-and-continue-then-one-complete-pass):
 every live profile runs with all case commits on both endpoints; at a failure,
-diagnose and fix, then continue from that same gate (`live-all FROM=<gate>`)
+diagnose and fix (under
+[test ownership and defects](../../../AGENTS.md#test-ownership-and-defects)), then continue from that same gate (`live-all FROM=<gate>`)
 to the last one; once every failure is fixed, one complete pass from the first
 gate, repeated with the same fix-and-continue rule until a complete pass
 succeeds without a fix. The same principle holds for upstream tests: prove a
@@ -157,7 +158,8 @@ The local acceptance order is binding:
    clean/focused/native controls. Check every changed case immediately, including
    the owner of any edited fixture and affected dependencies/dependents.
 2. Walk the complete-stack live gates. At failure, stop escalation, diagnose,
-   fix and prove the fix narrowly, then continue from that same gate with
+   fix under [test ownership and defects](../../../AGENTS.md#test-ownership-and-defects)
+   and prove the fix narrowly, then continue from that same gate with
    `FROM=<gate>` and a fresh prefix. Build matching DEBs only when actual
    package inputs changed; reuse unchanged validated packages.
 3. After the walk reaches `live-rgb`, close the implementation and structural
@@ -256,7 +258,9 @@ before freeze, without waiting for another operator request.
 Freeze only after reviewing production source, tests, composed queue, native
 and compiled risks, relevant live fixtures/oracles, and package/build changes.
 The canonical root patch-design review must be complete for this candidate.
-An unresolved runtime oracle or known source defect means development continues.
+An unresolved runtime oracle or a
+[defect which showed itself](../../../AGENTS.md#a-defect-which-showed-itself-is-fixed)
+means development continues.
 Create the current ignored cycle ledger at
 `.artifacts/fork-maintenance/work/<session>/ledger.md`, not a
 tracked research archive. It lives only as long as the
@@ -354,7 +358,9 @@ and its implemented decisions before the runtime development loop; do not run
 the complete final set after every adaptation.
 
 If a final gate finds a defect, return its owning boundary to development,
-implement the atomic correction and run the nearest regression. Stabilize that
+implement the atomic correction under
+[test ownership and defects](../../../AGENTS.md#test-ownership-and-defects)
+and run the nearest regression. Stabilize that
 correction before rescheduling affected final gates. Preserve independent valid
 results; do not automatically restart the whole acceptance cycle.
 
@@ -418,8 +424,9 @@ consumer.
 
 ## Improve the flow during case work
 
-When authorized to improve maintenance flow, a reproduced workflow defect or
-measured bottleneck may be repaired alongside case development. Keep those
+A reproduced workflow defect or measured bottleneck is repaired alongside
+case development; only its control commit waits for the operator's
+instruction. Keep those
 edits in fork-owned control paths, never in a case commit, state the observed
 cost/failure and test the narrow automation boundary first. Do not move
 production fixes into tooling or weaken acceptance assertions to obtain a

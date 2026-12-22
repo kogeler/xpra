@@ -1,13 +1,14 @@
 # Runner-owned neutral regressions
 
 These are current runner-owned tests, not a production patch, quarantine or
-historical verification archive. They cover public startup contracts and keep
+historical verification archive. They are
+[fork tests](../../../../AGENTS.md#fork-tests). They cover public startup contracts and keep
 durable boundaries after upstream absorbs a production fix:
 
 | Input | Installed at | Former case |
 | --- | --- | --- |
 | `pointer_scroll_test.py`, `pointer_scroll_client.c` | `tests/unittests/unit/wayland/` | native Wayland wheel conversion |
-| `codec_startup_test.py` | `tests/unittests/unit/client/subsystem/` | `client-codec-startup-order` |
+| `codec_startup_test.py` | `tests/unittests/unit/client/subsystem/` | client codec startup order |
 | `public_capabilities_test.py` | `tests/unittests/unit/scripts/` | public CLI and OpenGL startup probes; no former case |
 
 ## Public startup capability checks
@@ -28,7 +29,8 @@ alone is insufficient: the public command also exits zero when its result
 dictionary reports a caught construction or rendering error. Missing software
 GL or a broken fake subsystem fails the test rather than skipping it.
 
-This small boundary is informed by Elsewindow's public capability checks. Its
+This small boundary is informed by the public capability checks of the parent
+product. Its
 Python-environment and installer tests belong to that application and are not
 copied. Package-owned native imports and shared CSS remain covered by the
 existing DEB and installed-package live checks. The new probe does not establish

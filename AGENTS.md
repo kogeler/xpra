@@ -111,7 +111,7 @@ The directive is sufficient authorization for the whole local pass:
   positive complete-stack live profiles;
 - store every case adaptation in its unsigned case commit and leave
   control-plane repairs uncommitted for operator review unless the operator
-  instructs a control commit; never push;
+  instructs a control commit; never push as part of the refresh;
 - distill the refresh into its session record and close the session before the
   final handoff.
 
@@ -122,7 +122,7 @@ starting order, never a deeper review for one case or a shallower review for
 another. The Git mutations authorized by this directive are that local rebase
 and the case-commit creation and rewrites the adaptation requires. Every other
 Git or publication operation requires a separate explicit operator request;
-the rewritten `develop` is published by the operator. Remote freshness and URL
+the rewritten `develop` is published only on the operator's command. Remote freshness and URL
 spelling do not gate local case work or this refresh.
 
 ## Branch roles
@@ -163,8 +163,9 @@ one with `case-drop CASE=<id>` and removal of its directory; split, merge, or
 reword with an explicit non-interactive `git rebase -i` sequence from the
 upstream base. Run `case-check CASE=<id>` after each change. Product paths must
 be clean before any rewrite or runner start, because runners test committed
-`HEAD`; uncommitted control work survives every rewrite through
-`--autostash`. A conflict while squashing means the edit overlaps another
+`HEAD`; uncommitted control work survives `develop-squash` and `case-drop`
+through `--autostash`, while `develop-rebase` refuses any uncommitted change.
+A conflict while squashing means the edit overlaps another
 case: the cases are not independent, which is resolved in the design, not by
 a merge.
 
@@ -179,8 +180,8 @@ execution. Within this runbook the agent also performs the local `develop`
 rebase onto existing local `master` itself, including conflict resolution and
 rebase continuation or abort. No fetch, master update, remote/configuration
 change, branch switch, manual stash, preservation commit or publication is
-implied. Require clean product paths before the rebase; inspect and preserve
-other dirty work pending an explicit disposition. Read-only Git inspection and
+implied. `develop-rebase` requires a clean tree: inspect other dirty work
+first and preserve it pending an explicit disposition. Read-only Git inspection and
 the runners' private test indexes are part of authorized local work and leave
 the host index, refs and configuration unchanged. Case adaptations are stored
 in their case commits; control-plane results remain uncommitted unless the
@@ -212,9 +213,10 @@ other fully upstream cases with `case-drop`. Review each case with
 reflog.
 
 Any case rewrite (fixup and squash, drop, split, merge, reword, or rebase)
-rewrites already published `develop` history. The operator publishes it with an
-exact-SHA `--force-with-lease` whenever needed; plain `--force` is forbidden and
-the agent never pushes.
+rewrites already published `develop` history. It is published with an
+exact-SHA `--force-with-lease`; plain `--force` is forbidden, and the agent
+pushes only on the operator's explicit command for that push
+([authority](fork-maintenance/docs/runbooks/publish-develop.md#authority)).
 
 ## Case commit contract
 
@@ -288,10 +290,10 @@ The quarantine duty case is currently active with one upstream module
 Never delete its directory, manifest, README, or supporting gates and runbook
 merely because no upstream tests are broken. Inactive means no
 `Fork-Case: upstream-test-quarantine` commit, empty `quarantine.modules`, empty
-gate lists, and an empty `tests.list`; the case is not selectable. This
-reserved scaffold is not an active case or a historical archive. Record
-reassessment as not applicable; do not test-select it or restore old skips.
-All production and final full-suite gates remain required. Follow the
+gate lists, and an empty `tests.list`; the case is not selectable. While
+inactive, this reserved scaffold is not an active case or a historical
+archive: record reassessment as not applicable, and do not test-select it or
+restore old skips. All production and final full-suite gates remain required. Follow the
 [quarantine runbook](fork-maintenance/docs/runbooks/test-quarantine.md) to
 activate the existing scaffold (the manifest lists the modules, gates, and
 tests, and one quarantine commit changes exactly those test files) or to
@@ -300,6 +302,7 @@ without deleting the infrastructure.
 
 The quarantine case is not a production fix. Its commit may change only the
 exact upstream unit-test modules listed in its `[quarantine]` manifest union.
+What enters it is decided by the [upstream tests](#upstream-tests) rule.
 After the whole-queue manual-review exit gate for every fork-master rebase, run
 all three clean `quarantine*` gates before using the duty commit in runtime
 validation. Inspecting or replaying the commit does not certify an assignment.
@@ -343,79 +346,120 @@ commit which fails them is reworked, not forced.
 
 ## Test ownership and defects
 
-This section is the single canonical rule; other fork documents link to it.
-Before touching a test, establish whose it is: a file or a line present in the
-embedded source (`git show <base>:<path>`) belongs to upstream, everything the
-case commits and `fork-maintenance/` add belongs to the fork.
+This section is the single canonical rule for the fork's handling of tests and
+for the decision to fix a defect. Other fork documents link to it and do not
+restate it.
+
+### Whose test it is
+
+Establish the owner before changing a test or reacting to its failure:
+
+- an **upstream test** is a test file, or a line of one, which is present in
+  the source embedded in `develop` (`git show <base>:<path>`). The exclusions
+  which the upstream test workflow passes to its own runner belong to upstream
+  as well;
+- a **fork test** is everything the fork adds: tests and test lines added by
+  case commits (also inside an upstream test module), the runner-owned tests,
+  the fork-control tests under `fork-maintenance/`, and the live fixtures,
+  scenarios and oracles.
 
 ### Upstream tests
 
-The fork does not repair upstream tests. There are exactly two situations:
+The fork does not repair upstream tests. Only two situations exist:
 
-1. **The test is already red on the clean embedded source.** It arrived
-   broken. Its module goes into `upstream-test-quarantine` through the
-   [quarantine runbook](fork-maintenance/docs/runbooks/test-quarantine.md) and
-   is otherwise left alone, however obvious its repair looks. The operator's
-   standing instruction covers this admission; no separate scope is needed.
-2. **The test is green on the clean embedded source and red with a case.** The
-   case changed what it checks. An existing line of the test may be changed
-   only in that case's commit, only within the behavior which that case
-   changes, and only after all of this is established:
-   - the test is green on the clean source and turns red because of a named
-     production hunk of this case, not because of another case, the runner or
-     the environment;
-   - the test exercises exactly the function which the case changes, and the
-     line being changed states the behavior which the case replaces on purpose
-     (or its fixture lacks what the new production code really uses);
-   - the adapted test still checks the same property for every behavior the
-     case keeps, and it fails when the case's change is wrong.
+1. **Red on the clean embedded source**, every time or only sometimes. The
+   test arrived broken. Its module enters `upstream-test-quarantine` through the
+   [quarantine runbook](fork-maintenance/docs/runbooks/test-quarantine.md),
+   after the clean reproduction which that runbook requires, and nothing else
+   is done with it, however obvious a repair looks. This is a standing
+   instruction of the operator: no separate scope is requested.
+2. **Green on the clean embedded source, red with a case.** That case changed
+   what the test checks. Decide which of the two is wrong:
+   - the case changes this behavior on purpose, and the test states the old
+     behavior (or its fixture lacks what the new production code really uses):
+     adapt exactly those lines, in that case's commit;
+   - the case was not meant to change this behavior: the case is wrong.
+     Correct the case and leave the test as it is.
 
-   When the red test shows a behavior which the case was not meant to change,
-   the case is wrong: correct the case, not the test. Making a failure
-   disappear is never a reason to edit an upstream test.
+An existing line of an upstream test is adapted only when all of this is
+established, not assumed:
 
-A case may add its own test methods, imports and fixtures to an upstream test
-module; those additions are fork tests. The case README lists every changed
-upstream test line with the production change which requires it.
+- the unchanged test is green on the clean source, and its failure with the
+  case is traced to a named production hunk of this case, not to another case,
+  the runner or the environment;
+- the test exercises the function which the case changes, and the adapted
+  line states the behavior which the case replaces;
+- the adapted test keeps every check of behavior which the case does not
+  change, and it still fails when the case's change is absent or wrong.
+
+No other change of an existing upstream test line is allowed: not to make a
+failure disappear, not as a simplification, not as cleanup. The case README
+records every adaptation as the
+[case documentation standard](fork-maintenance/docs/runbooks/case-documentation.md#regression-design-and-clean-control)
+requires. An adaptation which cannot be justified this way is reverted to the
+upstream text.
 
 ### Fork tests
 
-Our regressions, native gates, harness tests, live fixtures and oracles mostly
-check our own patches, and they are never left broken or flaky: not at a
-commit, a push, a handoff or between two stages of a task. A test which failed
-once and passed on repeat is a flaky test with an unexplained cause. Reproduce
+A fork test is never left broken or flaky: not at a commit, a push or a
+handoff, and not between two stages of a task. A failure which passed on
+repeat is a flaky test whose cause is unknown, not a closed problem. Reproduce
 it, find the cause, then fix what is at fault:
 
-- **the test does not reproduce the real behavior**: correct it so that it
-  does what the real application, client or compositor does. Never fit it to
-  the result by a wider tolerance, a sleep, a retry, a skip or a removed
-  assertion;
-- **the test shows a defect of one of our patches**: fix that patch atomically
-  in its own case commit (fixup plus `develop-squash`, which recreates the
-  commit), one case at a time;
-- **the test shows a defect which no case owns**: add a new case for it with
-  its own evidence and develop it by the normal case rules.
+- **the test does not reproduce the real behavior**: correct the test, so
+  that it does what the real application, client, server or compositor does.
+  A test is never fitted to the result: no wider tolerance, added sleep,
+  retry, skip or removed check to make it pass. A bounded wait for a state
+  which the real system reaches asynchronously is part of reproducing it;
+  repeating a check which has failed is not;
+- **the test is right and shows a defect of a fork case**: fix that case
+  atomically in its own commit (fixup plus `develop-squash`, which recreates
+  the commit), one case at a time;
+- **the test is right and shows a defect which no fork case owns**: it is a
+  new case, developed by the normal case rules, including the two rules for
+  defects below.
 
-### A defect is fixed only after a live test reproduces it
+### A defect which showed itself is fixed
 
-A defect which is visible only in the code (found by reading, review or static
-analysis) is not fixed. Without a reproduction we may misread how the code
-works and repair what needs no repair. First write a live test which proves
-that the defect is reachable, visible, and disturbs the real use of the
-product: a real client and server, the user's action, and a check which fails
+A defect showed itself when a gate or a fork test failed because of it, or
+when it left an error in the logs of a run. It is found, explained and fixed
+before the code is committed for good and pushed, also when it is present in
+the unmodified upstream source, has nothing to do with the current task, or
+passed on repeat. The fix goes into the owning case commit, or becomes a new
+case with its own evidence. What cannot be fixed here (a defect owned by an
+external library, missing hardware) is reported to the operator with a
+proposal before the push, never after it. The
+[pre-push gate](fork-maintenance/docs/runbooks/publish-develop.md#no-known-defect-is-left-behind)
+checks this.
+
+The one exception is an upstream test which is red on the clean source: the
+quarantine is its whole resolution.
+
+### A defect visible only in the code is not fixed
+
+A defect found by reading, review or static analysis may be a misreading of
+how the code works, and its fix a repair of what needs no repair. It changes
+no product code. First write a live test which proves that the defect is
+reachable, visible and disturbs the real use of the product: a real server and
+client, the action of a user or an application, and a check which fails
 because of this defect. A unit test, a mock or a synthetic probe is not that
-proof. Only then fix it, in the owning case or in a new one, and keep the live
-test as its gate. If the live test does not reproduce it, change no product
-code and record what was tried.
+proof. Only then fix it, in the owning case or in a new one, and keep that
+live test as its gate. When the live test does not reproduce the defect, no
+product code changes: record the suspicion and what was tried in the
+[session record](fork-maintenance/docs/runbooks/session-close.md#write-the-session-record).
+Product code which was written for such a defect without that test is taken
+out before the code is committed for good and pushed.
 
-A defect which has shown itself, in a failed gate or test or as an error in a
-run's logs, is already reproduced: find its cause and fix it
-[before the push](fork-maintenance/docs/runbooks/publish-develop.md#no-known-defect-is-left-behind).
+This limit concerns product code, which only case commits change. Fork tests,
+the harness, tooling and documents are corrected directly under the rules
+above. Adapting a case to a moved upstream base so that it keeps its proven
+behavior, and removing what upstream now provides, is not the fix of a defect.
 
 ## Implementation discipline
 
 Use the scoped [mypy gate](fork-maintenance/docs/runbooks/typecheck.md) for its
-explicit downstream-owned modules and their type contracts. Do not type-check
+explicit downstream-owned modules and their type contracts. The gate is
+inactive while its scope is empty. Do not type-check
 the entire upstream project, suppress a global baseline, or repair unrelated
 upstream typing. Report the actual checked scope; static checks never replace
 native regressions or the mandatory complete live suite.
@@ -431,7 +475,9 @@ PR discussions and resulting changes in the canonical upstream repository;
 our fork's history alone is not a substitute.
 
 This is the mandatory design rule for every new, changed or reassessed product
-case, including fixes discovered during testing. Apply it before choosing and
+case, including fixes discovered during testing. Whether a defect may be fixed
+at all is decided first, by [test ownership and defects](#test-ownership-and-defects).
+Apply this rule before choosing and
 implementing a solution; repeat the affected analysis after a material design
 change and before candidate freeze. Treat Xpra as one project: resolving the
 reported symptom or passing a regression does not establish that the patch is
@@ -492,6 +538,10 @@ Work on one atomic behavior at a time. Preserve unrelated user changes and
 remotes. Never reset, clean, or switch a non-clean checkout automatically.
 Run `git diff --check` on every change before committing it to its case and
 use the lint configuration from the source embedded in current `develop`.
+
+Tracked files, commit messages and published texts never name or link a
+product which embeds this fork. Write "the parent product", and describe its
+runs as end-to-end tests.
 
 Every new source or test file introduced by a case commit must carry
 `Copyright (C) <current-year> kogeler` using that file's native comment syntax.
@@ -658,7 +708,9 @@ An explicit upstream refresh first completes an incremental manual
 review-and-implementation pass after the rebase has replayed the case commits.
 Review one case, immediately implement its justified changes and necessary
 cross-case repairs in the case commits, re-review, and save an input-bound
-checkpoint before taking the next case. Persist findings and exact resume
+checkpoint before taking the next case. A defect which this review finds only
+in the code is not such a change
+([rule](#a-defect-visible-only-in-the-code-is-not-fixed)). Persist findings and exact resume
 actions while working; do not defer implementation until the whole queue has
 been reviewed. Preserve regression
 ownership, then review the resulting composition before any Xpra, quarantine,
@@ -710,7 +762,8 @@ dependent/composed tests; exercise native, compiled and compatibility modes
 according to the changed boundary. Start the live loop early.
 Full upstream unit suites are not a prerequisite
 for live diagnosis or acceptance.
-Stop escalation at the first unexplained failure and investigate its owner.
+Stop escalation at the first unexplained failure and investigate its owner
+under [test ownership and defects](#test-ownership-and-defects).
 
 Do not automatically run the full upstream matrix or rebuild unchanged DEB
 artifacts after an intermediate correction. Live uses the matching exact
@@ -720,8 +773,9 @@ missing or invalidated final gates. The full queue/rebase acceptance still
 requires clean controls/quarantine, focused/native and full fork-control checks,
 all three full upstream legs, both DEB builds and all nine complete-stack live
 profiles. Reuse exact valid development evidence rather than
-rerunning it merely because the phase changed. A newly found defect returns
-its owner to the development loop before affected final jobs are rescheduled.
+rerunning it merely because the phase changed. A defect which
+[showed itself](#a-defect-which-showed-itself-is-fixed) returns its owner to
+the development loop before affected final jobs are rescheduled.
 
 The fixed `live-xpra-hardware` gate uses `APPLICATION=hardware`,
 `ENCODING=h264`, `H264_CLIENT_POLICY=adaptive-alpha`,
@@ -1024,8 +1078,8 @@ commits, case directories, or unrelated Podman objects.
   This includes the refresh runbook's local `develop` rebase onto existing
   local `master` with conflict continuation or abort.
 - Control commits follow the operator's instructions. Without one, control
-  work stays uncommitted for review; it survives every case rewrite through
-  `--autostash`. Every other Git mutation requires an explicit operator
+  work stays uncommitted for review; it survives `develop-squash` and
+  `case-drop` through `--autostash`. Every other Git mutation requires an explicit operator
   request; the operator performs it directly or delegates it to the agent.
 - Every commit the agent creates or replays is unsigned: pass
   `-c commit.gpgsign=false` to that one Git command (`commit`, `rebase`,
@@ -1041,8 +1095,9 @@ commits, case directories, or unrelated Podman objects.
 - Neither case work nor refresh authorizes a preservation commit, a revert
   commit for a case, another branch or a worktree, a fetch, branch switch,
   local-master update, remote/configuration change, or publication.
-- The agent never pushes. Any case rewrite changes `develop` history, so the
-  operator publishes `develop` with `--force-with-lease` whenever needed
+- The agent pushes only on the operator's explicit command for that push. Any
+  case rewrite changes `develop` history, so `develop` is published with an
+  exact-SHA `--force-with-lease`
   ([publication runbook](fork-maintenance/docs/runbooks/publish-develop.md)).
 - The scheduled `master-sync.yml` service identity may fast-forward only the
   existing fork `master` ref; agent dispatch requires an explicit request.

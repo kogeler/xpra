@@ -170,8 +170,10 @@ git switch --no-track -c develop refs/remotes/origin/master
 ```
 
 After the operator prepares local `master` and invokes the refresh runbook,
-stay on the clean `develop` (commit or discard every change first; the rebase
-refuses a dirty tree) and rebase it onto that existing local branch in the
+stay on the clean `develop` (the rebase refuses a dirty tree; existing changes
+are handled as the
+[clean local rebase boundary](upstream-refresh.md#clean-local-rebase-boundary)
+requires, never committed or discarded merely to pass) and rebase it onto that existing local branch in the
 checkout:
 
 ```bash
@@ -212,9 +214,9 @@ make -C fork-maintenance stack-check STACK=develop
 ```
 
 A rebase, like any other case rewrite, replaces commits that may already be
-published. The operator later publishes the reviewed branch with the exact-SHA
+published. The reviewed branch is later published with the exact-SHA
 `--force-with-lease` procedure in [`publish-develop.md`](publish-develop.md);
-the agent never pushes.
+the agent pushes only on the operator's explicit command for that push.
 
 For ordinary work on the unchanged embedded base, do not switch branches or
 rebase onto a new base. Use `isolated-start-check` and the case-commit flow in

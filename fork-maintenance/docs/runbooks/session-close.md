@@ -93,7 +93,9 @@ content; HTML comments do not count. Write what saves the next agent time:
 - **Verification**: one line per gate with its outcome; remaining or failed
   gates. Named runs are deleted by the close, so record conclusions only;
 - **Next time**: where to start, useful commands and oracles, pitfalls, open
-  risks and follow-ups.
+  risks and follow-ups. A defect seen only in the code and not reproduced is
+  recorded here with what was tried
+  ([rule](../../../AGENTS.md#a-defect-visible-only-in-the-code-is-not-fixed)).
 
 Never paste logs, reports, JSON results, screenshots or diff bodies. Quote at
 most a few lines of a signature. Keep durable architecture in the case README,
