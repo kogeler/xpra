@@ -45,7 +45,10 @@ The active case commits, in stack order, are:
 
 The quarantine duty case is currently active: it skips two tests of the
 upstream `unit.auth.auth_email_test` module in all three legs (see
-[`upstream-test-quarantine`](cases/upstream-test-quarantine/README.md)). When
+[`upstream-test-quarantine`](cases/upstream-test-quarantine/README.md)).
+Upstream tests which arrive broken are quarantined, never repaired; our own
+tests are never left broken or flaky
+([test ownership and defects](../AGENTS.md#test-ownership-and-defects)). When
 inactive, the permanent scaffold retains its manifest and description without
 a commit: empty module, gate and test lists, not selectable, ready for future
 clean-source-proven upstream failures. Never delete this infrastructure when all tests pass or restore

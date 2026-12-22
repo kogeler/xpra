@@ -101,8 +101,9 @@ The directive is sufficient authorization for the whole local pass:
   rather than accumulating a whole-queue read-only review;
 - review the quarantine, finish regression migrations and review the resulting
   composition before any runtime test;
-- repair any discovered case, control, test, package/live harness, contract,
-  documentation, or runbook defect in the same uninterrupted pass, without
+- repair any discovered case, control, fork test, package/live harness,
+  contract, documentation, or runbook defect in the same uninterrupted pass
+  under [test ownership and defects](#test-ownership-and-defects), without
   restarting still-valid expensive gates unless their frozen semantic inputs
   changed;
 - run all required clean controls, quarantine, focused/native and fork-control
@@ -339,6 +340,77 @@ one-to-one case directories and commits, dependencies before their consumers,
 and every `case-check`, `stack-check`, and `ci-layout-check`. These proofs are
 in-memory merges; they never check out another tree or create a branch. A case
 commit which fails them is reworked, not forced.
+
+## Test ownership and defects
+
+This section is the single canonical rule; other fork documents link to it.
+Before touching a test, establish whose it is: a file or a line present in the
+embedded source (`git show <base>:<path>`) belongs to upstream, everything the
+case commits and `fork-maintenance/` add belongs to the fork.
+
+### Upstream tests
+
+The fork does not repair upstream tests. There are exactly two situations:
+
+1. **The test is already red on the clean embedded source.** It arrived
+   broken. Its module goes into `upstream-test-quarantine` through the
+   [quarantine runbook](fork-maintenance/docs/runbooks/test-quarantine.md) and
+   is otherwise left alone, however obvious its repair looks. The operator's
+   standing instruction covers this admission; no separate scope is needed.
+2. **The test is green on the clean embedded source and red with a case.** The
+   case changed what it checks. An existing line of the test may be changed
+   only in that case's commit, only within the behavior which that case
+   changes, and only after all of this is established:
+   - the test is green on the clean source and turns red because of a named
+     production hunk of this case, not because of another case, the runner or
+     the environment;
+   - the test exercises exactly the function which the case changes, and the
+     line being changed states the behavior which the case replaces on purpose
+     (or its fixture lacks what the new production code really uses);
+   - the adapted test still checks the same property for every behavior the
+     case keeps, and it fails when the case's change is wrong.
+
+   When the red test shows a behavior which the case was not meant to change,
+   the case is wrong: correct the case, not the test. Making a failure
+   disappear is never a reason to edit an upstream test.
+
+A case may add its own test methods, imports and fixtures to an upstream test
+module; those additions are fork tests. The case README lists every changed
+upstream test line with the production change which requires it.
+
+### Fork tests
+
+Our regressions, native gates, harness tests, live fixtures and oracles mostly
+check our own patches, and they are never left broken or flaky: not at a
+commit, a push, a handoff or between two stages of a task. A test which failed
+once and passed on repeat is a flaky test with an unexplained cause. Reproduce
+it, find the cause, then fix what is at fault:
+
+- **the test does not reproduce the real behavior**: correct it so that it
+  does what the real application, client or compositor does. Never fit it to
+  the result by a wider tolerance, a sleep, a retry, a skip or a removed
+  assertion;
+- **the test shows a defect of one of our patches**: fix that patch atomically
+  in its own case commit (fixup plus `develop-squash`, which recreates the
+  commit), one case at a time;
+- **the test shows a defect which no case owns**: add a new case for it with
+  its own evidence and develop it by the normal case rules.
+
+### A defect is fixed only after a live test reproduces it
+
+A defect which is visible only in the code (found by reading, review or static
+analysis) is not fixed. Without a reproduction we may misread how the code
+works and repair what needs no repair. First write a live test which proves
+that the defect is reachable, visible, and disturbs the real use of the
+product: a real client and server, the user's action, and a check which fails
+because of this defect. A unit test, a mock or a synthetic probe is not that
+proof. Only then fix it, in the owning case or in a new one, and keep the live
+test as its gate. If the live test does not reproduce it, change no product
+code and record what was tried.
+
+A defect which has shown itself, in a failed gate or test or as an error in a
+run's logs, is already reproduced: find its cause and fix it
+[before the push](fork-maintenance/docs/runbooks/publish-develop.md#no-known-defect-is-left-behind).
 
 ## Implementation discipline
 
@@ -606,7 +678,8 @@ suite must pass in one
 complete `make -C fork-maintenance live-all STACK=develop RUN=<fresh-prefix>`
 pass. Reach it through the live loop in `fork-maintenance/docs/runbooks/live-tests.md`
 and never rerun the whole set to test a fix: when a gate fails, find the
-problem, fix it (code or test, from evidence), and continue from that same gate
+problem, fix it (our code or our test, from evidence, see
+[test ownership and defects](#test-ownership-and-defects)), and continue from that same gate
 with `live-all ... FROM=<gate>` under the next fresh prefix, until the last gate
 passes. Then run one complete pass from the first gate; if a gate fails, fix
 it, continue from it the same way, and finish with another complete pass,

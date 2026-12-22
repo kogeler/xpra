@@ -141,6 +141,12 @@ which native, compiled, compatibility or live check closes them. A mocked
 setter is not native state, and a native unit test is not a transported
 application. Reused upstream tests need the same durable boundary explanation.
 
+When the case changes existing lines of an upstream test, list each changed
+test with its old and new expectation, the production change which requires
+it, and the result of the unchanged test on the clean source (green) and with
+the case (red). A changed line which cannot be explained this way is reverted
+([test ownership](../../../AGENTS.md#test-ownership-and-defects)).
+
 ### Durable live or package boundary
 
 Identify the actual fixture, input stimulus, endpoint route and acceptance

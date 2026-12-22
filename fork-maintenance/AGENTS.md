@@ -211,6 +211,18 @@ For integration diagnosis, the `develop` checkout itself is the complete
 stack; for acceptance use the embedded-source runners with `STACK=develop`.
 Never fold several cases into one case commit.
 
+Whose test it is decides what may be done with it; the canonical rule is
+[test ownership and defects](../AGENTS.md#test-ownership-and-defects). In short:
+
+- an upstream test which is red on the clean source goes into the quarantine
+  and is not repaired;
+- an existing line of an upstream test changes only in the commit of the case
+  whose deliberate behavior change it describes, never to remove a failure;
+- fork tests are never left broken or flaky: correct the test to reproduce the
+  real behavior, or fix the defect it shows in its case commit or a new case;
+- a defect visible only in the code is not fixed before a live test
+  reproduces it.
+
 All known upstream-only test failures belong in
 `upstream-test-quarantine`, never in a production case. A quarantine addition
 requires a clean-source reproduction in every affected matrix leg. After each
@@ -225,7 +237,8 @@ quarantine commit only after it has no remaining failing-leg assignment.
 Resolve every stale or newly failing leg before the patched full matrix is
 accepted.
 
-No duty is currently active. Preserve `cases/upstream-test-quarantine/` with
+The case README states whether a duty is currently active. While none is,
+preserve `cases/upstream-test-quarantine/` with
 its README and manifest as the inactive scaffold: no
 `Fork-Case: upstream-test-quarantine` commit, empty `quarantine.modules`, empty
 gate lists and an empty `tests.list`, so it is not selectable. Activation fills
@@ -234,7 +247,7 @@ test files. Never delete this infrastructure or its supporting gates/runbook
 because the module union is empty. Deactivate obsolete assignments through
 [`docs/runbooks/test-quarantine.md`](docs/runbooks/test-quarantine.md)
 (`case-drop`, then empty the lists again), not the production-case deletion
-flow. Record reassessment as not applicable, skip inactive case-specific
+flow. While inactive, record reassessment as not applicable, skip its case-specific
 commands and keep every production and final matrix gate. Do not restore
 retired skips.
 

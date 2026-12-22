@@ -224,7 +224,9 @@ appears, and the walk continues from that gate:
 
 1. **Walk.** Start `live-all` under a fresh prefix. When a gate fails, stop
    there: read its evidence, decide from evidence whether the product or the
-   test is at fault (a failing gate is never a handoff), fix it, and prove the
+   test is at fault (a failing gate is never a handoff, and a pass on repeat
+   explains nothing), fix it under
+   [test ownership and defects](../../../AGENTS.md#test-ownership-and-defects), and prove the
    fix offline first (its focused/unit test, and for an oracle change a replay
    on the retained evidence of the failed run). Then remove the failed member
    and continue from the same gate under the next fresh prefix:
@@ -238,6 +240,9 @@ appears, and the walk continues from that gate:
    continuation goes on to the following gates. Keep walking until the last
    gate (`live-rgb`) has passed. Record each failure, its classification, fix
    and continuation prefix in the session ledger.
+   Live fixtures and oracles are our tests. They do what a real application,
+   client and compositor do; they are never fitted to a result by a wider
+   tolerance, a longer sleep, a retry or a removed check.
 2. **Complete pass.** Once the walk has reached the end, every problem found so
    far is fixed. First satisfy the
    [required order and entry gate](validation.md#required-order-and-entry-gate):

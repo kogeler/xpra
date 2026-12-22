@@ -1002,7 +1002,9 @@ Do not keep a redundant case commit only because its tests or a live fixture
 are stored with it. A case whose commit Git dropped during the rebase has its
 whole change upstream; review it like every other case and retire it. A
 residual defect found in that review becomes a new case
-([add a case](case-commits.md#add-a-case)).
+([add a case](case-commits.md#add-a-case)) once a live test reproduces it; a
+defect seen only in the code is not fixed
+([rule](../../../AGENTS.md#a-defect-is-fixed-only-after-a-live-test-reproduces-it)).
 
 A test cannot be the reason to skip the decision until later. State a
 code-supported conclusion now and label its runtime verification as pending.
@@ -1698,8 +1700,10 @@ make -C fork-maintenance test-remove RUN=<cycle>-full-no-compat-01
 Review every status and complete log before its exact remove command. A foreign
 failure is not fixed or skipped in whichever production case happened to be
 under review. First reproduce its module on the exact clean source in the same
-leg and follow the already-authorized queue-wide quarantine procedure in
-`test-quarantine.md`.
+leg. Red there: the test arrived broken, follow the already-authorized
+queue-wide quarantine procedure in `test-quarantine.md` and do not repair it.
+Green there: one of our cases changed what it checks, follow
+[test ownership](../../../AGENTS.md#test-ownership-and-defects).
 
 ### Live preflight
 

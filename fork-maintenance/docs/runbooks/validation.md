@@ -94,7 +94,9 @@ still uses the loop below without imposing a new whole-queue refresh review.
    loop until code, tests and the oracle are stable. A negative live run can
    diagnose the next edit but cannot satisfy a positive gate. Stop escalation
    at an unexplained failure; isolate it rather than starting broader jobs in
-   the hope they explain it.
+   the hope they explain it. What may be changed to resolve it, the test, the
+   case or neither, follows
+   [test ownership and defects](../../../AGENTS.md#test-ownership-and-defects).
 
 Do not run all three full upstream legs or both DEB builds automatically after
 each edit, and never rerun the whole live set to test a fix. Live validation

@@ -2,7 +2,8 @@
 
 ## Scope
 
-The duty is currently inactive, but its infrastructure is permanent. Preserve
+The [case README](../../cases/upstream-test-quarantine/README.md) states whether
+the duty is currently active. Its infrastructure is permanent. Preserve
 `cases/upstream-test-quarantine/` with its manifest and README, and retain the
 supporting gates and this runbook. Never delete them because no upstream tests
 are broken. With no active assignments, record reassessment as not applicable
@@ -14,6 +15,12 @@ modules that are reproducibly non-green in the fork's frozen Ubuntu 26.04
 matrix. It may disable tests only. Never put a production workaround, a fork
 regression, or an unrelated cleanup in this case, and never hide a foreign
 failure inside a production case.
+
+The quarantine is for upstream tests which arrive broken, and it is the only
+thing the fork does with them: they are not repaired, whatever the size of the
+repair ([test ownership](../../../AGENTS.md#test-ownership-and-defects)). It is
+never for a fork test, and never for an upstream test which is green on the
+clean source and red only with our cases: that one shows what a case changed.
 
 Its slug and `kind = "test-quarantine"` are one reserved identity. No other
 case may adopt that kind, and `upstream-test-quarantine` may not be rewritten
@@ -66,7 +73,12 @@ Before adding a module:
 3. confirm that build/setup completed and that the failure belongs to the
    named module;
 4. compare the exact canonical Actions run when available;
-5. obtain explicit scope to quarantine rather than repair the foreign test.
+5. quarantine the module; do not repair it. The operator's standing instruction
+   covers a proven admission, so no separate scope is needed.
+
+A module which fails only sometimes on the clean source cannot satisfy the
+gates below, which require a reproducible failure. It is not repaired either:
+report it to the operator with the clean-source runs.
 
 Update the existing duty case; do not create one quarantine case per module.
 When it is inactive, do not call `case-new`: the directory already exists.
