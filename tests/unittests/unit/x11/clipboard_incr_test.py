@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 from unit.server_test_util import ServerTestUtil
 from xpra.os_util import OSX, POSIX
@@ -171,6 +172,13 @@ class X11ClipboardIncrTest(ServerTestUtil):
         self.assertNotIn("timed out", proc.stderr, f"a conversion timed out:\n{proc.stderr}")
         # a transfer which is retired properly takes its timer with it:
         self.assertNotIn("incremental data timeout", proc.stderr, f"an incremental transfer was left behind:\n{proc.stderr}")
+
+    def test_an_owner_which_does_not_set_the_size(self):
+        # `xclip` announces its incremental transfers with an empty property:
+        checks = CHECKS.replace('struct.pack("@L", total)', 'b""')
+        self.assertNotEqual(checks, CHECKS)
+        with patch.dict(globals(), CHECKS=checks):
+            self.test_a_concurrent_conversion_is_not_swallowed_by_an_incremental_one()
 
 
 def main():

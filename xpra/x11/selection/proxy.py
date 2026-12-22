@@ -599,7 +599,8 @@ class ClipboardProxy(ClipboardProxyCore, GObject.GObject):
                 if dtype == "INCR" and incr is None:
                     # start of an incremental transfer, extract the size
                     assert dformat == 32
-                    size = struct.unpack("@L", data)[0]
+                    # the size is only a hint, and `xclip` does not set it:
+                    size = struct.unpack("@L", data)[0] if data else 0
                     log("incremental clipboard data of size %s on %r", size, atom)
                     self.incr_transfers[atom] = IncrTransfer(size)
                     self.reschedule_incr_timer(atom)
