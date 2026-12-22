@@ -2,8 +2,8 @@
 # Copyright (C) 2026 kogeler
 """Ordinary Wayland programs, used the way a person uses them.
 
-`animation`, `movie`, `player` and `editor` are GTK3 windows, `game` and `game-fullscreen` are pygame (SDL2) programs.
-They are driven by real keys and record what they have drawn or received, never what the client should show.
+`animation`, `states`, `movie`, `player` and `editor` are GTK3 windows, `game` and `game-fullscreen` are pygame (SDL2)
+programs. They are driven by real keys and record what they have drawn or received, never what the client should show.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from time import monotonic_ns
 TITLE = "Xpra Live Program"
 PID_ARTIFACT = Path("/artifacts/program.pid")
 EVENTS_ARTIFACT = Path("/artifacts/program.jsonl")
-PROGRAMS = ("animation", "movie", "player", "editor", "game", "game-fullscreen")
+PROGRAMS = ("animation", "states", "movie", "player", "editor", "game", "game-fullscreen")
 SIZE = (320, 240)
 GAME_SIZE = (640, 480)
 VIDEO_HEIGHT = 360
@@ -29,6 +29,8 @@ LINE_X, LINE_Y, LINE_STEP, LINE_HEIGHT = 21, 400, 20, 50
 BOX = (420, 380, 200, 60)
 BACKGROUND = (30, 60, 90)
 BOX_COLOURS = ((0, 160, 0), (200, 0, 0))
+# what the user does to a window without its program, see `manage_window`:
+WINDOW_ACTIONS = ("maximize", "unmaximize", "fullscreen", "unfullscreen")
 # `large_text`, 29 characters each:
 PASTE_LINES = 80_000
 
@@ -49,6 +51,19 @@ class Events:
             "schema": 1, "seq": self.count, "monotonic_ns": monotonic_ns(), "event": name, **details,
         }, sort_keys=True) + "\n")
         self.count += 1
+
+
+def manage_window(action: str, xid: int) -> int:
+    """Ask the window manager of the client to do this, like its title bar, menu or key would."""
+    import gi
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("GdkX11", "3.0")
+    from gi.repository import Gdk, GdkX11
+
+    display = Gdk.Display.get_default()
+    getattr(GdkX11.X11Window.foreign_new_for_display(display, xid), action)()
+    display.sync()
+    return 0
 
 
 def noise(paint, seed: int, width: int, height: int) -> None:
@@ -109,7 +124,7 @@ def gtk_program(mode: str, events: Events) -> int:
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gdk, GLib, Gtk
 
-    width, height = SIZE if mode == "animation" else GAME_SIZE
+    width, height = SIZE if mode in ("animation", "states") else GAME_SIZE
     video_height = VIDEO_HEIGHT if mode == "player" else height
     state = {"frame": 0, "playing": mode != "player", "lines": 0}
     window = Gtk.Window(title=TITLE)
@@ -139,11 +154,40 @@ def gtk_program(mode: str, events: Events) -> int:
             events.record("frames", frame=state["frame"])
         return True
 
+    told: dict[str, object] = {}
+
+    def window_state() -> str:
+        flags = window.get_window().get_state()
+        if flags & Gdk.WindowState.FULLSCREEN:
+            return "fullscreen"
+        return "maximized" if flags & Gdk.WindowState.MAXIMIZED else "normal"
+
+    def record_state(*_args) -> None:
+        """What the program believes about its window, which decides what its buttons do."""
+        current = {"state": window_state(), "size": list(window.get_size())}
+        if told != current:
+            told.update(current)
+            events.record("state", **current)
+
+    def change_state(key: str) -> None:
+        if key == "m":
+            # the button in the title bar:
+            (window.unmaximize if window_state() == "maximized" else window.maximize)()
+        elif key == "f":
+            # F11:
+            (window.unfullscreen if window_state() == "fullscreen" else window.fullscreen)()
+        elif key == "n":
+            window.unmaximize()
+        elif key == "i":
+            window.iconify()
+
     def key_pressed(_window, event) -> bool:
         name = Gdk.keyval_name(event.keyval)
         if name == "Escape":
             events.record("exit")
             Gtk.main_quit()
+        elif mode == "states":
+            change_state(name)
         elif name == "p":
             state["playing"] = not state["playing"]
             events.record("playing" if state["playing"] else "paused", frame=state["frame"])
@@ -156,10 +200,20 @@ def gtk_program(mode: str, events: Events) -> int:
     area.connect("draw", draw)
     area.add_tick_callback(tick)
     GLib.timeout_add(250, report)
+    def ready() -> None:
+        events.record("ready", mode=mode, size=[width, height])
+        if mode == "states":
+            record_state()
+            window.connect_after("window-state-event", record_state)
+            window.connect_after("size-allocate", record_state)
+
     window.connect("key-press-event", key_pressed)
     window.connect("destroy", Gtk.main_quit)
+    if mode == "states":
+        # like a program which remembers how it was closed:
+        window.maximize()
     window.show_all()
-    GLib.idle_add(lambda: events.record("ready", mode=mode, size=[width, height]))
+    GLib.idle_add(ready)
     Gtk.main()
     return 0
 
@@ -202,8 +256,11 @@ def main() -> int:
         # for `xclip`, on the client:
         sys.stdout.write(large_text())
         return 0
+    if len(sys.argv) == 3 and sys.argv[1] in WINDOW_ACTIONS:
+        # also on the client:
+        return manage_window(sys.argv[1], int(sys.argv[2]))
     if len(sys.argv) != 2 or sys.argv[1] not in PROGRAMS:
-        print(f"usage: program_fixture.py {'|'.join(PROGRAMS)}|large-text", file=sys.stderr)
+        print(f"usage: program_fixture.py {'|'.join(PROGRAMS)}|large-text|{'|'.join(WINDOW_ACTIONS)} XID", file=sys.stderr)
         return 2
     mode = sys.argv[1]
     with PID_ARTIFACT.open("x", encoding="ascii") as stream:
@@ -212,7 +269,7 @@ def main() -> int:
     try:
         if mode == "editor":
             return editor_program(events)
-        return (gtk_program if mode in ("animation", "movie", "player") else pygame_program)(mode, events)
+        return (pygame_program if mode.startswith("game") else gtk_program)(mode, events)
     finally:
         events.stream.close()
 

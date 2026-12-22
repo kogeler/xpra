@@ -98,6 +98,61 @@ class ProgramVerdictTest(unittest.TestCase):
             "surface_fills_the_client_window", "first_picture_shown", "each_partial_update_shown",
         })
 
+    def test_states(self) -> None:
+        # what the program reports after each step, and the client window 5ns later:
+        sizes = {"normal": [320, 240], "maximized": [1600, 1200], "fullscreen": [1600, 1200]}
+
+        def follow(told: dict[int, dict] | None = None, shown: dict[int, dict] | None = None, first: int = 20) -> None:
+            events: list[dict] = [{"event": "ready", "mode": "states"}]
+            steps, state = [], "normal"
+            for index, (_by, action, expected) in enumerate(programs.STATE_STEPS):
+                window = {"state": expected, "size": sizes["normal" if expected == "minimized" else expected]}
+                if expected != "minimized":
+                    state = expected
+                events.append({"event": "state", "monotonic_ns": 200 + 10 * index, "state": state, "size": sizes[state],
+                               **(told or {}).get(index, {})})
+                steps.append({"action": action, "observed_ns": 205 + 10 * index,
+                              "window": {**window, **(shown or {}).get(index, {})}})
+            events.append({"event": "exit", "monotonic_ns": 900})
+            self.events(*events)
+            log = b""
+            for step, draws in zip([step for step in steps if step["action"] == "restore"], (first, 20)):
+                start, log = len(log), log + DRAW % WID * draws
+                step["restored"] = {"log_range": [start, len(log)]}
+            self.write("client.stdout", log)
+            self.write(programs.STATES_ARTIFACT, json.dumps(steps))
+        follow()
+        self.assertEqual(self.failed("program-states"), set())
+        # the program is not told that the user has left fullscreen:
+        left = programs.STATE_STEPS.index(("user", "unfullscreen", "normal"))
+        follow(told={left: {"state": "fullscreen"}})
+        self.assertEqual(self.failed("program-states"), {"program_told_every_state"})
+        follow(told={left: {"size": sizes["fullscreen"]}})
+        self.assertEqual(self.failed("program-states"), {"program_fills_the_window"})
+        # the second time, the program is not minimized:
+        follow(shown={len(programs.STATE_STEPS) - 2: {"state": "normal"}})
+        self.assertEqual(self.failed("program-states"), {"window_follows_every_step"})
+        # one update per second is all that a window which is still "minimized" for the server gets:
+        follow(first=2)
+        self.assertEqual(self.failed("program-states"), {"drawn_after_restore"})
+        steps = json.loads((self.root / programs.STATES_ARTIFACT).read_text())
+        self.write(programs.STATES_ARTIFACT, json.dumps(steps[:-1]))
+        with self.assertRaises(ValueError):
+            programs.evaluate("program-states", self.root, WID)
+
+    def test_client_window_state(self) -> None:
+        shown = "WM_STATE(WM_STATE):\n\t\twindow state: Normal\n_NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED"
+        maximized = ", _NET_WM_STATE_MAXIMIZED_VERT, _NET_WM_STATE_MAXIMIZED_HORZ"
+        for text, state in (
+                (shown, "normal"),
+                (shown + ", _NET_WM_STATE_MAXIMIZED_VERT", "normal"),
+                (shown + maximized, "maximized"),
+                (shown + maximized + ", _NET_WM_STATE_FULLSCREEN", "fullscreen"),
+                (shown.replace("Normal", "Iconic") + maximized, "minimized"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(programs.client_window_state(text), state)
+
     def test_gpu(self) -> None:
         self.write("server.stderr", "new surface image for window 3: DMABufImageWrapper(0x34325258:(0, 0, 640, 480, 32)\n")
         self.game("program-gpu")

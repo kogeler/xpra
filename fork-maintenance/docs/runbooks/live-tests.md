@@ -555,14 +555,15 @@ the whole verdict from the retained artifacts.
 | Scenario | Program and action | Must hold | Case |
 | --- | --- | --- | --- |
 | `program-minimized` | An animated window is minimized on the client for three seconds and then restored. | No update of it is sent while it is minimized, the application keeps drawing, updates resume, and the last picture is exact. | `wayland-window-unmap` |
-| `program-fullscreen` | A 640x480 game runs fullscreen: SDL scales its surface to the client's screen with a viewport. Two keys repaint one box. | The surface has the size of the client window, and the first picture and each repainted box appear at their scaled position. | `wayland-fullscreen-state`, `scaled-rgb-updates`, `wayland-damage-window-coordinates` |
+| `program-fullscreen` | A 640x480 game runs fullscreen: SDL scales its surface to the client's screen with a viewport. Two keys repaint one box. | The surface has the size of the client window, and the first picture and each repainted box appear at their scaled position. | `wayland-window-states`, `scaled-rgb-updates`, `wayland-damage-window-coordinates` |
+| `program-states` | A window which starts maximized is maximized, made fullscreen, minimized and restored, alternately with its own buttons and with the client's window manager. | After every step the client window has the expected state, the program knows the state and the size of that window, and after every restore its picture moves again. | `wayland-window-states`, `wayland-window-unmap` |
 | `program-gpu` | The same game in a window, with the encodings which `--minimal` selects: rgb, png and jpeg. | The window's GPU buffer reaches the client exactly, before and after each update. | `png-rgbx-pixels` |
 | `program-attach` | The client attaches, with its default video decoders, to a window which is already playing. The program then pauses. | The window was there before the codecs were loaded, video was used and no frame was rejected, the client shows at least a third of the frames which the program draws, and the last picture is exact. | `early-window-video-decoders` |
 | `program-video` | A player shows video, pauses, then draws ten lines which are one pixel wide. | Video was used, and every line is on the client. | `thin-updates-after-video` |
 | `program-paste` | `xclip` copies 2.3 MB of text on the client, Ctrl+V pastes it into a text editor. | The editor receives the whole text. | `x11-clipboard-incr-size` |
 
-`program-minimized`, `program-fullscreen` and `program-paste` use the strict RGB
-transport. The others take their encodings from the `programs` block of
+`program-minimized`, `program-fullscreen`, `program-states` and `program-paste`
+use the strict RGB transport. The others take their encodings from the `programs` block of
 [`live-cli.yml`](../../live-cli.yml): `pictures` is what `--minimal` selects
 without an `--encodings` option, and `video` is software x264 and OpenH264 with
 WebP and RGB, so that no scenario depends on a hardware encoder. `attach` is
@@ -579,6 +580,14 @@ seconds, and the number of its changes is compared with the number of frames
 which the program has drawn meanwhile. A picture which never
 matches fails its check, and the remaining scenarios still run, so one run
 reports the verdict of every program.
+
+`program-states` follows the list `STATE_STEPS` of `programs.py`. Its program
+decides from the state which it has been told, like a title bar button or F11,
+so an application which is not told the truth does the wrong thing at the next
+step. A step which does not reach its state within five seconds is recorded as
+it is, and the next one follows; the report keeps the state of both sides after
+every step. The user's actions go through the client's window manager, with the
+messages which a title bar or a task bar sends.
 
 ## RGB control
 
