@@ -211,7 +211,6 @@ lint:
 
 typecheck:
 	@"$(MYPY_PYTHON)" tools/typecheck.py
-	@"$(MYPY_PYTHON)" infra/typecheck/test_contract.py
 
 contributor-tests:
 	@$(PYTHON) tools/test_contrib.py

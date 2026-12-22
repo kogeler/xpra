@@ -9,15 +9,21 @@ run mypy across the upstream project, maintain a global error baseline, add
 blanket ignores, or repair unrelated upstream typing to obtain a green check.
 This uses mypy's documented [explicit file scopes and import handling](https://mypy.readthedocs.io/en/stable/running_mypy.html).
 
-The initial strict scope is `xpra/server/source/queued_packet.py`, the real
-mixed clipboard/draw queue narrowing function. It accepts sequences rather than
-assuming `Packet`, and only draw packets gain typed accessors. This is useful
-but deliberately partial coverage: the rest of the case commits, dynamic
-mixin interfaces, GI/Cython bindings and OpenGL code are **not** claimed to be
-type-checked. In particular, ndarray truth-value errors, event ordering and
-cleanup races still need real regression/native/live tests.
+The scope is currently empty: no case owns a typed module, so the gate is
+inactive. `make -C fork-maintenance typecheck` then fails closed and says so.
+It is not a required gate in that state and no result is reported for it. The
+infrastructure stays, like the inactive quarantine scaffold: the wrapper, its
+configuration, the pinned tool version and the offline control-plane tests.
 
-Create the separate tool environment, then check the checkout:
+Activate the gate by naming explicit files of a case commit in `files`. A
+scoped module must be a small production boundary which can be checked
+strictly. This is deliberately partial coverage: the rest of the case commits,
+dynamic mixin interfaces, GI/Cython bindings and OpenGL code are **not**
+claimed to be type-checked. In particular, ndarray truth-value errors, event
+ordering and cleanup races still need real regression/native/live tests.
+
+While a scope is active, create the separate tool environment, then check the
+checkout:
 
 ```bash
 python3 -m venv .artifacts/fork-maintenance/venvs/typecheck
@@ -37,13 +43,16 @@ and `HEAD` identities. It modifies no file in the checkout. A missing file or
 tool is a failure, not a skip.
 `MYPY_PYTHON=/absolute/path/to/python` may select an existing matching environment.
 
-The command also runs a negative control using mypy's shadow-file facility
-against the actual module: restoring `packet.get_type()` before narrowing must
-fail with `attr-defined`. It does not modify the checkout or installed code.
-Changing the function requires maintaining this non-vacuous control.
-The ordinary offline `check` also exercises scope ownership, dirty product
-paths, missing/unsafe source paths, input mutation and mypy failure
-propagation without requiring the optional typecheck environment.
+A scope is admitted together with a negative control: a script beside the
+configuration which uses mypy's shadow-file facility against the actual
+module, restores the mistake which the types are meant to reject, and requires
+mypy to fail on it. Add its invocation to the `typecheck` target. The control
+does not modify the checkout or installed code, and changing the module
+requires maintaining it.
+The ordinary offline `check` also exercises scope ownership, the empty scope,
+the real configuration, dirty product paths, missing/unsafe source paths,
+input mutation and mypy failure propagation without requiring the optional
+typecheck environment.
 
 Expand the explicit scope only when the real implementation can be checked
 without upstream-wide repairs or untyped stand-ins. Do not report success for
