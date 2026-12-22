@@ -18,4 +18,5 @@ required_gates = [
   "live-x11-clipboard",
   "live-xpra-detach",
   "live-xpra-transport-loss",
+  "live-wayland-programs",
 ]
