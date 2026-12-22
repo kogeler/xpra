@@ -129,7 +129,6 @@ not change the syscall policy. It does not modify the encoder or common open hel
 encoder contexts remain independently owned and are not decode-thread consumers.
 There is no case dependency. Server-side encoder publication stays with
 upstream's `WindowVideoSource`; it does not own client VA displays.
-The packet error and shutdown cases likewise retain their distinct boundaries.
 
 Live image build/filter verification and test-image dependencies are shared
 control inputs, not installed product changes. Queue composition must still
