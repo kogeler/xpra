@@ -68,14 +68,23 @@ main thread, where the `hello` already does the same.
 
 The commit changes the three decorators, adds a row to the handler table of
 `docs/Usage/Seccomp.md` and one test to the upstream module
-`unit.server.subsystem.encoding_test`. No dependency. It does not replace
-`window-encoder-registry-rebuild`: that case protects the encode thread's
-lookups from a rebuild, whichever thread runs it.
+`unit.server.subsystem.encoding_test`. No dependency.
 
 ## Commit scope and non-goals
 
 The packets, `init_encoders()` and the way the encode thread is started are
 unchanged.
+
+`init_encoders()` empties the registry before it fills it again, so a frame
+which the encode thread looks up in between would be dropped with `no encoder
+found`. The fork used to hold a lock there; upstream declined it
+(Xpra-org/xpra#5218), and with this case and without that lock the loss could
+not be reproduced: no frame was dropped in 750 attaches to eight windows which
+were all playing, with and without debug logging, nor by a client which
+repeated its configuration 5,800 times. By the
+[rule for such defects](../../../AGENTS.md#a-defect-visible-only-in-the-code-is-not-fixed)
+the lock was removed. A live gate which reports `failed to create data packet`
+with that message would be the missing evidence.
 
 ## Regression design and clean control
 
