@@ -22,8 +22,10 @@ def scoped_files(config: Path = CONFIG) -> tuple[str, ...]:
     parser = configparser.ConfigParser()
     parser.read_string(config.read_text(encoding="utf-8"))
     paths = tuple(value.strip() for value in parser["mypy"]["files"].split(","))
-    if not paths or len(set(paths)) != len(paths):
-        raise ValueError("typecheck requires nonempty unique explicit file scopes")
+    if paths == ("",):
+        raise ValueError("typecheck scope is empty: no case owns a typed module, so this gate is inactive")
+    if len(set(paths)) != len(paths):
+        raise ValueError("typecheck requires unique explicit file scopes")
     owned = {path for case in contrib.develop_map(contrib.REPOSITORY_ROOT).cases for path in case.paths}
     for path in paths:
         if path not in owned or not path.endswith(".py"):
@@ -32,12 +34,13 @@ def scoped_files(config: Path = CONFIG) -> tuple[str, ...]:
 
 
 def check() -> int:
+    # an inactive gate says so before it asks for its tool
+    paths = scoped_files()
     if importlib.metadata.version("mypy") != VERSION:
         raise ValueError(f"typecheck requires mypy {VERSION}")
     repo = contrib.REPOSITORY_ROOT
     # committed HEAD is the checked product: product paths must be clean
     state = contrib.isolated_start_check(repo)
-    paths = scoped_files()
     for path in paths:
         target = repo / path
         if target.is_symlink() or not target.is_file():
