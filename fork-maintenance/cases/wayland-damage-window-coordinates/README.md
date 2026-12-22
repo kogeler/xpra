@@ -61,8 +61,10 @@ to the position of subsurfaces, a few lines below.
 
 Popups refresh their whole window for every image and are not concerned. The
 damage is in buffer pixels: for a surface with a buffer scale or a viewport it
-is still not converted to window pixels, as before. Xpra's output has a scale
-of 1, and no such toplevel has been observed.
+is still not converted to window pixels, as in the source without the case.
+Xpra's output has a scale of 1, and no live test shows a visible effect, so
+the case does not change it
+([rule](../../../AGENTS.md#a-defect-is-fixed-only-after-a-live-test-reproduces-it)).
 
 ## Regression design and clean control
 
