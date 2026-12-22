@@ -23,7 +23,7 @@ Smallest sequences, each with a server started with `--backend=wayland`:
 | Action | Expected | Actual |
 | --- | --- | --- |
 | An SDL2 game starts fullscreen at 640x480 | its picture fills the screen | it is drawn in the top left corner |
-| The user leaves fullscreen with the window manager, then presses F11 in the application | fullscreen again | nothing: the application believes that it still is |
+| The user leaves fullscreen with the window manager, then presses F11 in the application | fullscreen again | nothing: the server takes the second request for leaving fullscreen |
 | The application restores a window which is not maximized | nothing changes | the window is maximized |
 | The application minimizes its window, the user restores it, the application minimizes it again | it is minimized | nothing |
 
@@ -89,8 +89,8 @@ and ignores it because it already has that state.
 then does nothing, and `commit()` applies the requested values together with
 the first `configure`. This is how a program starts maximized.
 
-**Minimized** is not a state for a Wayland application, only a request, and
-`xdg_toplevel` has none to take it back. Each request is sent to the clients,
+**Minimized** is not a state for a Wayland application: it can only ask for it,
+and is never told that the window was restored. Each request is sent to the clients,
 whatever the server remembers, because the user can have restored the window
 in the meantime.
 
