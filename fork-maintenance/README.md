@@ -42,7 +42,7 @@ The active case commits, in stack order, are:
 14. `png-rgbx-pixels`;
 15. `thin-updates-after-video`;
 16. `x11-clipboard-incr-size`;
-17. `wayland-fullscreen-state`;
+17. `wayland-window-states`;
 18. `early-window-video-decoders`.
 
 The quarantine duty case is currently active: it skips two tests of the

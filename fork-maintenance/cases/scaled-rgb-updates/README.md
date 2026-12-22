@@ -67,7 +67,7 @@ bounded by `validate_draw_options()`.
 The commit changes the two checks and adds one test to each of the upstream
 modules `unit.client.subsystem.window_draw_test` and
 `unit.client.backing_validation_test`. No dependency.
-`wayland-fullscreen-state` makes a fullscreen program keep on scaling its
+`wayland-window-states` makes a fullscreen program keep on scaling its
 surface after the first frame, and `wayland-damage-window-coordinates` makes the
 server send the later updates of a scaled window.
 

@@ -284,7 +284,7 @@ The currently retained active cases, in stack order, are:
 - `png-rgbx-pixels`;
 - `thin-updates-after-video`;
 - `x11-clipboard-incr-size`;
-- `wayland-fullscreen-state`;
+- `wayland-window-states`;
 - `early-window-video-decoders`.
 
 The quarantine duty case is currently active with one upstream module
