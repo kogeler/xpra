@@ -46,9 +46,8 @@ The active case commits, in stack order, are:
 The quarantine duty case is currently active: it skips two tests of the
 upstream `unit.auth.auth_email_test` module in all three legs (see
 [`upstream-test-quarantine`](cases/upstream-test-quarantine/README.md)).
-Upstream tests which arrive broken are quarantined, never repaired; our own
-tests are never left broken or flaky
-([test ownership and defects](../AGENTS.md#test-ownership-and-defects)). When
+What may be done with a failing test or a found defect is defined once, in
+[test ownership and defects](../AGENTS.md#test-ownership-and-defects). When
 inactive, the permanent scaffold retains its manifest and description without
 a commit: empty module, gate and test lists, not selectable, ready for future
 clean-source-proven upstream failures. Never delete this infrastructure when all tests pass or restore
@@ -152,9 +151,10 @@ directory with a schema-2 manifest template and README skeleton; its code and
 regression tests become one commit with the `Fork-Case: <slug>` trailer.
 Retire a case with `case-drop CASE=<slug>` and remove its directory in the same
 change. Runners test committed `HEAD`, so fold every edit into its case commit
-before starting one; uncommitted control work survives every rewrite through
-`--autostash`. Every rewrite changes `develop` history, which the operator
-publishes with `--force-with-lease`. See
+before starting one; uncommitted control work survives `develop-squash` and
+`case-drop` through `--autostash`. Every rewrite changes `develop` history,
+which is published with an exact-SHA `--force-with-lease` on the operator's
+command. See
 [`docs/runbooks/case-commits.md`](docs/runbooks/case-commits.md#everyday-operations).
 
 After the candidate is reviewed and frozen, run the complete offline
@@ -283,7 +283,8 @@ make -C fork-maintenance live-suite-check STACK=develop RUN=<fresh-prefix>
 ```
 
 Reach it through the [live loop](docs/runbooks/live-tests.md#the-live-loop-fix-and-continue-then-one-complete-pass):
-when a gate fails, fix it and continue from that gate with
+when a gate fails, fix it (under
+[test ownership and defects](../AGENTS.md#test-ownership-and-defects)) and continue from that gate with
 `live-all ... RUN=<next-prefix> FROM=<gate>` to the last gate instead of
 rerunning the whole set; then a complete pass, repeated the same way until one
 succeeds without a fix.
@@ -292,38 +293,18 @@ The nine required profiles are Zed RGB, adaptive-alpha Zed H.264, RGB detach,
 RGB transport loss, native-Wayland keymap, Vulkan hardware, OpenGL hardware,
 X11 clipboard and Wayland subsurface composition. The preceding per-profile
 commands are member lifecycle examples, not standalone acceptance of a case.
-Every client build also runs the installed clipboard adapter and mapped GL
-regressions. The subsurface profile retains its exact independent oracle.
+Every client build also runs the installed-package preflight of the X11
+clipboard adapter.
 
-Its two-parent, two-sibling
-native fixture binds repeated updates, move-without-attach, overlapping stack
-order, callback-gated continuous commits, destroy and detach repair, and
-same-surface reparenting to globally unique parent-wire draws and
-internal-source ACK ownership. Its schema-6 fixture stream and schema-3
-active/drain record require
-complete transactions while the producer is still running and exact queue,
-callback, and packet accounting after stop.
-Continuous commits require both a callback and a 50 ms cadence floor; the
-active observation must show later source progress and finish within five
-seconds of continuous-start, including packet collection, below the unchanged
-256-generation cap. The active packet frontier is fixed by the first primary
-inventory before the other streams are collected; the exact prefix and its
-single root-stage tail must match the final raw-packet ledger. Every later
-packet remains part of final drain and global accounting. A bounded initial-damage/map
-ledger retains every startup transaction and ordinary secondary packet;
-later counts advance from that exact drained history. Source commit/callback counts and
-immutable captured transaction counts are separate: pending damage may
-coalesce, but each captured transaction must complete and the final state must
-equal the last source commit. Both continuous buffers preserve every pixel
-outside the advertised 32x32 damage. An independent logical-pixel fixture
-oracle checks every retained raw packet crop before premultiplied source-over
-replay, then checks each complete client-window image; async source
-screenshots are not accepted as packet-correlated evidence. The upper child's
-native wrapper and WID remain stable across role detach and reparent. This live
-profile fixes Cairo rendering; the case's mapped real-Xvfb focused test owns
-deferred GTK OpenGL callback completion across backing replacement and close.
-Admission is checked before input freeze and replayed from the frozen
-validated-manifest snapshot before the runner starts;
+The subsurface profile runs a native fixture with two parent windows and two
+sibling subsurfaces through repeated updates, a move without attach,
+overlapping stack order, callback-gated continuous commits, destroy, detach
+and same-surface reparenting. It accepts only client windows which are exactly
+the composite computed from the fixture's own pixel patterns; see
+[native-Wayland subsurface composition](docs/runbooks/live-tests.md#native-wayland-subsurface-composition).
+This live profile fixes Cairo rendering. Admission is checked before input
+freeze and replayed from the frozen validated-manifest snapshot before the
+runner starts;
 clean-source and picture-fallback diagnostics cannot publish `PASS`.
 Admission alone is not proof that a gate ran or passed. Selection kind and
 evidence gates are explicit endpoint build-context provenance, so changing
@@ -386,7 +367,8 @@ skips. A newly passing assigned module must be removed from that leg; remove
 the module and its test-file change from the quarantine commit only when no
 gate still assigns it. A newly failing complement module must first be
 reproduced and then assigned to its exact affected leg before the patched
-matrix is accepted.
+matrix is accepted. The [upstream tests](../AGENTS.md#upstream-tests) rule
+decides what may enter the quarantine.
 
 When no duty is active, record the reassessment as not applicable and omit
 these three case commands. If the last assignment is obsolete, deactivate the
@@ -402,9 +384,10 @@ semantic inspection for those which do not, patched focused and native gates,
 every case-specific durable package boundary against the complete resulting
 stack including both real Ubuntu 26.04 and Debian 13 builds, all three
 complete upstream workflow legs, and all nine fixed positive complete-stack
-live profiles. A new upstream-suite failure enters the single
-quarantine only after the exact module reproduces on the clean rebased source
-in the same mode. Reassess changed quarantine inputs, stabilize the candidate,
+live profiles. A new upstream-suite failure is resolved under
+[test ownership and defects](../AGENTS.md#test-ownership-and-defects); it enters
+the single quarantine only after the exact module reproduces on the clean
+rebased source in the same mode. Reassess changed quarantine inputs, stabilize the candidate,
 then fill affected final gaps rather than restarting the whole matrix after
 each intermediate edit.
 
@@ -615,8 +598,10 @@ Case commits are the storage of case work: the agent creates, fixes up,
 squashes, drops and rebases them itself, always unsigned (see
 [commit authority](docs/runbooks/case-commits.md#commit-authority)). Control
 commits follow the operator's instructions; uncommitted control work is never
-automatically committed and survives every rewrite through `--autostash`. All
+automatically committed; it survives `develop-squash` and `case-drop` through
+`--autostash`, while `develop-rebase` requires a clean tree. All
 other Git operations are performed by the operator or explicitly delegated to
-the agent. The agent never pushes: after any case rewrite the operator
-publishes `develop` with `--force-with-lease`
+the agent. The agent pushes only on the operator's explicit command for that
+push: after any case rewrite `develop` is published with an exact-SHA
+`--force-with-lease`
 ([`docs/runbooks/publish-develop.md`](docs/runbooks/publish-develop.md)).

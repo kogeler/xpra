@@ -16,11 +16,11 @@ matrix. It may disable tests only. Never put a production workaround, a fork
 regression, or an unrelated cleanup in this case, and never hide a foreign
 failure inside a production case.
 
-The quarantine is for upstream tests which arrive broken, and it is the only
-thing the fork does with them: they are not repaired, whatever the size of the
-repair ([test ownership](../../../AGENTS.md#test-ownership-and-defects)). It is
-never for a fork test, and never for an upstream test which is green on the
-clean source and red only with our cases: that one shows what a case changed.
+The quarantine is the fork's whole treatment of an upstream test which is red
+on the clean source, as the root guide's
+[upstream tests](../../../AGENTS.md#upstream-tests) rule defines. Nothing else
+enters it: not a fork test, and not an upstream test which is red only with
+the fork's cases.
 
 Its slug and `kind = "test-quarantine"` are one reserved identity. No other
 case may adopt that kind, and `upstream-test-quarantine` may not be rewritten
@@ -73,12 +73,14 @@ Before adding a module:
 3. confirm that build/setup completed and that the failure belongs to the
    named module;
 4. compare the exact canonical Actions run when available;
-5. quarantine the module; do not repair it. The operator's standing instruction
-   covers a proven admission, so no separate scope is needed.
+5. quarantine the module without a separate request for scope; it is not
+   repaired.
 
-A module which fails only sometimes on the clean source cannot satisfy the
-gates below, which require a reproducible failure. It is not repaired either:
-report it to the operator with the clean-source runs.
+A module which fails only sometimes on the clean source is the same
+situation, but the gates below accept only a reproducible failure. Do not
+repair it: report it to the operator with the clean-source runs, as the root
+guide requires for
+[what cannot be fixed here](../../../AGENTS.md#a-defect-which-showed-itself-is-fixed).
 
 Update the existing duty case; do not create one quarantine case per module.
 When it is inactive, do not call `case-new`: the directory already exists.
@@ -183,7 +185,8 @@ Complete this reassessment after every upstream rebase even when the quarantine
 commit and every production case commit replayed without conflict. A new
 failure from the patched full matrix is not quarantine authority by itself:
 rerun the exact module on the clean rebased source in the same mode and admit
-it only when that control reproduces the same author-owned failure.
+it only when that control reproduces the same author-owned failure
+([upstream tests](../../../AGENTS.md#upstream-tests)).
 
 ## Deactivate the last assignment without deleting infrastructure
 

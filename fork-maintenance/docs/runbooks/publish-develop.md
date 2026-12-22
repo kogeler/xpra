@@ -3,8 +3,10 @@
 ## Authority
 
 The operator performs Git operations outside the case commits, or explicitly
-delegates them to the agent, who owns their correct execution; pushing is never
-delegated. Case commits are the storage of case work: the agent creates, fixes
+delegates them to the agent, who owns their correct execution. A push is
+delegated only by the operator's explicit command for that one push: the agent
+never pushes on its own initiative, as an implied step of another task, or
+because an earlier push was ordered. Case commits are the storage of case work: the agent creates, fixes
 up, squashes, drops and rebases them in the local `develop` itself
 ([commit authority](case-commits.md#commit-authority)). That includes the local
 `develop` rebase onto existing local `master` through the
@@ -17,8 +19,8 @@ Execute autonomous-upstream-refresh against the current fork master.
 It is not a shell command. Every case requires equally deep manual review;
 the older optional `PRIMARY_CASE=<slug>` spelling affects only starting order,
 never depth or scope. Fetch, branch preparation, remote configuration and
-preservation/result control commits need separate explicit requests. The
-operator pushes; the agent never pushes.
+preservation/result control commits need separate explicit requests, and so
+does every push.
 
 `develop` is the patched product itself: the upstream base plus control
 commits and one commit per case ([model](case-commits.md#model)). Only its
@@ -70,20 +72,11 @@ inherited newly active upstream workflow is a publication blocker.
 
 ## No known defect is left behind
 
-Before any push, including one the operator has already ordered, every problem
-which showed itself during the work is fixed: a failed gate or test, or an
-error in a run's logs. That a repeat passed, or that the defect is also present
-in the unmodified source, does not close it; it becomes a case with its own
-evidence. No fork test is published broken or flaky, and an upstream test which
-is red on the clean source is quarantined, not repaired
-([test ownership and defects](../../../AGENTS.md#test-ownership-and-defects)).
-When a problem cannot be fixed here (a defect owned by an external library,
-missing hardware), report it to the operator with a proposal before the push,
-never after it.
-
-A defect seen only in the code has not shown itself and does not block a push.
-It is not fixed either until a live test reproduces it; product code written
-for it without that test is taken out before the push.
+Before any push, including one the operator has already ordered, check the
+whole candidate against every part of the root guide's
+[test ownership and defects](../../../AGENTS.md#test-ownership-and-defects):
+upstream tests, fork tests, defects which showed themselves, and defects
+visible only in the code. A candidate which fails one of them is not pushed.
 
 ## Validation summary
 
@@ -130,8 +123,9 @@ always unsigned (`git -c commit.gpgsign=false ...`), following
 [`case-commits.md`](case-commits.md). No target or runbook creates a control
 commit automatically: a control commit requires an explicit operator request,
 including any proposed preservation commit before a rebase. Every rewrite
-(`develop-squash`, `case-drop`, `develop-rebase`) requires clean product paths
-and carries uncommitted control work through `--autostash`. Reviewed dirty
+(`develop-squash`, `case-drop`, `develop-rebase`) requires clean product paths.
+`develop-squash` and `case-drop` carry uncommitted control work through
+`--autostash`; `develop-rebase` refuses any uncommitted change. Reviewed dirty
 control work is handed off with `develop-check` outstanding. Preserve signing
 configuration unless changing it is explicitly requested.
 
@@ -142,7 +136,7 @@ any case rewrite, rerun `stack-check` and review the changed case commits with
 
 ## Explicit publication
 
-After review, the operator resolves the exact remote command. For the initial
+After review, resolve the exact remote command. For the initial
 publication its expected shape is:
 
 ```bash
@@ -166,9 +160,10 @@ git push \
 A lease mismatch stops publication and requires a fresh audit; do not override
 it. Plain `--force`, an unspecified lease, and merge-based upstream transfer
 are forbidden. Automation has no push target. The operator runs these
-commands; the agent never pushes.
+commands, or the agent does on the operator's explicit command for this push
+([authority](#authority)).
 
-After the operator pushes, a read-only audit may compare:
+After the push, a read-only audit may compare:
 
 ```bash
 git ls-remote --heads origin refs/heads/develop
