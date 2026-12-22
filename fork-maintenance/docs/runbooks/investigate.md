@@ -30,11 +30,10 @@ case commit (see [`case-commits.md`](case-commits.md#model)). Read the clean
 upstream version of a file with `git show <base>:<path>`, using the base the
 gate printed, and a case's own change with `case-show`.
 
-Complete the root guide's canonical
-[patch-design review](../../../AGENTS.md#patch-design-and-upstream-xpra-maintainer-alignment)
-before implementation, after the root guide's sources-of-authority reading. Record the first
-directly observed failing boundary, not a root-cause guess based on an older
-symptom. This runbook schedules the work; it does not restate the design policy.
+Follow [develop a case](case-review.md#develop-a-case), after the root guide's
+sources-of-authority reading. Record the first directly observed failing
+boundary, not a root-cause guess based on an older symptom. This runbook
+describes the commands; it does not restate the design policy.
 
 ## Create one case
 
@@ -89,7 +88,10 @@ case for it ([upstream tests](../../../AGENTS.md#upstream-tests)).
 
 ## Reassess an existing case
 
-Its code is already applied in the checkout. Inspect and check it first:
+The criteria are those of [`case-review.md`](case-review.md), which also says
+which procedure applies: the development of a change, a review which the
+operator has ordered, or an upstream refresh. Its code is already applied in
+the checkout. Inspect and check it first:
 
 ```bash
 make -C fork-maintenance case-show CASE=short-behavior-name
@@ -112,8 +114,9 @@ commit-message similarity alone; a proven replacement is retired with
 `case-drop` ([retire a case](case-commits.md#retire-a-case)).
 
 If existing tests do not observe the disputed path, improve the case-owned test
-or durable runner first. A copied test, temporary source rewrite, or one-off
-container command is diagnostic only.
+or durable runner first; in the first stage of a review that is a proposal, not
+an edit. A copied test, temporary source rewrite, or one-off container command
+is diagnostic only.
 
 ## Controls and unrelated failures
 

@@ -68,8 +68,8 @@ still uses the loop below without imposing a new whole-queue refresh review.
    by `develop-squash`); runners test committed `HEAD`, so commit before each
    named run. See [case commits](case-commits.md#everyday-operations).
 2. Map the changed behavior to its caller, resource owner, downstream consumers,
-   cleanup and policy boundaries under the root guide's
-   [patch-design review](../../../AGENTS.md#patch-design-and-upstream-xpra-maintainer-alignment).
+   cleanup and policy boundaries, and judge the resulting diff, under
+   [`case-review.md`](case-review.md).
    Establish a non-vacuous clean control before
    claiming a defect. For case-owned tests use `PATCH_MODE=tests-only`; missing
    APIs, a preflight rejection or an unrelated crash are not the expected
@@ -124,6 +124,25 @@ Replaying the commit in the rebase or inspecting it is not quarantine
 acceptance.
 Do not block independent reviewed production-case tests on unrelated quarantine
 results, or repeat them for an unrelated production-only edit.
+
+### Checks of one case
+
+When one case is finished, in development or as one case of a
+[review](case-review.md#stage-2-implement), steps 2 to 5 above must hold for it
+and for every case it touched:
+
+- `case-check` for each changed case, and `stack-check`;
+- the focused and native tests in both modes: `tests-only` fails for the
+  behavioral reason, `patched` passes;
+- the affected fork-control tests, when the harness, a manifest or the tooling
+  changed;
+- the live profile of the case and of every case whose files were touched, on
+  packages built from the changed source
+  ([runtime acceptance](#runtime-acceptance-represents-the-shipped-product)).
+
+This decides whether the next case can be taken; it accepts nothing. The
+complete offline `check`, the candidate freeze and the final acceptance below
+cover the whole series once, before its publication.
 
 ### Narrow test execution and its cost
 
@@ -257,7 +276,8 @@ before freeze, without waiting for another operator request.
 
 Freeze only after reviewing production source, tests, composed queue, native
 and compiled risks, relevant live fixtures/oracles, and package/build changes.
-The canonical root patch-design review must be complete for this candidate.
+Every changed case must have passed the
+[criteria](case-review.md#the-five-criteria) in its final form.
 An unresolved runtime oracle or a
 [defect which showed itself](../../../AGENTS.md#a-defect-which-showed-itself-is-fixed)
 means development continues.

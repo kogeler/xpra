@@ -109,9 +109,10 @@ canonical workflows are byte-identical disabled renames below
 
 ## Case workflow
 
-Start product design with the root guide's mandatory
-[patch-design review](../AGENTS.md#patch-design-and-upstream-xpra-maintainer-alignment), the
-single source for maintainer-aligned, project-wide patch analysis.
+Every new case, every change of one and every review follows
+[`case-review.md`](docs/runbooks/case-review.md), the single source for what a
+case may contain: the order of priorities, the five criteria, the constraints
+from the maintainer, and the steps of development and review.
 
 Use [development and final acceptance](docs/runbooks/validation.md). After each
 atomic edit, run its nearest real regression, affected upstream/case/dependency
@@ -548,6 +549,9 @@ queue-adaptation runbook, without fetching or updating `master`. See
 
 ## Documentation
 
+- [`docs/runbooks/case-review.md`](docs/runbooks/case-review.md): the one rule for
+  developing and reviewing a case: priorities, criteria with verdicts, tests,
+  live checks, the maintainer's constraints and the review record;
 - [`docs/runbooks/case-documentation.md`](docs/runbooks/case-documentation.md):
   mandatory case README structure, analytical depth and semantic review checklist.
 - [`CONTRACT.md`](CONTRACT.md): branch, case-commit, validation, and storage

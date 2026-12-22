@@ -29,15 +29,16 @@ the canonical test workflow at `.github/upstream-workflows/test.yml` (verified
 byte-for-byte against the workflow at the source boundary embedded in current
 `develop`), and `pyproject.toml`. Before changing the fork workflow, also read
 `fork-maintenance/CONTRACT.md`, the relevant runbook, and every selected
-`cases/<id>/case.toml`. Before changing a case, read
+`cases/<id>/case.toml`. Before changing or reviewing a case, read
+[`case-review.md`](fork-maintenance/docs/runbooks/case-review.md),
 [`case-commits.md`](fork-maintenance/docs/runbooks/case-commits.md), its
 `case.toml` and README, and its commit
 (`make -C fork-maintenance case-show CASE=<id>`).
 
-Every product patch also requires the
-[patch-design review](#patch-design-and-upstream-xpra-maintainer-alignment) below before
-implementation and before candidate freeze. That section is the single
-canonical rule; other fork documents link to it rather than restating it.
+[`case-review.md`](fork-maintenance/docs/runbooks/case-review.md) is the single
+canonical rule for the content of a case, its development and its review. It
+is applied before implementation, to the resulting diff, and again before
+candidate freeze; other fork documents link to it rather than restating it.
 
 Reading upstream material supplies technical context about APIs, build/test
 commands, dependencies, lint configuration, and source behavior only. It does
@@ -421,6 +422,10 @@ it, find the cause, then fix what is at fault:
   new case, developed by the normal case rules, including the two rules for
   defects below.
 
+A live check which is bound to the internals of an implementation that its case
+replaces is exchanged under the
+[rule for live checks](fork-maintenance/docs/runbooks/case-review.md#live-checks-of-a-case).
+
 ### A defect which showed itself is fixed
 
 A defect showed itself when a gate or a fork test failed because of it, or
@@ -468,62 +473,21 @@ native regressions or the mandatory complete live suite.
 
 ### Patch design and upstream Xpra maintainer alignment
 
+Every new, changed, reviewed or reassessed product case follows
+[`case-review.md`](fork-maintenance/docs/runbooks/case-review.md), including
+fixes discovered during testing. That runbook is the single canonical rule for
+what a case may contain, for developing it and for reviewing it: the order of
+priorities, the five criteria with their verdicts, the constraints taken from
+the maintainer's reviews, and the procedures. This guide does not restate them.
+Whether a defect may be fixed at all is decided first, by
+[test ownership and defects](#test-ownership-and-defects).
+
 Here **upstream** means the canonical
 [`Xpra-org/xpra` repository](https://github.com/Xpra-org/xpra), and **the main
-maintainer** means Antoine Martin (`totaam`). This rule concerns alignment with
-that upstream project's architecture and his technical review decisions, not
-the preferences of this fork's owner (`kogeler`) or its agents. Study issues,
-PR discussions and resulting changes in the canonical upstream repository;
-our fork's history alone is not a substitute.
-
-This is the mandatory design rule for every new, changed or reassessed product
-case, including fixes discovered during testing. Whether a defect may be fixed
-at all is decided first, by [test ownership and defects](#test-ownership-and-defects).
-Apply this rule before choosing and
-implementing a solution; repeat the affected analysis after a material design
-change and before candidate freeze. Treat Xpra as one project: resolving the
-reported symptom or passing a regression does not establish that the patch is
-architecturally appropriate or maintainable.
-
-1. **Understand the owning design.** Read the current surrounding code and
-   adjacent tests, then trace callers, consumers, state/resource ownership and
-   cleanup beyond the edited function and subsystem. Find existing solutions
-   to the same class of problem elsewhere in Xpra; identify the intended
-   extension point and which layer should own the correction.
-2. **Study the upstream maintainer's decisions.** Examine relevant maintainer-authored
-   commits and their follow-ups, plus related closed issues and PRs, including
-   accepted alternatives, rejected approaches and review comments. Prioritize
-   the main maintainer's explanations and previous feedback on our proposals.
-   Read the actual discussion and resulting code, not just titles, merge status
-   or an old patch. Record specific references and the technical constraints
-   they establish; do not invent a maintainer preference or imply approval.
-3. **Check project-wide consequences.** Follow the proposed change through
-   other callers/backends, client/server and subsystem boundaries, feature and
-   platform gates, codec discovery, configuration/defaults, compatibility,
-   threading, failure paths and shutdown, as applicable. Reconcile old feedback
-   with current code. Explain relevant unaffected paths and test blind spots;
-   do not limit the review to the reproducer or to files in the proposed diff.
-4. **Choose the smallest coherent correction.** Prefer the existing owner,
-   API and lifecycle mechanism. Compare plausible alternatives and justify
-   every production hunk, new state, lock, helper or abstraction by a demonstrated
-   requirement. Minimal means sufficient and correctly placed, not merely fewest
-   lines. Do not bundle independent fixes, speculative hardening, unrelated
-   refactors, formatting churn or new frameworks. Do not add preload tricks,
-   import-order dependencies, polling, application-specific workarounds or
-   build-only logic to the installed package; preserve pkg-config authority.
-   If an existing invariant already handles a path, reuse it instead of adding
-   a second mechanism. Necessary wider repairs require an explicit causal
-   explanation and appropriate atomic case ownership.
-5. **Review the resulting patch, not only the plan.** Re-read the complete
-   case diff in the composed project and ask whether it adds avoidable coupling,
-   duplicates existing machinery, changes unrelated behavior or makes later
-   maintenance harder. Address applicable prior review objections explicitly.
-   Put durable precedents, design choice, rejected alternatives and cross-project
-   effects in the case README's existing context/mechanism/ownership sections,
-   naming which relevant material was reviewed and which could not be; keep
-   searches, transient findings and dated observations in the session ledger.
-   An unresolved design objection does not pass the review merely because tests
-   are green. Upstream acceptance remains the maintainer's decision.
+maintainer** means Antoine Martin (`totaam`). The alignment concerns that
+project's architecture and his technical decisions, not the preferences of
+this fork's owner (`kogeler`) or its agents; our fork's history alone is not a
+substitute for reading his.
 
 Research uses only existing authority. When network access is permitted, look
 up the relevant public issues/PRs read-only; do not fetch, move the embedded
@@ -727,7 +691,11 @@ the server and client. Case-only, partial-stack and clean-endpoint live tests
 are forbidden, including newly developed fixtures. A scenario may target one
 behavior, but its running product must contain every active case commit. One
 commit per case and case-only unit/negative controls do not authorize isolated
-live runs. For validation of ANY case change, the entire ten-profile live
+live runs. An
+[ablation](fork-maintenance/docs/runbooks/case-review.md#diagnostic-runs)
+changes the stack in `develop` first and then runs all of it on both endpoints;
+it is a negative control which accepts nothing. For validation of ANY case
+change, the entire ten-profile live
 suite must pass in one
 complete `make -C fork-maintenance live-all STACK=develop RUN=<fresh-prefix>`
 pass. Reach it through the live loop in `fork-maintenance/docs/runbooks/live-tests.md`

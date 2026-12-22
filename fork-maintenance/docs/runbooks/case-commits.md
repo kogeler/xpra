@@ -57,6 +57,11 @@ See fork-maintenance/cases/<slug>/README.md.
 Fork-Case: <slug>
 ```
 
+The message is impersonal, like the upstream maintainer's own: it describes the
+code and the behavior, and the change in the imperative, without "I" or "we".
+It names no run, session or tool; how the defect was caught is in the case
+README.
+
 Agent commits are never signed and never name an agent (see
 [Agent commits](#agent-commits)). Other trailers may follow `Fork-Case`, but
 never an agent co-author. Every new
@@ -92,6 +97,9 @@ with `modules` and the three `quarantine*` gate lists; while it has no commit,
 all its lists stay empty (see [`test-quarantine.md`](test-quarantine.md)).
 
 ## Everyday operations
+
+What a case may contain and in which order it is developed or reviewed is
+defined in [`case-review.md`](case-review.md); this section holds the commands.
 
 Work in the `develop` checkout. Uncommitted control-path changes may stay in the
 tree: the rewriting commands below stash and restore them (`--autostash`).

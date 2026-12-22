@@ -270,6 +270,14 @@ Every case commit must satisfy all of these conditions; `case-check` and
 - the test-quarantine case requires all three clean `quarantine`,
   `quarantine-cython`, and `quarantine-no-compat` gates.
 
+Every new case, every change of a case and every review of one follows
+[`case-review.md`](docs/runbooks/case-review.md): each part of the production
+diff has a verdict on its necessity, owner, canon, neighboring paths and size.
+A part remains in the commit with the outcome "keep", as a recorded known
+divergence, or by a recorded decision of the operator; a part which waits for
+the operator's answer is named in the review record. `case-check` proves none
+of this.
+
 Every case commit, every change of a test and every decision to fix a defect
 is also bound by the root guide's
 [test ownership and defects](../AGENTS.md#test-ownership-and-defects). This
@@ -733,7 +741,10 @@ owner and final report bind the selected network-profile name.
 All ten live profiles require the complete current `STACK=develop` selection
 (every case commit) on BOTH endpoints. Case-only, partial-stack and
 clean-client/server live tests
-are prohibited, including new tests. Atomic case ownership identifies source
+are prohibited, including new tests. An
+[ablation](docs/runbooks/case-review.md#diagnostic-runs) changes the stack in
+`develop` first and then runs all of it on both endpoints; it is a negative
+control which accepts nothing. Atomic case ownership identifies source
 and regression responsibility, never a live selection. The frozen input and
 final report bind matching selection, resolution, source context and archive
 digests; tags alone are insufficient. Different distribution/role image IDs
@@ -1050,9 +1061,10 @@ only fixtures, not Xpra binaries, from build stages. Runtime/collection bind
 configured package versions, package-owned module paths/digests and active
 decode-policy evidence. A separate minimal Xpra build cannot accept a package.
 
-Product design follows the single canonical
-[patch-design review](../AGENTS.md#patch-design-and-upstream-xpra-maintainer-alignment) in the
-root guide. The validation phases below do not replace or duplicate that rule.
+The content of every case follows the single canonical
+[`case-review.md`](docs/runbooks/case-review.md). The validation phases below do
+not replace or duplicate that rule: passing gates do not make a part necessary
+or well placed.
 
 Validation has two phases governed by
 [`docs/runbooks/validation.md`](docs/runbooks/validation.md): development and
