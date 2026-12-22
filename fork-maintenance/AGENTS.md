@@ -721,7 +721,7 @@ No runbook implies authority for a control commit: control commits follow the
 operator's instructions, and uncommitted control work survives every rewrite
 through `--autostash`. Every other Git change is performed by the operator or
 by the agent on explicit operator instruction. That includes a push: the agent
-pushes only on the operator's explicit command for that push, and after any
+pushes only when the operator asks for it, and after any
 case rewrite `develop` is published with an exact-SHA `--force-with-lease`
 ([authority](docs/runbooks/publish-develop.md#authority)). Read-only
 inspection and the runners' private test indexes do not change host Git state.

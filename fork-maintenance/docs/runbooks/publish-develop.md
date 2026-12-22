@@ -3,10 +3,9 @@
 ## Authority
 
 The operator performs Git operations outside the case commits, or explicitly
-delegates them to the agent, who owns their correct execution. A push is
-delegated only by the operator's explicit command for that one push: the agent
-never pushes on its own initiative, as an implied step of another task, or
-because an earlier push was ordered. Case commits are the storage of case work: the agent creates, fixes
+delegates them to the agent, who owns their correct execution. The agent
+pushes when the operator asks for it, and does not push when the operator does
+not ask. Case commits are the storage of case work: the agent creates, fixes
 up, squashes, drops and rebases them in the local `develop` itself
 ([commit authority](case-commits.md#commit-authority)). That includes the local
 `develop` rebase onto existing local `master` through the
@@ -160,7 +159,7 @@ git push \
 A lease mismatch stops publication and requires a fresh audit; do not override
 it. Plain `--force`, an unspecified lease, and merge-based upstream transfer
 are forbidden. Automation has no push target. The operator runs these
-commands, or the agent does on the operator's explicit command for this push
+commands, or the agent does when the operator asks for it
 ([authority](#authority)).
 
 After the push, a read-only audit may compare:
