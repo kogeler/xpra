@@ -143,6 +143,6 @@ session ledger, not this README.
 ## Required validation
 
 Run tests-only and repaired focused controls, existing compression tests and
-the composed stack, native Wayland and all three full legs. Complete offline
+the composed stack and all three full legs. Complete offline
 oracle controls, both real DEB builds and the package-backed live loop, keeping
 recording enabled and ending in one full nine-profile pass with peer-log checks.
