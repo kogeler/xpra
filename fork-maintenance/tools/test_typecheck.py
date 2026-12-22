@@ -14,7 +14,7 @@ import typecheck
 
 class TypecheckScopeTest(unittest.TestCase):
     def test_only_explicit_case_commit_python_files_are_admitted(self):
-        owned = "xpra/server/source/queued_packet.py"
+        owned = "xpra/typed_module.py"
         mapping = SimpleNamespace(cases=(SimpleNamespace(paths=(owned,)),))
         with (
             tempfile.TemporaryDirectory() as raw,
@@ -27,6 +27,19 @@ class TypecheckScopeTest(unittest.TestCase):
                 config.write_text(f"[mypy]\nfiles = {files}\n", encoding="utf-8")
                 with self.subTest(files=files), self.assertRaises(ValueError):
                     typecheck.scoped_files(config)
+            config.write_text("[mypy]\nfiles =\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "inactive"):
+                typecheck.scoped_files(config)
+
+    def test_the_real_scope_is_inactive_or_owned_by_case_commits(self):
+        # a scope naming a file which no case commit owns any more must fail here
+        try:
+            paths = typecheck.scoped_files()
+        except ValueError as error:
+            self.assertIn("inactive", str(error))
+        else:
+            for path in paths:
+                self.assertTrue((typecheck.contrib.REPOSITORY_ROOT / path).is_file(), path)
 
 
 class TypecheckCheckoutTest(unittest.TestCase):
@@ -36,7 +49,7 @@ class TypecheckCheckoutTest(unittest.TestCase):
         self.context = ExitStack()
         self.addCleanup(self.context.close)
         self.repo = Path(self.context.enter_context(tempfile.TemporaryDirectory()))
-        self.path = self.repo / "queued_packet.py"
+        self.path = self.repo / "typed_module.py"
         self.path.write_text("# test-owned source\n", encoding="utf-8")
         self.context.enter_context(patch.object(typecheck.contrib, "REPOSITORY_ROOT", self.repo))
         self.version = self.context.enter_context(patch.object(
