@@ -22,12 +22,34 @@ from live_config import PROGRAM_SCENARIOS
 EVENTS_ARTIFACT = fixture.EVENTS_ARTIFACT.name
 INTERVALS_ARTIFACT = "program-intervals.json"
 PICTURES_ARTIFACT = "program-pictures.json"
+STATES_ARTIFACT = "program-states.json"
 MAX_EVENTS_BYTES = 256 * 1024
 MIN_SHOWN_DRAWS = 10
 # `movie` is captured as often as possible for `PICTURES_SECONDS`, and the client must show at least one
 # in `FRAMES_PER_PICTURE` of the frames which the program has drawn meanwhile:
 PICTURES_SECONDS = 5
 FRAMES_PER_PICTURE = 3
+# who acts on the window of `states`, what they do, and how the client shows it afterwards:
+# the program answers to keys, and decides from the state which it has been told
+STATE_STEPS = (
+    ("program", "start", "maximized"),
+    ("user", "unmaximize", "normal"),
+    ("program", "n", "normal"),
+    ("program", "m", "maximized"),
+    ("program", "m", "normal"),
+    ("user", "maximize", "maximized"),
+    ("program", "m", "normal"),
+    ("program", "f", "fullscreen"),
+    ("user", "unfullscreen", "normal"),
+    ("program", "f", "fullscreen"),
+    ("program", "f", "normal"),
+    ("user", "fullscreen", "fullscreen"),
+    ("program", "f", "normal"),
+    ("program", "i", "minimized"),
+    ("user", "restore", "normal"),
+    ("program", "i", "minimized"),
+    ("user", "restore", "normal"),
+)
 THIN_LINES = 10
 GAME_UPDATES = 2
 CLIENT_DRAW_RE = re.compile(rb"process_draw: .* for window +(?P<wid>[0-9]+), ")
@@ -54,6 +76,10 @@ SCENARIOS = {
     )),
     "program-fullscreen": ProgramScenario("game-fullscreen", (
         *COMMON_CHECKS, "surface_fills_the_client_window", "first_picture_shown", "each_partial_update_shown",
+    )),
+    "program-states": ProgramScenario("states", (
+        *COMMON_CHECKS, "window_follows_every_step", "program_told_every_state", "program_fills_the_window",
+        "drawn_after_restore",
     )),
     "program-gpu": ProgramScenario("game", (
         *COMMON_CHECKS, "gpu_buffer_used", "first_picture_exact", "each_update_exact",
@@ -161,6 +187,23 @@ def drawn_frames(events: list[dict[str, Any]], observed_ns: list[int]) -> int:
     return frames[-1] - frames[0] if frames else 0
 
 
+def client_window_state(xprop: str) -> str:
+    """How the window manager shows this window, from its `WM_STATE` and `_NET_WM_STATE`."""
+    if "window state: Iconic" in xprop:
+        return "minimized"
+    if "_NET_WM_STATE_FULLSCREEN" in xprop:
+        return "fullscreen"
+    if "_NET_WM_STATE_MAXIMIZED_VERT" in xprop and "_NET_WM_STATE_MAXIMIZED_HORZ" in xprop:
+        return "maximized"
+    return "normal"
+
+
+def program_window_state(events: list[dict[str, Any]], observed_ns: int) -> dict[str, Any]:
+    """What the program believed about its window at that time."""
+    told = [event for event in events if event["event"] == "state" and event["monotonic_ns"] <= observed_ns]
+    return {name: told[-1][name] for name in ("state", "size")} if told else {"state": "", "size": []}
+
+
 def capture_name(step: str) -> str:
     return f"program-{step}"
 
@@ -205,6 +248,28 @@ def evaluate(name: str, directory: Path, wid: int) -> dict[str, Any]:
             and same_picture(gtk_picture("animation", paused[0]["frame"], 0), picture("final")),
         })
         evidence["draws"] = draws
+    elif scenario.program == "states":
+        steps = json.loads((directory / STATES_ARTIFACT).read_text(encoding="utf-8"))
+        if [step["action"] for step in steps] != [action for _by, action, _state in STATE_STEPS]:
+            raise ValueError("the steps of the window states are incomplete")
+        told = [program_window_state(events, step["observed_ns"]) for step in steps]
+        # nothing tells a Wayland program that it is minimized:
+        shown = [(step["window"], state) for step, state in zip(steps, told) if step["window"]["state"] != "minimized"]
+        restored = [client_draws(client_log, step["restored"]["log_range"], wid)
+                    for step in steps if step["action"] == "restore"]
+        checks.update({
+            "window_follows_every_step": all(
+                step["window"]["state"] == state for step, (_by, _action, state) in zip(steps, STATE_STEPS)
+            ),
+            "program_told_every_state": all(window["state"] == state["state"] for window, state in shown),
+            "program_fills_the_window": all(window["size"] == state["size"] for window, state in shown),
+            "drawn_after_restore": min(restored) >= MIN_SHOWN_DRAWS,
+        })
+        evidence["steps"] = [
+            {"by": by, "action": action, "expected": state, "window": step["window"], "program": program}
+            for (by, action, state), step, program in zip(STATE_STEPS, steps, told)
+        ]
+        evidence["draws"] = {"restored": restored}
     elif scenario.program == "movie":
         captures = json.loads((directory / PICTURES_ARTIFACT).read_text(encoding="utf-8"))
         changes = picture_changes(captures["sha256"])
