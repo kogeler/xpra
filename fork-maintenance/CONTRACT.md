@@ -268,8 +268,22 @@ Every case commit must satisfy all of these conditions; `case-check` and
 - the test-quarantine case requires all three clean `quarantine`,
   `quarantine-cython`, and `quarantine-no-compat` gates.
 
-There may be at most one active test-quarantine case; currently there is none.
-Its directory is nevertheless permanent: never delete
+[Test ownership and defects](../AGENTS.md#test-ownership-and-defects) binds
+every case commit:
+
+- upstream tests are not repaired. One which is red on the clean embedded
+  source is quarantined; a production case changes an existing line of an
+  upstream test only when that test is green on the clean source and the line
+  describes behavior which this case changes on purpose. Its README names the
+  line's test and the production change which requires it;
+- fork tests, fixtures and oracles are never left broken or flaky. They
+  reproduce the real behavior; a defect they show is fixed in its own case
+  commit or becomes a new case;
+- product code is not changed for a defect visible only in the code. A live
+  test which reproduces its visible effect comes first and stays as its gate.
+
+There may be at most one active test-quarantine case; its README states the
+current assignments. Its directory is permanent: never delete
 `cases/upstream-test-quarantine/`, its manifest, README, or the supporting
 quarantine gates and runbook because all upstream tests pass. Inactive means:
 no `Fork-Case: upstream-test-quarantine` commit, and empty `dependencies`,

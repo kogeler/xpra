@@ -437,7 +437,8 @@ in the workflow YAML. See [`ci.md`](ci.md).
 
 ## Reassess quarantined upstream modules
 
-There is currently no active duty case. In that state record reassessment as
+The [case README](../../cases/upstream-test-quarantine/README.md) states whether
+a duty is active. While none is, record reassessment as
 not applicable and omit the case-specific commands below. Preserve its permanent
 case directory without a commit: the manifest with empty lists and commented
 gate entries, and the README; never delete the infrastructure when all tests
@@ -487,10 +488,17 @@ Stop escalation at the first unexplained failure. Inspect the affected module
 and surrounding source; matching upstream Actions output for the exact base
 and leg is technical diagnostic context, not a scheduling authority or a
 substitute for the current clean reproduction required for quarantine.
-Keep an unrelated failure out of the current production case. Admission to
-the single duty quarantine requires existing task authority (including the
-autonomous refresh directive) and a non-vacuous same-mode clean control; ask
-for scope only when that authority is absent.
+Then apply [test ownership](../../../AGENTS.md#test-ownership-and-defects):
+
+| Failing test | Clean source | Decision |
+| --- | --- | --- |
+| upstream's | red | Quarantine its module; never repair it. |
+| upstream's | green | A case changed what it checks. Find the case and the hunk. Correct the case, unless the failing line describes exactly the behavior which the case replaces on purpose; only then adapt that line, in that case's commit. |
+| ours | any | Never leave it broken or flaky. Correct the test when it does not reproduce the real behavior; otherwise fix the defect it shows, in its case commit or as a new case. |
+
+Admission to the single duty quarantine requires a non-vacuous same-mode clean
+control and no separate scope. A repeat which passes explains nothing: a
+failure is closed only by its cause.
 
 Use the narrowest supported control which observes the failure. The focused
 family rejects `PATCH_MODE=clean`, and the quarantine targets select only their
