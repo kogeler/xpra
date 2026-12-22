@@ -41,6 +41,7 @@ import podman_policy  # noqa: E402 - needs the tools-path bootstrap above
 import runtime_audit  # noqa: E402 - needs the tools-path bootstrap above
 import ssh_fixture  # noqa: E402 - preserve post-bootstrap import order
 import shutdown_fixture  # noqa: E402 - preserve post-bootstrap import order
+import programs  # noqa: E402 - preserve post-bootstrap import order
 from PIL import Image, ImageChops, ImageStat  # noqa: E402 - preserve post-bootstrap import order
 from profiles import (  # noqa: E402 - preserve post-bootstrap import order
     ALPHA_SCENARIOS,
@@ -280,7 +281,7 @@ CLIPBOARD_LIVE_CHECK_NAMES = (
     "client_survived_owner_changes",
     "reverse_policy",
     "event_sequence_exact",
-    "compositor_source_transitions_exact",
+    "compositor_source_transitions_fresh",
     "cross_peer_order_exact",
     "native_paste_input",
     "primary_burst_final_value",
@@ -349,6 +350,8 @@ HARNESS_INPUTS = (
     INFRA_ROOT / "wayland_clipboard_fixture.py",
     INFRA_ROOT / "x11_clipboard_fixture.py",
     INFRA_ROOT / "subsurface_fixture.c",
+    INFRA_ROOT / "programs.py",
+    INFRA_ROOT / "program_fixture.py",
     INFRA_ROOT / "xkb_xtest_driver.c",
     INFRA_ROOT / "virtual_pointer_device.c",
     INFRA_ROOT / "wlr-virtual-pointer-v1.xml",
@@ -391,6 +394,7 @@ BUILD_CONTEXT_INPUTS = (
     INFRA_ROOT / "wayland_clipboard_fixture.py",
     INFRA_ROOT / "x11_clipboard_fixture.py",
     INFRA_ROOT / "subsurface_fixture.c",
+    INFRA_ROOT / "program_fixture.py",
     INFRA_ROOT / "xkb_xtest_driver.c",
     INFRA_ROOT / "virtual_pointer_device.c",
     INFRA_ROOT / "wlr-virtual-pointer-v1.xml",
@@ -401,6 +405,7 @@ PEER_PROCESSES_HELPER = "/opt/xpra-fork-maintenance/peer_processes.py"
 SSH_FIXTURE_HELPER = "/opt/xpra-fork-maintenance/ssh_fixture.py"
 SHUTDOWN_FIXTURE_HELPER = "/opt/xpra-fork-maintenance/shutdown_fixture.py"
 CHURN_FIXTURE_HELPER = "/opt/xpra-fork-maintenance/churn_fixture.py"
+PROGRAM_FIXTURE_SCRIPT = "/opt/xpra-fork-maintenance/program_fixture.py"
 PERSISTENT_FIXTURE_HELPER = "/opt/xpra-fork-maintenance/persistent_fixture.py"
 # A systemd-booted container runs init as its root; exec as the lab user there.
 EXEC_USERS: dict[str, str] = {}
@@ -562,6 +567,7 @@ SERVER_ARTIFACT_PATTERNS = (
     re.compile(r"native-paste-input\.jsonl"),
     re.compile(r"empty-damage\.(?:exit|pid|stderr|stdout)"),
     re.compile(r"subsurface-fixture\.(?:exit|pid|stderr|stdout)"),
+    re.compile(r"program\.(?:jsonl|pid)"),
 )
 CLIENT_ARTIFACT_PATTERNS = (
     re.compile(r"client(?:\..+|-va.*)"),
@@ -575,6 +581,7 @@ CLIENT_ARTIFACT_PATTERNS = (
     re.compile(r"(?:root|window|interaction)-.+"),
     re.compile(r"empty-damage-.+"),
     re.compile(r"subsurface-client-.+"),
+    re.compile(r"program-[a-z0-9]+\.xwd"),
 )
 
 
@@ -751,6 +758,14 @@ def clipboard_cli_options(role: str, policy: str) -> list[str]:
     """Load one role-specific clipboard policy from the tracked CLI authority."""
     try:
         return list(live_config.clipboard_options(role, policy))
+    except live_config.LiveConfigError as error:
+        raise LabFailure(str(error)) from error
+
+
+def program_cli_options(role: str, scenario: str) -> list[str]:
+    """Load the encoding options of one program scenario."""
+    try:
+        return list(live_config.program_options(role, scenario))
     except live_config.LiveConfigError as error:
         raise LabFailure(str(error)) from error
 
@@ -1736,10 +1751,12 @@ def clipboard_cross_peer_checks(interaction: dict[str, Any]) -> tuple[bool, bool
         monitor = interaction["xfixes"]["records"]
         local = interaction["local"]
         forward = policy in {"both", "to-server"}
+        sources = [pointer for phase in phases for pointer in phase["source_pointers"]]
+        # one owner change can be announced, and published, more than once:
         sources_valid = bool(
             len(phases) == 4
             and all(
-                len(phase["source_pointers"]) == (1 if forward else 0)
+                bool(phase["source_pointers"]) is forward
                 and all(pointer > 0 for pointer in phase["source_pointers"])
                 and not phase["f8_before_source"]
                 and phase["f8_count"] == 0
@@ -1749,10 +1766,7 @@ def clipboard_cross_peer_checks(interaction: dict[str, Any]) -> tuple[bool, bool
             and phases[3]["source_pointers"][0] > 0
             and phases[3]["f8_before_source"]
             and phases[3]["f8_count"] == 1
-            and (not forward or all(
-                left["source_pointers"] != right["source_pointers"]
-                for left, right in pairwise(phases)
-            ))
+            and all(left != right for left, right in pairwise(sources))
         )
         def stamp(record: dict[str, Any]) -> int:
             return record["monotonic_ns"]
@@ -2205,7 +2219,7 @@ def clipboard_interaction_checks(
             )
         ),
         "event_sequence_exact": structure_exact,
-        "compositor_source_transitions_exact": source_transitions,
+        "compositor_source_transitions_fresh": source_transitions,
         "cross_peer_order_exact": peer_order,
         "fixture_processes_clean": _clipboard_fixture_processes_clean(directory),
         "no_plaintext_marker_artifacts": _clipboard_artifacts_hide_markers(directory),
@@ -5131,8 +5145,8 @@ def pixel_pipeline_source_screenshots(
     application: str,
     screenshots: list[str],
 ) -> list[str]:
-    """Exclude asynchronous captures from the subsurface gate, which compares client pixels."""
-    if application == "subsurface":
+    """Exclude asynchronous captures from the gates which compare client pixels with the fixture's own."""
+    if application in {"subsurface", "programs"}:
         return []
     return screenshots
 
@@ -7203,11 +7217,18 @@ def primary_h264_packet_contract_name(
     return "only_h264_packets"
 
 
-FRAME_ALPHA_STATE_RE = re.compile(
-    r"(?:^|\s)window 0x(?P<window_id>[0-9a-fA-F]+) "
-    r"frame pixel format=(?P<pixel_format>[A-Za-z0-9]+), "
-    r"want-alpha=(?P<want_alpha>True|False)\s*$"
+# What the server logs for every frame of a window: its pixels, then the alpha which it wants to send.
+FRAME_IMAGE_RE = re.compile(
+    r"(?:^|\s)new surface image for window (?P<window_id>[1-9][0-9]*): "
+    r"[A-Za-z]+\((?P<pixel_format>0x[0-9a-fA-F]{8}|[A-Za-z0-9]+):\("
 )
+FRAME_ALPHA_RE = re.compile(
+    r"(?:^|\s)update_encoding_options\((?:True|False)\) wid=0x(?P<window_id>[0-9a-fA-F]+), "
+    r"want_alpha=(?P<want_alpha>True|False),"
+)
+# byte orders of copied pixels, and the DRM formats of GPU buffers:
+OPAQUE_FRAME_FORMATS = frozenset({"BGRX", "RGBX", "XR24", "XB24", "XR30", "XB30", "XR4H", "XB4H"})
+ALPHA_FRAME_FORMATS = frozenset({"BGRA", "RGBA", "AR24", "AB24", "AR30", "AB30", "AR4H", "AB4H"})
 SAVED_PACKET_RE = re.compile(
     r"(?:^|\s)saved\s+(?P<encoding>[a-z0-9]+)\s*:\s*"
     r"[1-9][0-9]*\s+bytes to '/artifacts/"
@@ -7217,42 +7238,64 @@ SAVED_PACKET_RE = re.compile(
 )
 
 
+class FrameStates:
+    """Follow the pixel format and the alpha of the current frame of every window.
+
+    The alpha of a new frame is logged after its image, so a state only settles
+    when something else happens to its window, or when the log ends.
+    """
+
+    def __init__(self) -> None:
+        self.current: dict[int, dict[str, Any]] = {}
+        self.settled: list[dict[str, Any]] = []
+        self.last: dict[int, dict[str, Any]] = {}
+
+    def settle(self, window_id: int) -> dict[str, Any]:
+        state = self.current.get(window_id, {})
+        if len(state) == 2 and self.last.get(window_id) != state:
+            self.last[window_id] = dict(state)
+            self.settled.append({**state, "window_id": window_id})
+        return state
+
+    def feed(self, line: str) -> None:
+        image = FRAME_IMAGE_RE.search(line)
+        if image is not None:
+            window_id = int(image.group("window_id"))
+            pixel_format = image.group("pixel_format")
+            if pixel_format.startswith("0x"):
+                pixel_format = int(pixel_format, 16).to_bytes(4, "little").decode("ascii", errors="replace")
+            self.settle(window_id)
+            self.current.setdefault(window_id, {})["pixel_format"] = pixel_format
+            return
+        alpha = FRAME_ALPHA_RE.search(line)
+        if alpha is not None:
+            self.current.setdefault(int(alpha.group("window_id"), 16), {})["want_alpha"] = (
+                alpha.group("want_alpha") == "True"
+            )
+
+
 def parse_frame_alpha_states(server_log: str) -> list[dict[str, Any]]:
-    """Parse exact per-window frame alpha transitions from the server log."""
-    states: list[dict[str, Any]] = []
+    """Parse the exact frame alpha transitions of every window from the server log."""
+    states = FrameStates()
     for line in server_log.splitlines():
-        match = FRAME_ALPHA_STATE_RE.search(line)
-        if match is None:
-            continue
-        states.append(
-            {
-                "pixel_format": match.group("pixel_format"),
-                "want_alpha": match.group("want_alpha") == "True",
-                "window_id": int(match.group("window_id"), 16),
-            }
-        )
-    return states
+        states.feed(line)
+    for window_id in sorted(states.current):
+        states.settle(window_id)
+    return states.settled
 
 
 def parse_saved_packet_frame_states(server_log: str) -> list[dict[str, Any]]:
     """Bind each exact saved packet path to the latest state for its window."""
-    current: dict[int, dict[str, Any]] = {}
+    states = FrameStates()
     packets: list[dict[str, Any]] = []
     for line in server_log.splitlines():
-        state_match = FRAME_ALPHA_STATE_RE.search(line)
-        if state_match is not None:
-            window_id = int(state_match.group("window_id"), 16)
-            current[window_id] = {
-                "pixel_format": state_match.group("pixel_format"),
-                "want_alpha": state_match.group("want_alpha") == "True",
-            }
-            continue
         packet_match = SAVED_PACKET_RE.search(line)
         if packet_match is None:
+            states.feed(line)
             continue
         window_id = int(packet_match.group("window_id"))
         payload = PurePosixPath(packet_match.group("payload"))
-        state = current.get(window_id, {})
+        state = states.settle(window_id)
         packets.append(
             {
                 "encoding": packet_match.group("encoding"),
@@ -7269,7 +7312,7 @@ def exact_window_frame_alpha_states(
     states: Any,
     window_id: Any,
     *,
-    pixel_formats: set[str],
+    pixel_formats: frozenset[str],
     want_alpha: bool,
 ) -> bool:
     """Validate every recorded alpha transition for one exact Xpra window."""
@@ -7310,13 +7353,13 @@ def hardware_frame_alpha_state_checks(
         "primary_window_opaque_frame_states": exact_window_frame_alpha_states(
             states,
             updates.get("window_id"),
-            pixel_formats={"BGRX", "RGBX"},
+            pixel_formats=OPAQUE_FRAME_FORMATS,
             want_alpha=False,
         ),
         "interaction_window_alpha_frame_states": exact_window_frame_alpha_states(
             states,
             interaction.get("window_id"),
-            pixel_formats={"BGRA", "RGBA"},
+            pixel_formats=ALPHA_FRAME_FORMATS,
             want_alpha=True,
         ),
     }
@@ -7351,11 +7394,11 @@ def adaptive_frame_alpha_state_checks(
                 matching.append(state)
     transitions_consistent = bool(matching) and structurally_valid and all(
         (
-            state["pixel_format"] in {"BGRX", "RGBX"}
+            state["pixel_format"] in OPAQUE_FRAME_FORMATS
             and state["want_alpha"] is False
         )
         or (
-            state["pixel_format"] in {"BGRA", "RGBA"}
+            state["pixel_format"] in ALPHA_FRAME_FORMATS
             and state["want_alpha"] is True
         )
         for state in matching
@@ -7405,11 +7448,11 @@ def adaptive_frame_alpha_state_checks(
             alpha_rgb32_states_valid = False
             continue
         opaque = (
-            record["pixel_format"] in {"BGRX", "RGBX"}
+            record["pixel_format"] in OPAQUE_FRAME_FORMATS
             and record["want_alpha"] is False
         )
         alpha = (
-            record["pixel_format"] in {"BGRA", "RGBA"}
+            record["pixel_format"] in ALPHA_FRAME_FORMATS
             and record["want_alpha"] is True
         )
         encoding = packet.get("encoding")
@@ -8949,7 +8992,7 @@ def h264_hardware_evidence(
     }
 
 
-def application_contract(application: str) -> tuple[str, tuple[str, ...], str]:
+def application_contract(application: str, scenario: str = "") -> tuple[str, tuple[str, ...], str]:
     if application == "zed":
         return "/opt/xpra-fork-maintenance/start_zed.sh", ("empty project", "zed"), "zed.pid"
     if application == "keyboard":
@@ -8969,6 +9012,13 @@ def application_contract(application: str) -> tuple[str, tuple[str, ...], str]:
             "/opt/xpra-fork-maintenance/start_wayland_subsurface_fixture.sh",
             (SUBSURFACE_FIXTURE_TITLE,),
             "subsurface-fixture.pid",
+        )
+    if application == "programs":
+        program = programs.SCENARIOS[scenario].program
+        return (
+            f"python3 {PROGRAM_FIXTURE_SCRIPT} {program}",
+            (programs.fixture.TITLE.lower(),),
+            programs.fixture.PID_ARTIFACT.name,
         )
     if application in MULTIWINDOW_HARDWARE_APPLICATIONS:
         fixture = hardware_fixture_spec(application)
@@ -13636,6 +13686,138 @@ def finalize_wayland_subsurface_evidence(
     return finalized
 
 
+def wait_for_playing_program(server: str, directory: Path) -> None:
+    """Let the window appear and play before the client attaches to it."""
+    def playing() -> bool:
+        if not container_artifact_exists(server, programs.EVENTS_ARTIFACT):
+            return False
+        pull_container_artifacts(server, directory, (programs.EVENTS_ARTIFACT,))
+        return any(event["event"] == "frames" and event["frame"] > 0
+                   for event in programs.load_events(directory / programs.EVENTS_ARTIFACT))
+    wait_for("playing program", playing)
+
+
+def exercise_program(
+    server: str,
+    client: str,
+    window_id: str,
+    xpra_wid: int,
+    directory: Path,
+    scenario: str,
+) -> dict[str, Any]:
+    """Drive one ordinary program with real input and capture what the client shows of it."""
+    program = programs.SCENARIOS[scenario].program
+
+    def key(*names: str) -> None:
+        command = [argument for name in names for argument in ("key", name)]
+        podman_exec(client, ["env", f"DISPLAY={CLIENT_DISPLAY}", "xdotool",
+                             "windowactivate", "--sync", window_id, *command])
+
+    def events() -> list[dict[str, Any]]:
+        pull_container_artifacts(server, directory, (programs.EVENTS_ARTIFACT,))
+        return programs.load_events(directory / programs.EVENTS_ARTIFACT)
+
+    def wait_for_event(name: str, count: int = 1) -> dict[str, Any]:
+        found: list[dict[str, Any]] = []
+
+        def recorded() -> bool:
+            found[:] = [event for event in events() if event["event"] == name]
+            return len(found) >= count
+        wait_for(f"program event {name} {count}", recorded)
+        return found[count - 1]
+
+    def capture_until(step: str, matches: Callable[[Path], bool]) -> None:
+        """Keep the last capture as evidence, also when it never shows the expected picture."""
+        stem = programs.capture_name(step)
+
+        def shown() -> bool:
+            capture_xwd(client, directory, f"{stem}.xwd", window_id=window_id, announce=False)
+            convert_xwd(directory, stem)
+            return matches(directory / f"{stem}.rgb.png")
+        try:
+            wait_for(f"client picture {step} of {program}", shown)
+        except LabFailure as error:
+            # the verdict on the last capture is `programs.evaluate`, the other scenarios still run:
+            print(f"KEPT: {error}", flush=True)
+
+    wait_for_event("ready")
+    if program == "animation":
+        intervals: dict[str, Any] = {}
+
+        def observe(phase: str, seconds: float) -> None:
+            start = container_artifact_size(client, "client.stdout"), time.monotonic_ns()
+            time.sleep(seconds)
+            end = container_artifact_size(client, "client.stdout"), time.monotonic_ns()
+            intervals[phase] = {"log_range": [start[0], end[0]], "observed_ns": [start[1], end[1]]}
+
+        def iconic() -> bool:
+            state = podman_exec(client, ["env", f"DISPLAY={CLIENT_DISPLAY}", "xprop", "-id", window_id, "WM_STATE"],
+                                announce=False).stdout
+            return "window state: Iconic" in state
+        observe("shown", 2)
+        podman_exec(client, ["env", f"DISPLAY={CLIENT_DISPLAY}", "xdotool", "windowminimize", window_id])
+        wait_for("minimized client window", iconic)
+        # the client tells the server after a short delay, and packets can still be in flight:
+        time.sleep(2)
+        observe("minimized", 3)
+        podman_exec(client, ["env", f"DISPLAY={CLIENT_DISPLAY}", "xdotool", "windowactivate", "--sync", window_id])
+        wait_for("restored client window", lambda: not iconic())
+        time.sleep(1)
+        observe("restored", 2)
+        (directory / programs.INTERVALS_ARTIFACT).write_text(
+            json.dumps(intervals, indent=2, sort_keys=True) + "\n", encoding="utf-8",
+        )
+        key("p")
+        frame = wait_for_event("paused")["frame"]
+        expected = programs.gtk_picture(program, frame, 0)
+        capture_until("final", lambda path: programs.same_picture(expected, path))
+    elif program == "editor":
+        # `xclip` keeps the selection from the background, until another program takes it:
+        podman_exec(client, ["bash", "-c", (
+            f"python3 {PROGRAM_FIXTURE_SCRIPT} large-text > /tmp/large-text && "
+            f"DISPLAY={CLIENT_DISPLAY} xclip -selection clipboard -i /tmp/large-text > /dev/null 2>&1"
+        )])
+        # the time it takes a person to move to the other window:
+        time.sleep(2)
+        key("ctrl+v")
+        wait_for_event("pasted")
+    elif program == "movie":
+        start = time.monotonic_ns()
+        captures = podman_exec(client, ["bash", "-c", (
+            f"end=$((SECONDS + {programs.PICTURES_SECONDS})); while [ $SECONDS -lt $end ]; do "
+            f"DISPLAY={CLIENT_DISPLAY} xwd -silent -id {window_id} | sha256sum; done"
+        )], announce=False).stdout
+        (directory / programs.PICTURES_ARTIFACT).write_text(json.dumps({
+            "observed_ns": [start, time.monotonic_ns()], "sha256": [line.split()[0] for line in captures.splitlines()],
+        }) + "\n", encoding="utf-8")
+        key("p")
+        frame = wait_for_event("paused")["frame"]
+        expected = programs.gtk_picture(program, frame, 0)
+        capture_until("final", lambda path: programs.same_picture(expected, path))
+    elif program == "player":
+        key("p")
+        wait_for_event("playing")
+        time.sleep(4)
+        key("p")
+        frame = wait_for_event("paused")["frame"]
+        for line in range(1, programs.THIN_LINES + 1):
+            key("l")
+            wait_for_event("line", line)
+        expected = programs.gtk_picture(program, frame, programs.THIN_LINES)
+        capture_until("lines", lambda path: programs.same_lower_part(expected, path))
+    else:
+        for count in range(programs.GAME_UPDATES + 1):
+            if count:
+                key("space")
+                wait_for_event("count", count)
+            expected = programs.game_picture(count)
+            if program == "game":
+                capture_until(str(count), lambda path, image=expected: programs.same_picture(image, path))
+                continue
+            capture_until(str(count), lambda path, image=expected: programs.same_scaled_picture(image, path))
+    return {"attempted": True, "program": program}
+
+
 def validate_empty_damage_fixture_events(
     events: list[dict[str, Any]],
 ) -> dict[str, dict[str, Any]]:
@@ -15107,8 +15289,25 @@ def classify_boundaries(
     positive_payloads = updates["count"] > 0 and all(
         update["payload_bytes"] > 0 for update in updates["updates"]
     )
-    if args.encoding == "rgb":
+    if args.application == "programs":
+        # each scenario has a transport of its own, only its pictures decide:
         startup_checks: dict[str, bool] | None = None
+        encoding_checks = {"positive_saved_payload": positive_payloads}
+        transport_checks = {"client_acknowledged_updates": log_evidence["client_successful_paints"] > 0}
+        paint_checks = {
+            "paint_acknowledged": log_evidence["client_successful_paints"] > 0,
+            "no_paint_error": not log_evidence["paint_errors"],
+        }
+        presentation_checks = {
+            "draw_widget_ran": log_evidence["gtk_draw_widgets"] > 0,
+            "cairo_draw_ran": log_evidence["gtk_cairo_draws"] > 0,
+        }
+        encoding_boundary = "window_encoder"
+        paint_boundary = "cairo_paint"
+        presentation_boundary = "gtk_presentation"
+        client_presented = log_evidence["client_successful_paints"] > 0
+    elif args.encoding == "rgb":
+        startup_checks = None
         encoding_checks = {
             "no_rgb_encode_error": not log_evidence["rgb_encode_errors"],
             "only_rgb_packets": bool(updates["encodings"])
@@ -15297,7 +15496,14 @@ def classify_boundaries(
         ),
         "red_blue_order_verified": bool(pixel_evidence.get("red_blue_order_verified")),
     }
-    if args.application == "subsurface":
+    if args.application == "programs":
+        # the pictures of every step are compared by the interaction checks:
+        final_checks = {
+            "direct_rgb_nonuniform": direct_xwd["unique_rgb_colors"] > 100,
+            "focused_screen_not_background": composited["background_match_ratio"] < 0.95,
+            "window_central_alpha_opaque": direct_image["central_opaque_ratio"] >= 0.99,
+        }
+    elif args.application == "subsurface":
         subsurface_checks = interaction.get("checks", {})
         composite_names = (
             "initial_alpha_composite_exact",
@@ -15386,6 +15592,9 @@ def classify_boundaries(
             name: check_schema_exact and clipboard_checks.get(name) is True
             for name in CLIPBOARD_LIVE_CHECK_NAMES
         }
+    elif args.application == "programs":
+        # `programs.evaluate` raises unless these are exactly the checks of the scenario:
+        interaction_checks = {name: value is True for name, value in interaction["checks"].items()}
     elif args.application == "subsurface":
         subsurface_checks = interaction.get("checks", {})
         check_schema_exact = bool(
@@ -15806,11 +16015,13 @@ def run_scenario(
                 client,
                 keyboard_scenario["phases"][-1]["rmlvo"],
             )
-        child_command, title_patterns, pid_file = application_contract(args.application)
-        encoding_options = transport_encoding_options(
-            args.encoding,
-            args.h264_client_policy,
-            client=False,
+        child_command, title_patterns, pid_file = application_contract(args.application, scenario.name)
+        encoding_options = program_cli_options("server", scenario.name) if args.application == "programs" else (
+            transport_encoding_options(
+                args.encoding,
+                args.h264_client_policy,
+                client=False,
+            )
         )
         server_command = [
             "xpra",
@@ -15833,6 +16044,8 @@ def run_scenario(
             server_command.extend(
                 clipboard_cli_options("server", scenario.clipboard_policy)
             )
+        elif scenario.name == "program-paste":
+            server_command.extend(clipboard_cli_options("server", "both"))
         if group_order is not None:
             server_command.extend(static_cli_options("server", "shutdown"))
         if detach_churn:
@@ -15911,11 +16124,15 @@ def run_scenario(
                 directory,
                 args.application,
             )
+        if scenario.name == "program-attach":
+            wait_for_playing_program(server, directory)
 
-        client_encoding_options = transport_encoding_options(
-            args.encoding,
-            args.h264_client_policy,
-            client=True,
+        client_encoding_options = program_cli_options("client", scenario.name) if args.application == "programs" else (
+            transport_encoding_options(
+                args.encoding,
+                args.h264_client_policy,
+                client=True,
+            )
         )
         client_endpoint = f"xpra-server:{SERVER_PORT}"
         transport_proxy_pid: int | None = None
@@ -15970,10 +16187,15 @@ def run_scenario(
             client_command.extend(
                 clipboard_cli_options("client", scenario.clipboard_policy)
             )
+        elif scenario.name == "program-paste":
+            client_command.extend(clipboard_cli_options("client", "both"))
         client_environment = [f"DISPLAY={CLIENT_DISPLAY}", "PYTHONFAULTHANDLER=1",
                               "PYTHONWARNINGS=always::ResourceWarning"]
         if scenario.disable_alpha:
             client_environment.append("XPRA_ALPHA=0")
+        if scenario.name == "program-attach":
+            # a client which needs seconds to load its codecs, like one on a slow or busy computer:
+            client_environment.append("XPRA_CODEC_FULL_SELFTEST=1")
         if args.encoding == "h264":
             client_environment.extend(
                 [
@@ -16040,7 +16262,8 @@ def run_scenario(
             check=False,
         )
         xpra_wid = server_xpra_window_id(directory / "server-info.txt", title_patterns)
-        frame_outcome = wait_for_frame_boundary(
+        # the program scenarios wait for their own pictures instead:
+        frame_outcome = "success" if args.application == "programs" else wait_for_frame_boundary(
             server,
             server_pid,
             client,
@@ -16091,7 +16314,9 @@ def run_scenario(
                 window_id,
                 directory,
                 application=args.application,
-                expect_content=frame_outcome in {"success", "picture-fallback", "decoder-recovered"},
+                # a program whose pictures do not arrive fails its own checks:
+                expect_content=args.application != "programs"
+                and frame_outcome in {"success", "picture-fallback", "decoder-recovered"},
             )
         background_rgb = tuple(
             compositor["background_capture"]["image"]["dominant_rgb"]
@@ -16386,6 +16611,15 @@ def run_scenario(
                 scenario.clipboard_policy,
                 directory,
             )
+        elif args.application == "programs":
+            interaction = exercise_program(
+                server,
+                client,
+                window_id,
+                xpra_wid,
+                directory,
+                scenario.name,
+            )
         elif args.application == "subsurface":
             interaction = exercise_wayland_subsurface(
                 server,
@@ -16444,7 +16678,7 @@ def run_scenario(
                 podman_exec(
                     server, ["kill", "-TERM", str(application_pid)], check=False
                 )
-            elif args.application in {"clipboard", "keyboard"}:
+            elif args.application in {"clipboard", "keyboard", "programs"}:
                 podman_exec(
                     client,
                     [
@@ -16741,6 +16975,11 @@ def run_scenario(
                 directory,
                 scenario.clipboard_policy,
             )
+        elif args.application == "programs":
+            interaction = {
+                "attempted": True,
+                **programs.evaluate(scenario.name, directory, xpra_wid),
+            }
         elif args.application == "subsurface":
             interaction = finalize_wayland_subsurface_evidence(
                 interaction,
@@ -16751,10 +16990,12 @@ def run_scenario(
                 directory / "opengl.stdout"
             )
         updates = parse_saved_updates(directory, xpra_wid)
-        updates["initial_pixel_format"] = saved_window_initial_pixel_format(
-            directory,
-            xpra_wid,
-        )
+        if args.application != "programs":
+            # a program whose updates are all lost has none, and fails its own checks:
+            updates["initial_pixel_format"] = saved_window_initial_pixel_format(
+                directory,
+                xpra_wid,
+            )
         if args.application == "zed" and args.encoding == "h264":
             stimulus = interaction.get("h264_stimulus")
             if not isinstance(stimulus, dict):
@@ -17293,6 +17534,8 @@ def main() -> int:
     for role in ("server", "client"):
         for policy in CLIPBOARD_POLICIES:
             clipboard_cli_options(role, policy)
+        for scenario_name in programs.SCENARIOS:
+            program_cli_options(role, scenario_name)
     client_network_options(args.network_profile)
     if args.run_id and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", args.run_id):
         raise LabFailure(f"invalid run ID: {args.run_id!r}")

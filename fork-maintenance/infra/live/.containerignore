@@ -35,4 +35,5 @@
 !x11_clipboard_fixture.py
 !xkb_xtest_driver.c
 !virtual_pointer_device.c
+!program_fixture.py
 !wlr-virtual-pointer-v1.xml

@@ -159,7 +159,7 @@ def retained_record(run: str) -> dict[str, object]:
 
 
 def check(prefix: str) -> dict[str, object]:
-    """Revalidate all nine retained named results, not a caller-supplied subset."""
+    """Revalidate all ten retained named results, not a caller-supplied subset."""
     expected_inputs = current_inputs()
     common: tuple[object, ...] | None = None
     zed: tuple[object, object] | None = None
@@ -204,7 +204,7 @@ def check(prefix: str) -> dict[str, object]:
 
 
 def continuation(prefix: str, gate: str | None) -> list[tuple[str, tuple[str, str, str, str, str]]]:
-    """The ordered members to run: all nine, or those from one gate to the last."""
+    """The ordered members to run: all ten, or those from one gate to the last."""
     runs = members(prefix)
     if not gate:
         return runs
@@ -282,7 +282,7 @@ def main() -> int:
         if args.action == "run":
             return run_all(args)
         if args.from_gate:
-            raise job.JobError("live suite check always verifies all nine profiles")
+            raise job.JobError("live suite check always verifies all ten profiles")
         print(json.dumps(check(args.run), indent=2, sort_keys=True))
         return 0
     except (job.JobError, OSError, ValueError) as error:

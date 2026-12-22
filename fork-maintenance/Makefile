@@ -93,7 +93,7 @@ AUTOMATION_SHELL := infra/live/start_hardware_fixture.sh infra/live/start_waylan
 	live-all live-suite-check live-profile-list live-start live-status live-logs live-wait live-collect live-remove live-abort \
 	live-rgb live-h264 live-xpra-detach live-xpra-transport-loss live-xpra-hardware \
 	live-xpra-opengl-hardware live-wayland-keyboard live-x11-clipboard \
-	live-wayland-subsurface live-stack-policy-check \
+	live-wayland-subsurface live-wayland-programs live-stack-policy-check \
 	deb-start deb-status deb-logs deb-wait deb-collect deb-remove deb-abort
 
 help:
@@ -168,11 +168,12 @@ help:
 		'make -C fork-maintenance live-all STACK=develop RUN=unique-prefix FROM=live-h264' \
 		'    After a fix, continue with the failed gate and the ones after it (never acceptance)' \
 		'make -C fork-maintenance live-suite-check STACK=develop RUN=unique-prefix' \
-		'    Every patch validation requires all nine profiles with all patches on both endpoints' \
+		'    Every patch validation requires all ten profiles with all patches on both endpoints' \
 		'make -C fork-maintenance typecheck' \
 		'    Strict mypy for explicitly scoped downstream files, not the upstream project' \
 		'make -C fork-maintenance live-x11-clipboard STACK=develop RUN=unique-name' \
 		'make -C fork-maintenance live-wayland-subsurface STACK=develop RUN=unique-name' \
+		'make -C fork-maintenance live-wayland-programs STACK=develop RUN=unique-name' \
 		'make -C fork-maintenance live-wait RUN=unique-name' \
 		'make -C fork-maintenance live-abort RUN=unique-name' \
 		'    Run or abort a durable physical-GPU profile; outputs stay below .artifacts/' \
@@ -509,6 +510,11 @@ live-x11-clipboard:
 live-wayland-subsurface:
 	@$(MAKE) --no-print-directory live-start \
 		APPLICATION=subsurface LIFECYCLE=application-exit ENCODING=rgb \
+		H264_CLIENT_POLICY=strict ALPHA_SCENARIOS=default
+
+live-wayland-programs:
+	@$(MAKE) --no-print-directory live-start \
+		APPLICATION=programs LIFECYCLE=application-exit ENCODING=rgb \
 		H264_CLIENT_POLICY=strict ALPHA_SCENARIOS=default
 
 deb-policy-check:

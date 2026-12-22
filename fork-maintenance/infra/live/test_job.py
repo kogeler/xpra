@@ -1960,7 +1960,7 @@ class LiveJobTest(unittest.TestCase):
             zed_directory=None,
         )
         for selection in (
-            "cases/x11-client-clipboard-events",
+            "cases/x11-clipboard-incr-size",
             "cases/wayland-keysym-level",
         ):
             args.selection = selection
@@ -6250,7 +6250,7 @@ class LiveTransportProfileTest(unittest.TestCase):
         profiles_module = sys.modules["profiles"]
         for role, blocks in configured.items():
             for block, options in blocks.items():
-                if block in {"clipboard", "commands", "transports"}:
+                if block in {"clipboard", "commands", "programs", "transports"}:
                     continue
                 with self.subTest(role=role, block=block):
                     self.assertEqual(
@@ -6266,6 +6266,13 @@ class LiveTransportProfileTest(unittest.TestCase):
                     self.assertEqual(
                         live_run.live_config.clipboard_options(role, policy),
                         options,
+                    )
+            for scenario, transport in live_run.live_config.PROGRAM_SCENARIOS.items():
+                with self.subTest(role=role, scenario=scenario):
+                    self.assertEqual(
+                        live_run.program_cli_options(role, scenario),
+                        list(blocks["programs"][transport]) if transport != "rgb"
+                        else live_run.transport_encoding_options("rgb", "strict", client=role == "client"),
                     )
             for command, options in blocks["commands"].items():
                 with self.subTest(role=role, command=command):
@@ -6773,6 +6780,7 @@ class LiveTransportProfileTest(unittest.TestCase):
         expected_stack.update({
             ("clipboard", "application-exit", "rgb", "strict", "default"),
             ("subsurface", "application-exit", "rgb", "strict", "default"),
+            ("programs", "application-exit", "rgb", "strict", "default"),
         })
         profiles_module = sys.modules["profiles"]
         self.assertEqual(
@@ -6821,10 +6829,9 @@ class LiveTransportProfileTest(unittest.TestCase):
                 ("stacks/develop", "stack"),
                 ("stacks/develop", "case"),
                 ("stacks/partial", "stack"),
-                ("cases/x11-client-clipboard-events", "case"),
+                ("cases/x11-clipboard-incr-size", "case"),
                 ("cases/wayland-subsurface-stream-ownership", "case"),
                 ("cases/wayland-keysym-level", "case"),
-                ("cases/wayland-initial-window-state", "case"),
                 ("master", "legacy"),
                 ("", "legacy"),
             ):
@@ -6844,7 +6851,7 @@ class LiveTransportProfileTest(unittest.TestCase):
         profiles_module = sys.modules["profiles"]
         for profile in profiles_module.LIVE_ACCEPTANCE_PROFILES:
             for selection, expected in (
-                ("stacks/develop", 0), ("cases/x11-client-clipboard-events", 2),
+                ("stacks/develop", 0), ("cases/x11-clipboard-incr-size", 2),
                 ("cases/wayland-subsurface-stream-ownership", 2),
             ):
                 stderr = StringIO()
@@ -7051,7 +7058,7 @@ class LiveTransportProfileTest(unittest.TestCase):
 
     def test_runner_rejects_the_wrong_clipboard_selection(self) -> None:
         for selection in (
-            "cases/x11-client-clipboard-events",
+            "cases/x11-clipboard-incr-size",
             "cases/wayland-keysym-level",
         ):
             with (
@@ -7080,7 +7087,7 @@ class LiveTransportProfileTest(unittest.TestCase):
                 live_run.main()
 
     def test_runner_rejects_the_wrong_subsurface_selection(self) -> None:
-        for selection in ("cases/wayland-subsurface-stream-ownership", "cases/wayland-initial-window-state"):
+        for selection in ("cases/wayland-subsurface-stream-ownership", "cases/wayland-keysym-level"):
             with (
                 self.subTest(selection=selection),
                 patch.object(
@@ -9410,11 +9417,14 @@ class LiveTransportProfileTest(unittest.TestCase):
 
     def test_frame_alpha_states_are_parsed_and_bound_to_exact_windows(self) -> None:
         server_log = (
-            "prefix window 0x1 frame pixel format=BGRX, want-alpha=False\n"
-            "prefix window 0x2 frame pixel format=BGRA, want-alpha=True\n"
-            "prefix window 0xa frame pixel format=RGBA, want-alpha=True\n"
-            "window 0x1 frame pixel format=BGRX, want-alpha=false\n"
-            "window 0x1 frame pixel format=BGRX, want-alpha=False trailing"
+            "prefix new surface image for window 1: DMABufImageWrapper(0x34325258:(0, 0, 10, 10, 32):40)\n"
+            "prefix update_encoding_options(False) wid=0x1, want_alpha=False, speed=90\n"
+            "prefix new surface image for window 2: ImageWrapper(BGRA:(0, 0, 10, 10, 32):40)\n"
+            "prefix update_encoding_options(False) wid=0x2, want_alpha=True, speed=90\n"
+            "prefix new surface image for window 10: ImageWrapper(RGBA:(0, 0, 10, 10, 32):40)\n"
+            "prefix update_encoding_options(False) wid=0xa, want_alpha=True, speed=90\n"
+            "prefix new surface image for window 1: DMABufImageWrapper(0x34325258:(0, 0, 10, 10, 32):40)\n"
+            "update_encoding_options(False) wid=0x1, want_alpha=true, speed=90"
         )
         with tempfile.TemporaryDirectory() as raw:
             directory = Path(raw)
@@ -9423,11 +9433,24 @@ class LiveTransportProfileTest(unittest.TestCase):
         self.assertEqual(
             states,
             [
-                {"pixel_format": "BGRX", "want_alpha": False, "window_id": 1},
+                {"pixel_format": "XR24", "want_alpha": False, "window_id": 1},
                 {"pixel_format": "BGRA", "want_alpha": True, "window_id": 2},
                 {"pixel_format": "RGBA", "want_alpha": True, "window_id": 10},
             ],
         )
+        # the alpha of a new frame is logged after its image, unless it was not updated:
+        changed = server_log + (
+            "\nnew surface image for window 2: ImageWrapper(BGRX:(0, 0, 10, 10, 24):40)\n"
+        )
+        for alpha_line, want_alpha in (
+            ("", True),
+            ("update_encoding_options(False) wid=0x2, want_alpha=False, speed=90\n", False),
+        ):
+            self.assertEqual(
+                [state for state in live_run.parse_frame_alpha_states(changed + alpha_line)
+                 if state["window_id"] == 2][-1],
+                {"pixel_format": "BGRX", "want_alpha": want_alpha, "window_id": 2},
+            )
         checks = live_run.hardware_frame_alpha_state_checks(
             {"frame_alpha_states": states},
             {"window_id": 1},
@@ -9573,13 +9596,16 @@ class LiveTransportProfileTest(unittest.TestCase):
 
     def test_saved_packets_bind_to_the_latest_exact_window_frame_state(self) -> None:
         server_log = (
-            "window 0x1 frame pixel format=RGBX, want-alpha=False\n"
+            "prefix new surface image for window 1: ImageWrapper(RGBX:(0, 0, 10, 10, 32):40)\n"
+            "prefix update_encoding_options(False) wid=0x1, want_alpha=False, speed=90\n"
             "saved webp : 10 bytes to "
             "'/artifacts/screen-updates/1/100/0.webp'\n"
-            "window 0x2 frame pixel format=BGRA, want-alpha=True\n"
+            "prefix new surface image for window 2: ImageWrapper(BGRA:(0, 0, 10, 10, 32):40)\n"
+            "prefix update_encoding_options(False) wid=0x2, want_alpha=True, speed=90\n"
             "saved webp : 11 bytes to "
             "'/artifacts/screen-updates/2/101/0.webp'\n"
-            "window 0x1 frame pixel format=RGBA, want-alpha=True\n"
+            "prefix new surface image for window 1: ImageWrapper(RGBA:(0, 0, 10, 10, 32):40)\n"
+            "prefix update_encoding_options(False) wid=0x1, want_alpha=True, speed=90\n"
             "saved rgb32: 12 bytes to "
             "'/artifacts/screen-updates/1/102/0.rgb32'\n"
         )

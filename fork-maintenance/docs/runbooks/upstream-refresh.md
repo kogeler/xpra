@@ -107,7 +107,7 @@ reviews the complete resulting queue before runtime tests.
 It then confirms or revisits those conclusions through every available
 tests-only control, the clean quarantine reassessment, focused/native tests,
 both real distribution package builds, all three full upstream legs, and all
-nine complete-stack live profiles. Every case requires the same detailed
+ten complete-stack live profiles. Every case requires the same detailed
 correctness and necessity analysis, including cases whose commit replayed
 without conflict and whose diff did not change.
 
@@ -1728,7 +1728,7 @@ green.
 
 Before the full live suite, create and verify the hash-locked analysis
 environment, inspect the host boundary and prove that the complete stack is
-committed and composes. All nine scenarios apply that full queue, the diff of
+committed and composes. All ten scenarios apply that full queue, the diff of
 every case commit in `HEAD`, to both endpoints; `CASE`, partial queues and
 clean endpoints are forbidden.
 
@@ -1743,7 +1743,7 @@ make -C fork-maintenance stack-check STACK=develop
 Do not start a live wrapper if this preflight fails. `doctor` reports optional
 hardware and input-path availability, but a selected live gate which requires
 one of those paths still fails closed when it is unavailable. Reuse this
-verified environment for all nine complete-stack profiles;
+verified environment for all ten complete-stack profiles;
 do not recreate it between otherwise unchanged runs.
 
 ### Case-owned real boundaries, complete-stack execution
@@ -1780,9 +1780,9 @@ pass. Only a complete pass without a fix is validated by `live-suite-check`;
 never combine results from different source/queue/harness candidates. Record
 every prefix, failure, classification and fix in the cycle ledger.
 
-### All nine positive live profiles
+### All ten positive live profiles
 
-The complete `live-all` pass above is the mandatory nine-profile matrix. Do not
+The complete `live-all` pass above is the mandatory ten-profile matrix. Do not
 repeat it as a separate case-selected ladder or count a subset as full coverage.
 Every member must have positive application, transport, hardware, lifecycle and
 owned-cleanup evidence. Missing hardware, application input or environment
@@ -1851,7 +1851,7 @@ The handoff must state:
 - the subsequent clean-control or documented no-test evidence, and how runtime
   results confirmed or changed the earlier manual conclusions;
 - quarantine reassessment and any assignment changes;
-- focused/native, package, full-leg, all nine complete-stack live
+- focused/native, package, full-leg, all ten complete-stack live
   run identities/results;
 - any incomplete gate or missing authority;
 - the exact final staged, unstaged, and untracked status and why

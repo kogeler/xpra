@@ -100,10 +100,10 @@ The handoff states:
 - after every upstream rebase, the complete offline suite, production
   tests-only controls or documented no-test semantic substitutes,
   focused/native gates and both real resulting-stack package builds, all three
-  full author-test legs and all nine fixed positive live jobs with the
+  full author-test legs and all ten fixed positive live jobs with the
   complete stack selection actually completed on this base;
 - any required gates still outstanding;
-- for any case validation, the complete current nine-profile live suite with
+- for any case validation, the complete current ten-profile live suite with
   all case commits on both endpoints, never case-only or clean-endpoint live
   evidence;
 - that agent-created commits are unsigned by operator policy;

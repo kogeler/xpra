@@ -4674,7 +4674,7 @@ class ReleaseTests(unittest.TestCase):
         source_freeze.assert_not_called()
 
     def test_partial_selection_is_rejected_before_publication(self) -> None:
-        args = argparse.Namespace(selection="cases/wayland-initial-window-state")
+        args = argparse.Namespace(selection="cases/wayland-keysym-level")
         with (
             patch.object(job, "prepare_state"),
             patch.object(job.contrib, "validate_deb_release_checkout"),

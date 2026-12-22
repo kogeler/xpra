@@ -40,10 +40,11 @@ ROLE_FIELDS = {
             "lifecycle",
             "shutdown",
             "transports",
+            "programs",
         }
     ),
     "client": frozenset(
-        {"base", "churn", "clipboard", "commands", "diagnostics", "transports"}
+        {"base", "churn", "clipboard", "commands", "diagnostics", "transports", "programs"}
     ),
 }
 ROLE_COMMANDS = {
@@ -57,6 +58,16 @@ TRANSPORT_POLICIES = {
     ),
 }
 CLIPBOARD_POLICIES = ("both", "to-server", "off")
+# program scenario -> its transport: the strict `rgb` one or a `programs` block
+PROGRAM_SCENARIOS = {
+    "program-minimized": "rgb",
+    "program-fullscreen": "rgb",
+    "program-gpu": "pictures",
+    "program-attach": "attach",
+    "program-video": "video",
+    "program-paste": "rgb",
+}
+PROGRAM_TRANSPORTS = frozenset(PROGRAM_SCENARIOS.values()) - {"rgb"}
 PROFILE_OPTION_PREFIXES = (
     "--auto-refresh-delay=",
     "--bandwidth-limit=",
@@ -297,7 +308,7 @@ def load_live_cli(path: Path = LIVE_CLI_PATH) -> dict[str, dict[str, Any]]:
         if not isinstance(role_payload, dict) or set(role_payload) != expected_fields:
             raise LiveConfigError(f"live CLI {role} fields are inconsistent")
         role_result: dict[str, Any] = {}
-        for block in expected_fields - {"clipboard", "commands", "transports"}:
+        for block in expected_fields - {"clipboard", "commands", "transports", "programs"}:
             options = _option_list(role_payload[block], label=f"{role}.{block}")
             role_result[block] = options
             all_options.extend(options)
@@ -312,6 +323,16 @@ def load_live_cli(path: Path = LIVE_CLI_PATH) -> dict[str, dict[str, Any]]:
         role_result["clipboard"] = clipboard_result
         for options in clipboard_result.values():
             all_options.extend(options)
+        programs = role_payload.get("programs")
+        if not isinstance(programs, dict) or set(programs) != PROGRAM_TRANSPORTS:
+            raise LiveConfigError(f"live CLI {role} program transports are inconsistent")
+        role_result["programs"] = {
+            transport: _option_list(options, label=f"{role}.programs.{transport}")
+            for transport, options in programs.items()
+        }
+        for options in role_result["programs"].values():
+            all_options.extend(options)
+            non_clipboard_options.extend(options)
         commands = role_payload.get("commands")
         if not isinstance(commands, dict) or set(commands) != ROLE_COMMANDS[role]:
             raise LiveConfigError(f"live CLI {role} commands are inconsistent")
@@ -420,6 +441,23 @@ def clipboard_options(
     except KeyError as error:
         raise LiveConfigError(
             f"unsupported live CLI clipboard policy: {role}.{policy}"
+        ) from error
+
+
+def program_options(
+    role: str,
+    scenario: str,
+    path: Path = LIVE_CLI_PATH,
+) -> tuple[str, ...]:
+    """Return the encoding options of one program scenario."""
+    transport = PROGRAM_SCENARIOS.get(scenario)
+    if transport == "rgb":
+        return transport_options(role, "rgb", "strict", path)
+    try:
+        return load_live_cli(path)[role]["programs"][transport]
+    except KeyError as error:
+        raise LiveConfigError(
+            f"unsupported live CLI program scenario: {role}.{scenario}"
         ) from error
 
 

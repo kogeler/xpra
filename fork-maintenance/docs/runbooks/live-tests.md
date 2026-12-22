@@ -3,7 +3,7 @@
 Use [`validation.md`](validation.md) to schedule these fixed positive gates.
 During development, start the live loop below after the nearest focused/native
 checks; all three full upstream suites are not a prerequisite. Final acceptance
-requires one complete pass of all nine current full-stack results after
+requires one complete pass of all ten current full-stack results after
 candidate freeze. Never rerun the whole set just to test a fix: follow
 [the live loop](#the-live-loop-fix-and-continue-then-one-complete-pass).
 
@@ -119,7 +119,7 @@ shell code:
 make -C fork-maintenance live-profile-list
 ```
 
-Pass any listed name to the full suite or to its nine member wrappers:
+Pass any listed name to the full suite or to its ten member wrappers:
 
 ```bash
 make -C fork-maintenance live-h264 \
@@ -187,7 +187,7 @@ live tests is forbidden. Atomic case commits and focused unit controls remain
 useful; isolated live product configurations do not represent production.
 
 For validation of any case change, including an unchanged-base repair, all
-nine must pass in one complete pass:
+ten must pass in one complete pass:
 
 ```bash
 make -C fork-maintenance live-all STACK=develop RUN=<fresh-prefix>
@@ -204,8 +204,9 @@ collection) and `live-remove` for each member serially, in this fixed order:
 5. `live-wayland-h264-hardware` (the Vulkan `live-xpra-hardware` profile)
 6. `live-wayland-keyboard`
 7. `live-wayland-opengl-h264-hardware` (the `live-xpra-opengl-hardware` profile)
-8. `live-h264`
-9. `live-rgb`
+8. `live-wayland-programs`
+9. `live-h264`
+10. `live-rgb`
 
 The run name is `<prefix>-<gate>`, where the gate is defined in
 `infra/live/profiles.py` (hardware gate names retain their `live-wayland-*`
@@ -248,7 +249,7 @@ appears, and the walk continues from that gate:
    repairs; every active `case-check` and the complete `stack-check` must pass.
    Do not defer these structural checks or a planned case rewrite until after
    acceptance. Start a complete `live-all` from the first gate under a fresh
-   prefix. If it passes all nine without any change in between, it is the
+   prefix. If it passes all ten without any change in between, it is the
    acceptance pass: run `live-suite-check` on its prefix.
 3. **Around again.** If a gate of the complete pass fails, fix it and continue
    from that gate exactly as in step 1 until the last gate has passed, then go
@@ -277,9 +278,10 @@ launch a new complete pass while any gate is still failing.
 The exact set is `live-rgb`, `live-h264`, `live-xpra-detach`,
 `live-xpra-transport-loss`, `live-xpra-hardware`,
 `live-xpra-opengl-hardware`, `live-wayland-keyboard`,
-`live-x11-clipboard` and `live-wayland-subsurface`. Per-profile wrappers are
+`live-x11-clipboard`, `live-wayland-subsurface` and `live-wayland-programs`.
+Per-profile wrappers are
 member-level lifecycle interfaces, not independent case acceptance.
-`live-suite-check` recomputes all nine retained reports, checks the current
+`live-suite-check` recomputes all ten retained reports, checks the current
 complete queue and harness, and rejects missing, failed, stale or mixed inputs.
 The executed immutable server/client image IDs must also match across members;
 equal source context digests alone do not prove equal runtime dependencies.
@@ -364,17 +366,17 @@ The clipboard member uses its fixed wrapper with the full stack; all case select
 
 ```bash
 make -C fork-maintenance live-x11-clipboard \
-  STACK=develop RUN=x11-client-clipboard-events-live-01
+  STACK=develop RUN=x11-clipboard-live-01
 make -C fork-maintenance live-wait \
-  RUN=x11-client-clipboard-events-live-01
+  RUN=x11-clipboard-live-01
 make -C fork-maintenance live-status \
-  RUN=x11-client-clipboard-events-live-01
+  RUN=x11-clipboard-live-01
 make -C fork-maintenance live-logs \
-  RUN=x11-client-clipboard-events-live-01
+  RUN=x11-clipboard-live-01
 make -C fork-maintenance live-remove \
-  RUN=x11-client-clipboard-events-live-01
+  RUN=x11-clipboard-live-01
 make -C fork-maintenance live-status \
-  RUN=x11-client-clipboard-events-live-01
+  RUN=x11-clipboard-live-01
 ```
 
 The wrapper fixes RGB, application-exit, strict H.264 policy, and the default
@@ -426,11 +428,11 @@ non-NULL selection event without sending input or running a diagnostic command
 through Xpra. The retained `clipboard-transitions.json` binds four contiguous
 server-log intervals, their observation times, and the final client-exit
 observation. Collection reparses the existing safe compositor logs: each
-forward phase has exactly one source publication (`off` has none), and the
-reverse phase has exactly one non-NULL source after its real F8 event. Adjacent
-source identities must differ; later pointer reuse remains valid. This proves
-each restored marker belongs to a fresh publication. Clipboard payload logging
-remains disabled.
+forward phase has at least one source publication (`off` has none; the server
+may announce one owner change twice), and the reverse phase has exactly one
+non-NULL source after its real F8 event. Adjacent source identities must
+differ; later pointer reuse remains valid. This proves each restored marker
+belongs to a fresh publication. Clipboard payload logging remains disabled.
 
 The fixture records the input callback before calling the ownership API. Its
 confirmation callback is bound to that request, deduplicated, and cancelled at
@@ -524,6 +526,55 @@ the upper child is timed in `subsurface-pointer-timing.json`.
 Collection recomputes every check of `SUBSURFACE_LIVE_CHECK_NAMES` from those
 artifacts and the fixture's stdout, stderr, PID and exit status.
 
+## Ordinary programs on native Wayland
+
+This gate runs programs the way a person uses them, one per scenario, and
+requires that everything they draw or receive goes through Xpra. It keeps the
+defects which were found this way fixed; the case which owns each of them is
+named below.
+
+```bash
+make -C fork-maintenance live-wayland-programs \
+  STACK=develop RUN=wayland-programs-live-01
+make -C fork-maintenance live-wait RUN=wayland-programs-live-01
+make -C fork-maintenance live-remove RUN=wayland-programs-live-01
+```
+
+The programs are the modes of `infra/live/program_fixture.py`: GTK3 windows and
+pygame (SDL2) windows of the server image's own distribution packages. Real
+keys drive them, and each one records what it has drawn or received, never what
+the client should show. `infra/live/programs.py` computes the expected picture
+from that record and compares it with the client window; the collector repeats
+the whole verdict from the retained artifacts.
+
+| Scenario | Program and action | Must hold | Case |
+| --- | --- | --- | --- |
+| `program-minimized` | An animated window is minimized on the client for three seconds and then restored. | No update of it is sent while it is minimized, the application keeps drawing, updates resume, and the last picture is exact. | `wayland-window-unmap` |
+| `program-fullscreen` | A 640x480 game runs fullscreen: SDL scales its surface to the client's screen with a viewport. Two keys repaint one box. | The surface has the size of the client window, and the first picture and each repainted box appear at their scaled position. | `wayland-fullscreen-state`, `scaled-rgb-updates`, `wayland-damage-window-coordinates` |
+| `program-gpu` | The same game in a window, with the encodings which `--minimal` selects: rgb, png and jpeg. | The window's GPU buffer reaches the client exactly, before and after each update. | `png-rgbx-pixels` |
+| `program-attach` | The client attaches, with its default video decoders, to a window which is already playing. The program then pauses. | The window was there before the codecs were loaded, video was used and no frame was rejected, the client shows at least a third of the frames which the program draws, and the last picture is exact. | `early-window-video-decoders` |
+| `program-video` | A player shows video, pauses, then draws ten lines which are one pixel wide. | Video was used, and every line is on the client. | `thin-updates-after-video` |
+| `program-paste` | `xclip` copies 2.3 MB of text on the client, Ctrl+V pastes it into a text editor. | The editor receives the whole text. | `x11-clipboard-incr-size` |
+
+`program-minimized`, `program-fullscreen` and `program-paste` use the strict RGB
+transport. The others take their encodings from the `programs` block of
+[`live-cli.yml`](../../live-cli.yml): `pictures` is what `--minimal` selects
+without an `--encodings` option, and `video` is software x264 and OpenH264 with
+WebP and RGB, so that no scenario depends on a hardware encoder. `attach` is
+the same server with a client which loads every video decoder of a default
+installation. That client also runs with `XPRA_CODEC_FULL_SELFTEST=1`, an
+option of the product: its codecs then take seconds to load, like on a slow or
+busy computer, and the window is always there first. The check
+`window_before_codecs` requires that order, because the scenario proves nothing
+without it. A picture is captured until it matches,
+within the ordinary deadline of a wait; it is never compared with a tolerance.
+Only the video area of `program-video` is not compared, because it is lossy.
+The moving picture of `program-attach` is captured as fast as possible for five
+seconds, and the number of its changes is compared with the number of frames
+which the program has drawn meanwhile. A picture which never
+matches fails its check, and the remaining scenarios still run, so one run
+reports the verdict of every program.
+
 ## RGB control
 
 Run RGB before H.264 when isolating transport and presentation:
@@ -578,8 +629,7 @@ inventories, per-window screenshots, and process logs are retained as
 
 ## Adaptive Wayland H.264
 
-The active queue's publication-grade graphics boundary uses frame-aware alpha
-policy:
+The publication-grade graphics boundary checks the alpha of every frame:
 
 ```bash
 make -C fork-maintenance live-h264 \
@@ -591,8 +641,8 @@ make -C fork-maintenance live-remove RUN=develop-h264-adaptive-01
 
 Both endpoints advertise H.264 and alpha-capable picture encodings while
 preferring H.264. Exact saved-packet records bind H.264 and non-alpha codec
-edges to an opaque `RGBX`/`BGRX` state. Alpha-bearing RGB32 must instead bind to
-an `RGBA`/`BGRA` alpha state. WebP is alpha-capable and may occur in either
+edges to an opaque frame state. Alpha-bearing RGB32 must instead bind to an
+alpha state. WebP is alpha-capable and may occur in either
 state, so its presence alone is not alpha evidence. An odd dimension may
 produce only the exact positive one-pixel, non-alpha lossless RGB edge tied to
 its H.264 damage group. Full-window, interior, larger, or unbound RGB fallback
@@ -669,7 +719,7 @@ Both image IDs and all three build inputs remain bound to the frozen run.
 The parser still reads every native trace file and the adaptive-alpha Zed gate
 still requires a complete VA encoder/decoder context for **every** H.264 stream,
 including startup. Missing traces or initial frames are never excluded to make
-the gate pass. Revalidate this boundary through the full nine-profile suite.
+the gate pass. Revalidate this boundary through the full ten-profile suite.
 
 ## H.264 packet-sequence authority
 
@@ -981,8 +1031,8 @@ checks all six visible client responses from retained RGB captures. Late extra
 input, wrong directions, scale, targets, inconsistent
 fixture counters and unchanged pixels fail. Collection independently rebuilds
 the evidence from the raw artifacts; report booleans are not an authority.
-This is part of the same mandatory nine-profile complete-stack suite, not an
-isolated scroll product or a tenth gate.
+This is part of the same mandatory ten-profile complete-stack suite, not an
+isolated scroll product or a gate of its own.
 
 ### Multi-window hardware profiles
 
@@ -1014,8 +1064,11 @@ targets.
 
 Each opaque primary's first saved `window.info` is explicitly an initial
 snapshot and must report `BGRX` or `RGBX`; it is not final/per-frame evidence.
-Every exact-window `video` frame-state record must remain `BGRX`/`RGBX` with
-`want-alpha=False`. The saved packet history must have positive sequence
+Every frame state of that exact window must stay opaque with `want_alpha=False`.
+The states are read from what the server itself logs: the pixel format of each
+`new surface image` (a byte order, or the DRM format of a GPU buffer), then the
+`want_alpha` of `update_encoding_options`. A state whose alpha is not updated
+after its image fails. The saved packet history must have positive sequence
 numbers in recorded order and be dense per window
 ([packet IDs](#h264-packet-sequence-authority)). Rounded damage-time directories are
 storage buckets, not group identity: several real damage groups may share one

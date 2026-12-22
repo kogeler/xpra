@@ -235,7 +235,7 @@ changes.
 
 The manifest schema retains `[evidence].required_gates` as declarative
 behavioral ownership metadata. It never admits a case-selected live run and
-never waives the mandatory nine-profile complete-stack suite for any case
+never waives the mandatory ten-profile complete-stack suite for any case
 change. Shared boundaries may be described by multiple cases without
 duplicating live runs: every scenario uses all case commits on both endpoints.
 Declaration alone is not evidence that a gate passed and does not authorize
@@ -541,7 +541,7 @@ exact valid new-base controls instead of repeating them at each numbered phase.
 7. run every patched focused and native gate, all three complete upstream test
    legs (`full`, `full-cython`, and `full-no-compat`), every
    case-specific durable package boundary including both real Ubuntu 26.04 and
-   Debian 13 builds against the complete resulting stack, and all nine fixed
+   Debian 13 builds against the complete resulting stack, and all ten fixed
    positive stack live profiles, even if the case commits replayed without
    textual changes;
 8. reproduce any newly failing author test on this exact clean master before
@@ -730,7 +730,7 @@ must not copy concrete profile names, arguments, or values into assertions.
 Both YAML files and the loader are part of the frozen harness digest. The main
 owner and final report bind the selected network-profile name.
 
-All nine live profiles require the complete current `STACK=develop` selection
+All ten live profiles require the complete current `STACK=develop` selection
 (every case commit) on BOTH endpoints. Case-only, partial-stack and
 clean-client/server live tests
 are prohibited, including new tests. Atomic case ownership identifies source
@@ -756,7 +756,7 @@ driver, Xpra source, release package or all-stream VA-context assertion changes.
 
 Every positive live wrapper accepts `NETWORK_PROFILE=<name>`. Omitting it uses
 the `default_profile` declared only in `profiles.yml`. The normal required
-nine-gate acceptance ladder runs once with that default. Other tracked
+ten-gate acceptance ladder runs once with that default. Other tracked
 network profiles exercise the same positive gates on operator request; they do
 not create additional mandatory gates or weaken any rendering, codec,
 lifecycle, or cleanup assertion.
@@ -1065,7 +1065,7 @@ fixture ownership, test/oracle, package and documentation repairs. Every active
 case must pass `case-check` and the complete stack must pass `stack-check`
 BEFORE the complete acceptance live pass, not afterwards. Check affected fixture
 owners and dependencies as soon as they are edited. After one successful
-uninterrupted nine-profile pass and `live-suite-check`, fill only missing final
+uninterrupted ten-profile pass and `live-suite-check`, fill only missing final
 upstream matrix legs. Never run that matrix between live fixes or before own
 live acceptance. A new full run/build needs a recorded missing requirement or
 exact changed exercised input and an explanation why existing proof cannot be
@@ -1091,7 +1091,7 @@ when the build/package boundary itself is being diagnosed, not by habit.
 Final acceptance freezes reviewed code, tests, queue composition, fixture/oracle
 and build inputs, then fills only missing or invalidated requirements:
 clean/focused/native controls, current clean quarantine reassessment, complete
-fork-control tests, `full`, `full-cython`, `full-no-compat`, and all nine live
+fork-control tests, `full`, `full-cython`, `full-no-compat`, and all ten live
 profiles with the complete stack on both endpoints for every case validation.
 Live acceptance uses both exact real DEB artifacts under the runtime rule. Evidence from development
 may satisfy an unchanged final requirement; its phase or age alone is not
@@ -1144,7 +1144,7 @@ commands, runner behavior, and live assertions must remain unchanged. Run
 `case-check` and `stack-check` for the rewritten commit, whitespace checks and
 the affected fork-control tests, and describe the proof at handoff. Do not
 repeat unchanged focused, native, or full-matrix checks on that rewrite. The
-complete nine-profile live coverage remains mandatory; an already accepted
+complete ten-profile live coverage remains mandatory; an already accepted
 pass with proved equivalent exercised inputs satisfies it, including after
 such a rewrite. Do not rebuild packages or repeat that pass to replace raw
 provenance IDs. If any condition is
@@ -1156,7 +1156,7 @@ clean quarantine reassessment, tests-only controls for production cases which
 own retained tests, documented semantic inspection for those which do not,
 patched focused and native gates, every case-specific durable package boundary
 against the complete resulting stack, all three author-test legs, and
-all nine fixed positive live profiles with the complete stack selection. These
+all ten fixed positive live profiles with the complete stack selection. These
 are requirements on the stable new-base candidate, not after each adaptation.
 
 Ordinary acceptance is green. Investigate a failure outside selected paths with
@@ -1183,8 +1183,9 @@ final gates, not automatic execution of the entire ladder after every edit.
 The live runner keeps direct Xpra boundaries distinct from SSH orchestration.
 The mandatory positive suite is Zed RGB, adaptive-alpha Zed H.264, RGB detach,
 RGB transport loss, native-Wayland keymap input, Vulkan H.264, OpenGL H.264,
-X11 clipboard and Wayland subsurface composition. Every case validation ends
-with one complete pass of all nine through
+X11 clipboard, Wayland subsurface composition and ordinary Wayland programs.
+Every case validation ends
+with one complete pass of all ten through
 `live-all STACK=develop RUN=<fresh-prefix>` without a fix in between. A single
 profile, a `FROM=<gate>` continuation, a case gate declaration or a previous
 partial suite cannot accept an alteration. Each profile uses its own named
@@ -1199,7 +1200,7 @@ Once a complete pass and suite-check succeed, do not repeat them for the same
 exercised inputs. The equivalence rule above also applies to history-only case
 repairs; successful coverage is reused, not waived. Retained reports and exact
 removal transactions remain available under their original identities to
-`live-suite-check`, which revalidates all nine profiles against the current
+`live-suite-check`, which revalidates all ten profiles against the current
 source, complete queue and harness, common context/hardware/network inputs, and
 unchanged Zed payload for the two Zed profiles. Missing, failed, stale, mixed
 or tampered members fail closed. Foreground control-shell interruption leaves
@@ -1251,7 +1252,7 @@ mutable installation cache or permission to reuse a mismatched image. Verify
 new layout behavior in a named live run; claim measured cache savings only
 after observing the corresponding fixture-only rebuild.
 
-The positive `live-x11-clipboard` gate is one of the nine full-stack profiles.
+The positive `live-x11-clipboard` gate is one of the ten full-stack profiles.
 It requires `STACK=develop`, no `CASE`, and fixes `APPLICATION=clipboard`,
 `LIFECYCLE=application-exit`, `ENCODING=rgb`, strict H.264 policy and the default
 alpha scenario. The complete queue is identical on the native-Wayland server
@@ -1556,6 +1557,18 @@ GTK cumulative displacement and visible client feedback. Retained title-bound
 window identity, complete log tails through workload exit, raw fixture events
 and RGB captures are independently reparsed during collection. This extends
 existing profiles; it does not authorize case-only live tests or a reduced suite.
+
+The positive `live-wayland-programs` gate is another required full-stack
+profile, using `STACK=develop` and no `CASE`. It fixes `APPLICATION=programs`,
+`LIFECYCLE=application-exit`, `ENCODING=rgb`, strict H.264 policy and the default
+alpha scenario. Its scenarios are exactly those of `PROGRAM_SCENARIOS`
+(`infra/live/live_config.py`), each with one program of
+`infra/live/program_fixture.py` and the strict RGB transport or its own block of
+`live-cli.yml`. The verdict of `infra/live/programs.py` is recomputed from the
+retained events, logs and captures at collection; a scenario without every
+check of its declared set, or whose program did not reach the state it is meant
+to exercise (a scaled surface, a GPU buffer, a video frame, a running
+application while minimized), fails.
 
 ## Runtime storage contract
 

@@ -224,7 +224,7 @@ native axis, actual remote GTK displacement and visible feedback. Complete
 post-input logs and fixture tails reject late duplicates. Those application
 observations complement, rather than replace, native fractional/version checks.
 
-Require all nine profiles through `live-all STACK=develop RUN=<fresh-prefix>`
+Require all ten profiles through `live-all STACK=develop RUN=<fresh-prefix>`
 and `live-suite-check`, with the complete queue on both endpoints. Final full
 upstream, package and fork-control obligations remain unchanged. Keep exact
 current result identities in the ignored cycle ledger, not here.

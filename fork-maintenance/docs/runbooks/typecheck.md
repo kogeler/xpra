@@ -60,4 +60,4 @@ an unexamined file merely because its functions became `Any`. New typed modules
 must remain small production boundaries, not test-only replicas. Run this gate
 when a scoped file, its imported type contract, or the checking infrastructure
 changes. It supplements focused/native checks and the mandatory complete
-nine-profile live suite; it never replaces them.
+ten-profile live suite; it never replaces them.

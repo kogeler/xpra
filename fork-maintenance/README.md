@@ -123,7 +123,7 @@ after each edit. The canonical
 requires exact packaged live endpoints, active capability proof, transition
 coverage and asynchronous-error auditing; source-only live builds cannot
 accept the shipped packages.
-Every live validation uses the entire nine-profile suite. A valid named
+Every live validation uses the entire ten-profile suite. A valid named
 development result can satisfy an unchanged final requirement, with original
 provenance retained.
 
@@ -133,7 +133,7 @@ control paths may be dirty) and locate the case:
 
 ```bash
 make -C fork-maintenance isolated-start-check
-make -C fork-maintenance case-show CASE=wayland-initial-window-state
+make -C fork-maintenance case-show CASE=wayland-keysym-level
 ```
 
 The gate locates the upstream base already embedded in current `develop`; it
@@ -143,9 +143,9 @@ place and fold the change into its commit:
 ```bash
 git add -- <paths>
 git -c commit.gpgsign=false commit \
-  --fixup="$(make -s -C fork-maintenance case-commit CASE=wayland-initial-window-state)"
+  --fixup="$(make -s -C fork-maintenance case-commit CASE=wayland-keysym-level)"
 make -C fork-maintenance develop-squash
-make -C fork-maintenance case-check CASE=wayland-initial-window-state
+make -C fork-maintenance case-check CASE=wayland-keysym-level
 ```
 
 A new case starts with `case-new CASE=<slug>`, which creates only its
@@ -244,7 +244,7 @@ existing embedded source boundary under the case commits.
 
 The examples below are named execution interfaces. Select the relevant focused
 unit boundary early; the full upstream matrix is not a live prerequisite.
-Every live validation runs the complete nine-profile suite with all case
+Every live validation runs the complete ten-profile suite with all case
 commits on both endpoints. Final coverage and input-verified reuse follow
 [validation](docs/runbooks/validation.md). Each runner freezes the diff of
 every selected case commit in committed `HEAD` into its private payload (as
@@ -273,6 +273,10 @@ make -C fork-maintenance live-wait RUN=develop-wayland-keyboard-01
 make -C fork-maintenance live-wayland-subsurface \
   STACK=develop RUN=wayland-subsurface-live-01
 make -C fork-maintenance live-wait RUN=wayland-subsurface-live-01
+
+make -C fork-maintenance live-wayland-programs \
+  STACK=develop RUN=wayland-programs-live-01
+make -C fork-maintenance live-wait RUN=wayland-programs-live-01
 ```
 
 Every live test runs the complete `stacks/develop` on BOTH endpoints.
@@ -291,9 +295,9 @@ when a gate fails, fix it (under
 rerunning the whole set; then a complete pass, repeated the same way until one
 succeeds without a fix.
 
-The nine required profiles are Zed RGB, adaptive-alpha Zed H.264, RGB detach,
+The ten required profiles are Zed RGB, adaptive-alpha Zed H.264, RGB detach,
 RGB transport loss, native-Wayland keymap, Vulkan hardware, OpenGL hardware,
-X11 clipboard and Wayland subsurface composition. The preceding per-profile
+X11 clipboard, Wayland subsurface composition and ordinary Wayland programs. The preceding per-profile
 commands are member lifecycle examples, not standalone acceptance of a case.
 Every client build also runs the installed-package preflight of the X11
 clipboard adapter.
@@ -304,6 +308,9 @@ overlapping stack order, callback-gated continuous commits, destroy, detach
 and same-surface reparenting. It accepts only client windows which are exactly
 the composite computed from the fixture's own pixel patterns; see
 [native-Wayland subsurface composition](docs/runbooks/live-tests.md#native-wayland-subsurface-composition).
+The programs profile runs ordinary GTK and SDL programs, minimizes, scales and
+updates their windows and pastes a large text; see
+[ordinary programs on native Wayland](docs/runbooks/live-tests.md#ordinary-programs-on-native-wayland).
 This live profile fixes Cairo rendering. Admission is checked before input
 freeze and replayed from the frozen validated-manifest snapshot before the
 runner starts;
@@ -385,7 +392,7 @@ production cases which own retained tests plus the documented no-test
 semantic inspection for those which do not, patched focused and native gates,
 every case-specific durable package boundary against the complete resulting
 stack including both real Ubuntu 26.04 and Debian 13 builds, all three
-complete upstream workflow legs, and all nine fixed positive complete-stack
+complete upstream workflow legs, and all ten fixed positive complete-stack
 live profiles. A new upstream-suite failure is resolved under
 [test ownership and defects](../AGENTS.md#test-ownership-and-defects); it enters
 the single quarantine only after the exact module reproduces on the clean
