@@ -126,6 +126,11 @@ not by a merge. `--fixup=amend:` opens an editor for the new message; supply it
 non-interactively through `GIT_EDITOR` (a command which writes the message
 file).
 
+The files of an upstream test module may be part of a case commit in two ways:
+new test methods of the case, or a changed line which describes behavior this
+case replaces on purpose. Any other edit of an upstream test is forbidden
+([test ownership](../../../AGENTS.md#test-ownership-and-defects)).
+
 ### Add a case
 
 ```bash

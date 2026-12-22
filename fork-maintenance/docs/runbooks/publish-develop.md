@@ -74,9 +74,16 @@ Before any push, including one the operator has already ordered, every problem
 which showed itself during the work is fixed: a failed gate or test, or an
 error in a run's logs. That a repeat passed, or that the defect is also present
 in the unmodified source, does not close it; it becomes a case with its own
-evidence. When it cannot be fixed here (a defect owned by an external library,
+evidence. No fork test is published broken or flaky, and an upstream test which
+is red on the clean source is quarantined, not repaired
+([test ownership and defects](../../../AGENTS.md#test-ownership-and-defects)).
+When a problem cannot be fixed here (a defect owned by an external library,
 missing hardware), report it to the operator with a proposal before the push,
 never after it.
+
+A defect seen only in the code has not shown itself and does not block a push.
+It is not fixed either until a live test reproduces it; product code written
+for it without that test is taken out before the push.
 
 ## Validation summary
 

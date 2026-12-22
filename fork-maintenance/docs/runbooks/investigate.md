@@ -38,6 +38,11 @@ symptom. This runbook schedules the work; it does not restate the design policy.
 
 ## Create one case
 
+A product case needs a reproduction first. A defect found only by reading the
+code gets a live test which shows its visible effect, and is fixed only after
+that test fails because of it
+([rule](../../../AGENTS.md#a-defect-is-fixed-only-after-a-live-test-reproduces-it)).
+
 Use a behavior-based lowercase slug:
 
 ```bash
@@ -122,6 +127,7 @@ When a test outside selected paths fails, follow the narrow same-mode control
 procedure in [upstream tests](upstream-tests.md#failure-triage). Matching
 canonical Actions output is technical diagnostic context, not a prerequisite
 or substitute for current clean proof. Never skip, weaken, reconfigure, or
-repair that foreign test inside the current production case. Admission to the
-duty quarantine requires task authority and its clean reassessment gates;
-request new scope only when the existing task does not authorize that repair.
+repair an upstream test which is red on the clean source: it goes into the
+duty quarantine with its clean gates. An upstream test which is red only with
+our cases shows what a case changed; follow
+[test ownership](../../../AGENTS.md#test-ownership-and-defects).
