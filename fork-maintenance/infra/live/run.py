@@ -13785,20 +13785,28 @@ def exercise_program(
             values = dict(line.split("=", 1) for line in size.splitlines())
             return {"state": window_state(), "size": [int(values["WIDTH"]), int(values["HEIGHT"])]}
 
-        for by, action, expected in programs.STATE_STEPS:
+        def manage_window(action: str) -> None:
+            podman_exec(client, ["env", f"DISPLAY={CLIENT_DISPLAY}", "GDK_BACKEND=x11",
+                                 "python3", PROGRAM_FIXTURE_SCRIPT, action, window_id])
+
+        for group, (by, action, expected) in (
+            (group, step) for group, group_steps in programs.STATE_STEPS.items() for step in group_steps
+        ):
+            if steps and steps[-1]["group"] != group:
+                # nothing changes, unless the previous group has gone wrong:
+                manage_window("unfullscreen")
+                manage_window("unmaximize")
+                time.sleep(1)
             if action == "restore":
                 restore_window()
             elif by == "user":
-                podman_exec(client, ["env", f"DISPLAY={CLIENT_DISPLAY}", "GDK_BACKEND=x11",
-                                     "python3", PROGRAM_FIXTURE_SCRIPT, action, window_id])
+                manage_window(action)
             elif action != "start":
                 key(action)
 
             def settled(state: str = expected) -> bool:
-                shown = window()
-                return shown["state"] == state and (
-                    state == "minimized" or shown == programs.program_window_state(events(), time.monotonic_ns())
-                )
+                return programs.state_step_right(
+                    state, window(), programs.program_window_state(events(), time.monotonic_ns()))
             try:
                 wait_for(f"{expected} window after {action} by the {by}", settled, timeout=5)
             except LabFailure as error:
@@ -13806,7 +13814,7 @@ def exercise_program(
                 print(f"KEPT: {error}", flush=True)
             # a state which is reached must also last:
             time.sleep(1)
-            step = {"action": action, "window": window(), "observed_ns": time.monotonic_ns()}
+            step = {"group": group, "action": action, "window": window(), "observed_ns": time.monotonic_ns()}
             if action == "restore":
                 step["restored"] = observe(2)
             steps.append(step)

@@ -581,13 +581,17 @@ which the program has drawn meanwhile. A picture which never
 matches fails its check, and the remaining scenarios still run, so one run
 reports the verdict of every program.
 
-`program-states` follows the list `STATE_STEPS` of `programs.py`. Its program
-decides from the state which it has been told, like a title bar button or F11,
-so an application which is not told the truth does the wrong thing at the next
-step. A step which does not reach its state within five seconds is recorded as
-it is, and the next one follows; the report keeps the state of both sides after
-every step. The user's actions go through the client's window manager, with the
-messages which a title bar or a task bar sends.
+`program-states` follows the lists `STATE_STEPS` of `programs.py`, one for each
+state. Its program decides from the state which it has been told, like a title
+bar button or F11, so an application which is not told the truth does the wrong
+thing at the next step. A step which does not reach its state within five
+seconds is recorded as it is, and the next one follows; the report keeps the
+state of both sides after every step and marks the wrong ones. Each list has its
+own check, `<state>_steps_right`, and starts with a normal window whatever the
+previous one has left. The user's actions go through the client's window
+manager, with the messages which a title bar or a task bar sends. The step `d`
+forces what a slow network does to a double click on a minimize button: both
+requests are sent before the client can answer the first one.
 
 ## RGB control
 
