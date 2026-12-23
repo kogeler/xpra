@@ -91,10 +91,9 @@ entry, with the layouts `us`, `de`, `fr` and combinations of them: Caps Lock,
 the keypad with Num Lock, AltGr, AltGr with `Shift` and text typed by
 `xdotool` all give the right characters. A client which sends a keysym without
 the modifiers its level needs would still get another symbol; no client was
-found which does. The keyname fallback is unchanged. The union's
-treatment of an X11 client's comma-joined layout string (extra groups which
-xkbcommon drops with `XKB-595` errors) is an upstream behaviour this case does
-not change.
+found which does. The keyname fallback is unchanged. How the
+layout string of an X11 client enters the union is the subject of
+`wayland-client-layout-lists`.
 
 ## Regression design and clean control
 

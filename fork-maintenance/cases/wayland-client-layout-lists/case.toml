@@ -1,0 +1,20 @@
+schema = 2
+slug = "wayland-client-layout-lists"
+kind = "production"
+title = "Keep the layouts of every client in the Wayland keymap"
+dependencies = []
+
+[tests]
+list = [
+  "unit.wayland.keyboard_config_test",
+  "wayland",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-wayland-keyboard",
+  "live-wayland-programs",
+]
