@@ -341,7 +341,9 @@ Only these case commits exist, in this stack order:
 15. `thin-updates-after-video`;
 16. `x11-clipboard-incr-size`;
 17. `wayland-window-states`;
-18. `early-window-video-decoders`.
+18. `early-window-video-decoders`;
+19. `wayland-client-layout-lists`;
+20. `window-encoder-registry-rebuild`.
 
 ## Stack contract
 

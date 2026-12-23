@@ -285,7 +285,9 @@ The currently retained active cases, in stack order, are:
 - `thin-updates-after-video`;
 - `x11-clipboard-incr-size`;
 - `wayland-window-states`;
-- `early-window-video-decoders`.
+- `early-window-video-decoders`;
+- `wayland-client-layout-lists`;
+- `window-encoder-registry-rebuild`.
 
 The quarantine duty case is currently active with one upstream module
 (`unit.auth.auth_email_test`, see its README), and
