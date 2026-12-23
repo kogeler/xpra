@@ -7,25 +7,34 @@ Code: the `Fork-Case: wayland-client-layout-lists` commit on `develop`
 
 A native Wayland server has one keymap for all its clients, with room for four
 layouts. An X11 client which uses several layouts sends them as one string,
-`us,ru`. The server takes that string for the name of one layout, adds the same
-layouts again one by one, and has used up the room when it comes to the next
-client.
+`de,fr`. The server takes that string for the name of one layout and adds the
+same layouts again one by one, so the client being configured uses up the room
+alone, and the layouts of the other clients are left out.
 
-Smallest sequence: a client with `setxkbmap -layout us,ru` attaches to a server
-with sharing enabled, then a second one with `de,fr`. These are four layouts,
-but the first user cannot type Russian any more: the key press is ignored. The
-server logs `only the first 4 keyboard layouts can be used, dropping 'us', 'ru'`.
+Smallest sequence: a client with the layout `ru` attaches to a shared session,
+then a second one with `de,fr`. These are three layouts, but the first user
+cannot type Russian any more: the key press is ignored.
 
-It needs two X11 clients with two layouts each, or one with more. A single
-client types correctly, because the string itself comes first and xkbcommon
-ignores what exceeds four layouts. It still logs one false warning (with four
-layouts) and one `XKB-595` error for each layout too many. Clients on other
-platforms send one name in `layout` and are not affected.
+It needs session sharing, which is not the default, and a client with two or
+more layouts which is configured last: it attaches, or changes its layouts. The
+clients which lose theirs can have a single layout and run on any platform. The
+server only warns when its own count exceeds four entries: it logs `only the
+first 4 keyboard layouts can be used, dropping 'us', 'ru'` for `us,ru` and
+`de,fr`, and nothing for `ru` and `de,fr`.
+
+A client which is alone types correctly, because the string itself comes first
+and xkbcommon ignores what exceeds four layouts. It still causes one `XKB-595`
+error for each layout too many, and with four layouts the false warning. Clients
+on MS Windows and macOS detect one name for `layout` and do not cause the
+defect, unless they are started with a list, `--keyboard-layout=us,ru`. An Xpra
+client on a Wayland desktop sends the `X11 Layout` of `localectl`, which can be
+a list too. These two were only read in the code.
 
 ## What breaks without the case
 
-A person who shares a session, or who attaches from a second computer, loses a
-layout on the first one, silently. In the scenario `program-layouts` of
+In a shared session, the user who attached first can only type what the layouts
+of the client which attached last have too. Every other key press is lost, and
+this happens every time. In the scenario `program-layouts` of
 `live-wayland-programs` the check `first_client_still_types` fails: the letter
 `й` does not arrive once the second client has attached.
 
@@ -43,7 +52,19 @@ clients on MS Windows and macOS. For an X11 client `layout` is the value of the
 X11 property, `us,ru`, and `KeyboardHelper.get_layout_spec()` also puts it in
 front of `layouts`: `["us,ru", "us", "ru"]`. The X11 server passes the string to
 `setxkbmap`, which takes such a list. The tray menu of the client splits it, as
-this case does.
+this case does, and `xpra/keyboard/common.py` names `"us,fr"` as an example of
+the value.
+
+In #4511, about an MS Windows client and an X11 server, the maintainer
+recommends such a list: to run the client
+[with `--keyboard-layout=us,ru`](https://github.com/Xpra-org/xpra/issues/4511#issuecomment-2775009131),
+and "[the easiest fix would be to send `us,ru` rather than modifying the key
+handling code](https://github.com/Xpra-org/xpra/issues/4511#issuecomment-2828370444)".
+So the value is expected, from a client on any platform. No remark about lists
+on the Wayland server was found, neither in
+[#387](https://github.com/Xpra-org/xpra/issues/387) nor in
+[#5084](https://github.com/Xpra-org/xpra/issues/5084), which validates these
+values.
 
 ## Surrounding code and ownership map
 
@@ -63,18 +84,22 @@ them by position, as xkb does: `us,de` with `,nodeadkeys` is `us` and `de` with
 names which are already there, as before. The union then compares single layouts,
 so equal ones of two clients take one place, and the limit counts what xkb counts.
 
-When a keymap does not compile, `install_keymap()` retries with the first entry
-of the list. That entry was the whole string of an X11 client, and is one layout
-now, so the retry uses `layout` and `variant` as the client sent them. For every
-client this is what it was before.
+One name which xkb does not know stops the whole keymap from compiling, and
+`install_keymap()` then retries with the first entry of the list. That entry was
+the whole string of an X11 client, and is one layout now, so the retry uses
+`layout` and `variant` as the client sent them. For every client this is what it
+was before. Real clients send such names: `po` for Portuguese on macOS, `en` for
+English (Ireland) on MS Windows. Next to a client with `po`, a user with `us,ru`
+can type Russian with this retry, and could not with the first layout alone.
 
 Rejected variants:
 
 | Variant | Why not |
 | --- | --- |
-| Skip only the copies in `layouts`, and keep the string as one entry | The limit and the comparison with other clients would still count it as one layout, and the next client would lose its layouts without any warning. |
-| Let the client send one name in `layout` | The X11 server needs the list, and older clients would still send it. |
+| Skip only the copies in `layouts`, and keep the string as one entry | The limit and the comparison with other clients would still count it as one layout: next to `us,de,fr`, a client with `us,ru` would lose `ru`, because `us` is there twice, and without a warning. |
+| Let the client send one name in `layout` | The X11 server needs the list, the maintainer recommends it (#4511), and older clients would still send it. |
 | Split in `parse_layout()` | `layout` is also what the retry and `xpra info` use. |
+| Leave the retry with the first entry | It would install only the first layout of an X11 client, see above. |
 
 ## Case-commit and integration ownership
 
@@ -91,7 +116,7 @@ in the keymap which this case installs.
 - The order of the union is unchanged: the client being configured comes first,
   not the one which types.
 - An unknown layout of one client still makes the server retry without the
-  other clients.
+  other clients, and the client which sent it does not get its layout.
 
 ## Regression design and clean control
 
@@ -113,8 +138,10 @@ own client: before the second client attaches, from that client, and again from
 the first one. `live-wayland-keyboard` covers four layouts of one client, and its
 log must be free of the warning and the errors above.
 
-Not covered by a gate: layouts with variants, a layout which xkbcommon does not
-know, and clients which are not X11 clients.
+Not covered by a gate, but typed correctly by two X11 clients outside of it: a
+first client with the single layout `ru`, `us,de` with the variants
+`,nodeadkeys`, and the retry next to a client with `--keyboard-layout=po`.
+Clients on MS Windows and macOS were not run.
 
 ## Invariants not to simplify
 
