@@ -11,8 +11,12 @@ start a video or a game in a seamless server, then run `xpra attach` with the
 default options. A window which opens after the client has loaded its codecs is
 not affected, and repairs the others. A client whose decoders load before its
 first window appears is not affected either: on the test host that takes a
-client without a GPU, or `--video-decoders=openh264` alone. Pictures (webp,
-png, jpeg, rgb) are not affected.
+client without a GPU, or `--video-decoders=openh264` alone. An explicit
+`--encoding=h264` is not affected: the client then waits for its codecs before
+it starts. Pictures (webp, png, jpeg, rgb) are not affected.
+
+The defect is in the client: it needs no other case of the fork, and also
+shows with an X11 server.
 
 ## What breaks without the case
 
@@ -22,9 +26,9 @@ The moving picture stutters after every attach, and the client prints
 instead of 220, with 382 of 440 updates rejected. The server only recovers a
 little because it sends some of the updates as pictures after each decoding
 error. With a GPU in the client it happened in 51 of 51 attaches, with and
-without `--minimal`, and in none of 12 with the case. In the scenario `program-attach` of
-`live-wayland-programs` the checks `no_decode_error` and
-`picture_keeps_moving` fail.
+without `--minimal`, and in none of 12 with the case; with an X11 server in 8
+of 9. In the scenario `program-attach` of `live-wayland-programs` the checks
+`no_decode_error` and `picture_keeps_moving` fail.
 
 ## Embedded-source context
 
@@ -39,6 +43,25 @@ trying again, but only for the next backing: the windows which exist when the
 client attaches are all created too early, and nothing runs the function
 again. Meanwhile `Encodings.send_encoding_config()` tells the server that
 h264, vp9 and the others can be used.
+
+The maintainer made the loading asynchronous on purpose, so that the client
+connects faster, and planned to "send the updated encodings" afterwards
+([#4557](https://github.com/Xpra-org/xpra/issues/4557)). He accepted the retry
+without a remark
+([#4862](https://github.com/Xpra-org/xpra/pull/4862)); the windows which
+already exist were not discussed. `d679561917` requires `load_video()` to run on
+the main thread. `ff8f2636c9`
+([#5198](https://github.com/Xpra-org/xpra/pull/5198)) handles the opposite
+event on the same table: a mode which loses its last decoder.
+
+Rejected variants:
+
+| Variant | Why not |
+| --- | --- |
+| Look the decoders up when a frame arrives | Frames are painted on the decode thread, where `load_video()` must not run. |
+| The `preload_decode()` hook of the window subsystem | It runs on the decode thread too, and the packet may be sent before it. |
+| Remove the `VIDEO_DECODERS` cache | A lookup for every frame, and another way to drop a mode which has lost its decoders. |
+| Create the windows, or send the `hello`, after the codecs are loaded | It undoes the faster start of #4557. |
 
 Retire the case when upstream refreshes the decoders once the codecs are
 loaded, or looks them up when a frame arrives.
@@ -58,17 +81,21 @@ loaded, or looks them up when a frame arrives.
 `send_encoding_config()` calls `load_video()` before it builds the packet. At
 that point the codecs are loaded, the call is on the main thread as
 `load_video()` requires, and the server has not been told about any video
-encoding, so no frame can arrive before its decoder is known. The server
-applies the packet to the windows it already has (`reinit_encodings()`,
-`reinit_encoders()`), which also replaces the empty list of video modes that
-an early window sent when it was mapped. Later calls return at once.
+encoding, so no frame can arrive before its decoder is known. Later calls
+return at once.
+
+An early window has also computed its own `encoding.full_csc_modes` without any
+video mode, and sends them with its first `window-map` or `window-configure`.
+The server applies the config to the windows it already has
+(`reinit_encodings()`, `reinit_encoders()`), which replaces that list. This
+needs the window's packet to arrive before the config; see the limit below.
 
 There is no new state, thread or lock.
 
 ## Case-commit and integration ownership
 
 The commit changes `xpra/client/subsystem/encoding.py`, the comment of
-`load_video()`, and adds one test class to the upstream module
+`load_video()`, and adds one test to the upstream module
 `unit.client.subsystem.encodings_test`. No dependency.
 `libva-decoder-display-lifetime` makes one of these decoders work under
 seccomp; it is independent, and does not help an early window.
@@ -76,27 +103,43 @@ seccomp; it is independent, and does not help an early window.
 ## Commit scope and non-goals
 
 The time at which the codecs are loaded and the `hello` are unchanged. A
-backing also copies the picture decoders when it is created. They load before
-the video decoders, and no attach with jpeg, png, webp or avif enabled has
-rejected a picture, so that code is unchanged.
+backing also copies the picture decoders when it is created, and nothing
+refreshes them. They are loaded first, 30 to 45 ms before the first window
+appeared on the test host, and no attach with jpeg, png or webp has rejected a
+picture, so that code is unchanged. avif, and a client whose slow NVIDIA
+libraries load before webp, were not tested.
+
+Known limit: when the first packet of an early window arrives after the
+config, the server keeps the window's list without video modes and sends it
+pictures instead of video, without an error. Upstream does the same, after a
+few rejected frames. It was only reached by stopping the client's window
+manager for two seconds during the attach. In 222 attaches which forced nothing
+it never happened, but the order was once decided by only 8 ms. These used openbox
+on Xvfb; other window managers and a client on a Wayland display were not
+tried. If it shows itself, `send_video_csc_modes()` of the client's `window`
+subsystem already sends the current list of every window.
 
 ## Regression design and clean control
 
-`EncodingConfigTest.test_windows_created_before_the_codecs_are_loaded` runs
+`EncodingClientTest.test_windows_created_before_the_codecs_are_loaded` runs
 the real `load_video()` while the video helper has no decoder yet, then adds
 one and calls the real `send_encoding_config()`. When the packet is sent, the
 decoder must be usable. On the clean source `VIDEO_DECODERS` is still empty.
-The video helper and the client are mocks; the threads and the real order of
-events are covered by the live gate.
+The video helper is a stand-in and the client is the fixture of the module; the
+threads and the real order of events are covered by the live gate. No line of
+the upstream module is changed.
 
 ## Durable live or package boundary
 
 `program-attach` of [`live-wayland-programs`](../../docs/runbooks/live-tests.md#ordinary-programs-on-native-wayland):
 the client attaches with its default decoders to a window which is already
-playing. The scenario requires that video was used, so it cannot pass by
-falling back to pictures, and that the window was created before the codecs
-were loaded. The client in that gate has no GPU, so it would normally win the
-race: `XPRA_CODEC_FULL_SELFTEST=1` makes it load its codecs slowly.
+playing. The scenario requires that the window was created before the codecs
+were loaded, and that the client received video. One h264 frame is enough for
+that check (`video_used`): it does not show that the window stays with video,
+so the gate would not notice the known limit above. The client in that gate has
+no GPU, so it would normally win the race: `XPRA_CODEC_FULL_SELFTEST=1` makes
+it load its codecs slowly. This delays the colour converter, after the picture
+decoders are loaded, so the gate does not test their order.
 
 ## Invariants not to simplify
 
