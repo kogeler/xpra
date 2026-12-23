@@ -307,6 +307,30 @@ also fail. Caught debug tracebacks from codec capability probes are not
 automatically failures; both peers' exit statuses and the required profile
 oracles must independently pass. Exit zero or
 an earlier successful frame/paste is not an exception allowance.
+
+Every other error or warning in these logs is a
+[defect which showed itself](../../../AGENTS.md#a-defect-which-showed-itself-is-fixed)
+until it is explained. After each member the controller prints the ones which
+nothing explains, with the run, scenario, file and line, and goes on, so that
+one walk shows all of them; the suite check then rejects the pass, and a
+continuation exits non-zero. Quoted text is masked: open the named line in the
+retained log. One collected run is read the same way with
+
+```bash
+make -C fork-maintenance live-log-audit RUN=<run>
+```
+
+Find the cause of each line first. A defect is fixed under the live loop. Only a
+message which the lab itself provokes (its options, its virtual display, what a
+fixture does) gets an entry in `EXPLAINED` of `infra/live/log_audit.py`: the
+message, the scenario and file where it belongs, and the reason. An entry is
+never written for a message whose cause is unknown. The audit only reads
+retained logs, always with the current entries, and is not a harness input: a
+corrected entry is checked with `live-suite-check` on the same pass and needs no
+new run. The logs carry no level, so a message is recognized by its beginning
+(`Error`, `Warning`, a GLib or library prefix); a bare debug traceback is not
+listed.
+
 The same Zed payload is required in RGB and H.264. Review/save the summary in the
 session ledger (`work/<session>/`) before cleanup removes its underlying
 evidence; only its distilled conclusion survives the session close.
@@ -561,12 +585,17 @@ the whole verdict from the retained artifacts.
 | `program-attach` | The client attaches, with its default video decoders, to a window which is already playing. The program then pauses. | The window was there before the codecs were loaded, video was used and no frame was rejected, the client shows at least a third of the frames which the program draws, and the last picture is exact. | `early-window-video-decoders` |
 | `program-video` | A player shows video, pauses, then draws ten lines which are one pixel wide. | Video was used, and every line is on the client. | `thin-updates-after-video` |
 | `program-paste` | `xclip` copies 2.3 MB of text on the client, Ctrl+V pastes it into a text editor. | The editor receives the whole text. | `x11-clipboard-incr-size` |
+| `program-layouts` | A user with the layouts `us,ru` types into a text editor. A second client with `de,fr` attaches to the same session, both type. | Every key gives the letter which it has in the layout of its own client, also the first client's after the second one has attached. | `wayland-client-layout-lists` |
 
 `program-minimized`, `program-fullscreen`, `program-states` and `program-paste`
 use the strict RGB transport. The others take their encodings from the `programs` block of
 [`live-cli.yml`](../../live-cli.yml): `pictures` is what `--minimal` selects
 without an `--encodings` option, and `video` is software x264 and OpenH264 with
-WebP and RGB, so that no scenario depends on a hardware encoder. `attach` is
+WebP and RGB, so that no scenario depends on a hardware encoder. `shared` is
+the strict RGB transport for two clients; the second one runs on a display of
+its own, which has no compositor. Unlike the other servers of the lab, this one
+does not save its updates (`XPRA_SCREEN_UPDATES_DIRECTORY`): two clients would
+write to the same file names, and the later one would lose the update. `attach` is
 the same server with a client which loads every video decoder of a default
 installation. That client also runs with `XPRA_CODEC_FULL_SELFTEST=1`, an
 option of the product: its codecs then take seconds to load, like on a slow or

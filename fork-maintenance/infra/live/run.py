@@ -410,7 +410,7 @@ PERSISTENT_FIXTURE_HELPER = "/opt/xpra-fork-maintenance/persistent_fixture.py"
 # A systemd-booted container runs init as its root; exec as the lab user there.
 EXEC_USERS: dict[str, str] = {}
 # a second client display: a real window manager without a compositor
-CHURN_DISPLAY = ":1"
+SECOND_DISPLAY = ":1"
 LIVE_CONTAINER_UID = 1001
 LIVE_CONTAINER_GID = 1001
 FRAME_LOG_CHUNK_BYTES = 256 * 1024
@@ -10362,11 +10362,12 @@ def parse_setxkbmap_query(output: str) -> dict[str, Any]:
 def configure_client_xkb(
     client: str,
     rmlvo: dict[str, Any],
+    display: str = CLIENT_DISPLAY,
 ) -> dict[str, Any]:
     command = [
         "setxkbmap",
         "-display",
-        CLIENT_DISPLAY,
+        display,
         "-rules",
         rmlvo["rules"],
         "-model",
@@ -10383,7 +10384,7 @@ def configure_client_xkb(
     podman_exec(client, command)
     query = podman_exec(
         client,
-        ["setxkbmap", "-display", CLIENT_DISPLAY, "-query"],
+        ["setxkbmap", "-display", display, "-query"],
     )
     observed = parse_setxkbmap_query(query.stdout)
     if observed != rmlvo:
@@ -13697,6 +13698,74 @@ def wait_for_playing_program(server: str, directory: Path) -> None:
     wait_for("playing program", playing)
 
 
+def exercise_typing(
+    server: str,
+    client: str,
+    window_id: str,
+    directory: Path,
+    client_command: list[str],
+) -> None:
+    """Type on two clients which have layouts of their own, one key at a time."""
+    processes = OwnedProcesses(directory)
+    windows = {"first": (CLIENT_DISPLAY, window_id)}
+
+    def configure(name: str, display: str) -> None:
+        layouts = programs.CLIENT_LAYOUTS[name]
+        configure_client_xkb(client, {
+            "rules": "evdev", "model": "pc105", "layouts": list(layouts), "variants": [""] * len(layouts), "options": "",
+        }, display)
+
+    def typed() -> str:
+        pull_container_artifacts(server, directory, (programs.EVENTS_ARTIFACT,))
+        return programs.typed_text(
+            programs.load_events(directory / programs.EVENTS_ARTIFACT), time.monotonic_ns())
+
+    def attach_second_client() -> tuple[str, str]:
+        processes.start(client, "client.second-xvfb", second_display_command())
+        wait_for_second_display(client)
+        # the user of this client has chosen the layouts before attaching, the other one does it later:
+        configure("second", SECOND_DISPLAY)
+        processes.start(client, "client.second-openbox", ["env", f"DISPLAY={SECOND_DISPLAY}", "openbox", "--sm-disable"])
+        pid, _snapshot = processes.start(client, programs.SECOND_CLIENT, [
+            # both clients run in one container, only another user has another id:
+            "env", f"DISPLAY={SECOND_DISPLAY}", "XPRA_USER_UUID=second-client", "PYTHONFAULTHANDLER=1",
+            "PYTHONWARNINGS=always::ResourceWarning", *client_command,
+        ])
+        wait_for_log(client, pid, directory / f"{programs.SECOND_CLIENT}.stdout", "Attached to", "second client")
+        found: list[str] = []
+
+        def shown() -> bool:
+            found[:] = podman_exec(client, [
+                "env", f"DISPLAY={SECOND_DISPLAY}", "xdotool", "search", "--onlyvisible", "--name", programs.fixture.TITLE,
+            ], check=False, announce=False).stdout.split()
+            return bool(found)
+        wait_for("window of the second client", shown)
+        return SECOND_DISPLAY, found[-1]
+
+    try:
+        configure("first", CLIENT_DISPLAY)
+        # the client waits for more changes before it tells the server:
+        time.sleep(2)
+        observed_ns = []
+        for name, layout, keycode, letter in programs.TYPING_STEPS:
+            if name not in windows:
+                windows[name] = attach_second_client()
+                time.sleep(2)
+            before = typed()
+            display, window = windows[name]
+            podman_exec(client, ["/usr/local/bin/xpra-xkb-xtest-driver", display, window,
+                                 str(programs.CLIENT_LAYOUTS[name].index(layout)), str(keycode)])
+            try:
+                wait_for(f"letter {letter} of the {name} client", lambda text=before: typed() != text, timeout=5)
+            except LabFailure as error:
+                # `programs.evaluate` decides, and the following keys still say how far it goes:
+                print(f"KEPT: {error}", flush=True)
+            observed_ns.append(time.monotonic_ns())
+        (directory / programs.TYPED_ARTIFACT).write_text(json.dumps(observed_ns) + "\n", encoding="utf-8")
+    finally:
+        processes.stop()
+
+
 def exercise_program(
     server: str,
     client: str,
@@ -13704,6 +13773,7 @@ def exercise_program(
     xpra_wid: int,
     directory: Path,
     scenario: str,
+    client_command: list[str],
 ) -> dict[str, Any]:
     """Drive one ordinary program with real input and capture what the client shows of it."""
     program = programs.SCENARIOS[scenario].program
@@ -13831,6 +13901,8 @@ def exercise_program(
         time.sleep(2)
         key("ctrl+v")
         wait_for_event("pasted")
+    elif program == "typing":
+        exercise_typing(server, client, window_id, directory, client_command)
     elif program == "movie":
         start = time.monotonic_ns()
         captures = podman_exec(client, ["bash", "-c", (
@@ -14848,6 +14920,56 @@ def churn_progress(path: Path, mode: str) -> list[dict[str, Any]]:
     return records
 
 
+class OwnedProcesses:
+    """Processes beside the main peers, each one stopped by its exact identity, also after a failure."""
+
+    def __init__(self, directory: Path) -> None:
+        self.directory = directory
+        self.running: list[tuple[str, str, int, dict]] = []
+
+    def start(self, container: str, role: str, command: list[str]) -> tuple[int, dict]:
+        pid = launch_ssh_fixture(container, self.directory, role, command)
+        snapshot = capture_peer_descendants(container, self.directory, role, pid)
+        self.running.append((container, role, pid, snapshot))
+        return pid, snapshot
+
+    def finish(self, container: str, role: str, pid: int, snapshot: dict, *, stop: bool,
+               reap_direct: bool = True) -> dict[str, Any]:
+        if stop and container_process_running(container, pid):
+            stop_ssh_fixture(container, snapshot, "TERM")
+        status = wait_for_process_exit(container, pid, self.directory, role, timeout=20)
+        # Xpra clients must reap their own children (ie: ssh); GTK fixtures and
+        # the desktop only need every descendant gone: image-loader sandboxes
+        # they spawn exit as orphans of the non-reaping container init.
+        reaping = wait_for_peer_reaping(container, self.directory, role, snapshot, reap_direct=reap_direct)
+        # its writer has exited, so its output is now immutable:
+        pull_container_artifacts(container, self.directory, (f"{role}.stdout", f"{role}.stderr"))
+        self.running[:] = [value for value in self.running if value[1] != role]
+        return {"exit_status": status, "processes": reaping}
+
+    def stop(self) -> list[dict[str, str]]:
+        """Never leave a writer behind for the artifact transfer, whatever failed."""
+        errors = []
+        for container, role, pid, snapshot in reversed(list(self.running)):
+            try:
+                if container_process_running(container, pid):
+                    stop_ssh_fixture(container, snapshot, "TERM")
+                wait_for_process_exit(container, pid, self.directory, role, timeout=20)
+            except BaseException as error:  # noqa: BLE001 - keep the original failure
+                errors.append({"role": role, "error": str(error)})
+        return errors
+
+
+def second_display_command() -> list[str]:
+    return ["Xvfb", SECOND_DISPLAY, "-screen", "0", "1600x1200x24", "+extension", "Composite", "-nolisten", "tcp", "-noreset"]
+
+
+def wait_for_second_display(client: str) -> None:
+    wait_for("second X11 display", lambda: podman_exec(
+        client, ["xdpyinfo", "-display", SECOND_DISPLAY], check=False, announce=False,
+    ).returncode == 0)
+
+
 def exercise_detach_churn(
     server: str,
     client: str,
@@ -14864,40 +14986,16 @@ def exercise_detach_churn(
     detach command and the attached client keep separate statuses and output.
     Every process started here is stopped by its exact identity, also on failure.
     """
-    owned: list[tuple[str, str, int, dict]] = []
+    processes = OwnedProcesses(directory)
+    start, finish = processes.start, processes.finish
     evidence: dict[str, Any] = {"schema": 1, "cycles": []}
 
-    def start(container: str, role: str, command: list[str]) -> tuple[int, dict]:
-        pid = launch_ssh_fixture(container, directory, role, command)
-        snapshot = capture_peer_descendants(container, directory, role, pid)
-        owned.append((container, role, pid, snapshot))
-        return pid, snapshot
-
-    def finish(container: str, role: str, pid: int, snapshot: dict, *, stop: bool,
-               reap_direct: bool = True) -> dict[str, Any]:
-        if stop and container_process_running(container, pid):
-            stop_ssh_fixture(container, snapshot, "TERM")
-        status = wait_for_process_exit(container, pid, directory, role, timeout=20)
-        # Xpra clients must reap their own children (ie: ssh); GTK fixtures and
-        # the desktop only need every descendant gone: image-loader sandboxes
-        # they spawn exit as orphans of the non-reaping container init.
-        reaping = wait_for_peer_reaping(container, directory, role, snapshot, reap_direct=reap_direct)
-        # its writer has exited, so its output is now immutable:
-        pull_container_artifacts(container, directory, (f"{role}.stdout", f"{role}.stderr"))
-        owned[:] = [value for value in owned if value[1] != role]
-        return {"exit_status": status, "processes": reaping}
-
     try:
-        xvfb_pid, xvfb = start(client, "client.churn-xvfb", [
-            "Xvfb", CHURN_DISPLAY, "-screen", "0", "1600x1200x24", "+extension", "Composite",
-            "-nolisten", "tcp", "-noreset",
-        ])
-        wait_for("churn X11 display", lambda: podman_exec(
-            client, ["xdpyinfo", "-display", CHURN_DISPLAY], check=False, announce=False,
-        ).returncode == 0)
+        xvfb_pid, xvfb = start(client, "client.churn-xvfb", second_display_command())
+        wait_for_second_display(client)
         openbox_pid, openbox = start(client, "client.churn-openbox",
-                                     ["env", f"DISPLAY={CHURN_DISPLAY}", "openbox", "--sm-disable"])
-        probe = compositor_probe(client, CHURN_DISPLAY)
+                                     ["env", f"DISPLAY={SECOND_DISPLAY}", "openbox", "--sm-disable"])
+        probe = compositor_probe(client, SECOND_DISPLAY)
         if not probe or probe.get("composited") is not False or probe.get("rgba_visual") is not True:
             raise LabFailure(f"the churn display must offer RGBA visuals without a compositor: {probe}")
         evidence["desktop"] = probe
@@ -14913,7 +15011,7 @@ def exercise_detach_churn(
         for cycle in range(1, DETACH_CHURN_CYCLES + 1):
             role = f"client.churn-{cycle:02d}"
             cycle_pid, cycle_snapshot = start(client, role, [
-                "env", f"DISPLAY={CHURN_DISPLAY}", "PYTHONFAULTHANDLER=1", "PYTHONWARNINGS=always::ResourceWarning",
+                "env", f"DISPLAY={SECOND_DISPLAY}", "PYTHONFAULTHANDLER=1", "PYTHONWARNINGS=always::ResourceWarning",
                 "xpra", "attach", endpoint, *client_options, *static_cli_options("client", "churn"),
                 *ssh_transport["options"],
             ])
@@ -14921,7 +15019,7 @@ def exercise_detach_churn(
             # let window churn and notifications reach the attached client
             time.sleep(1.5)
             pointer_pid, pointer_snapshot = start(client, f"{role}.pointer", [
-                "python3", CHURN_FIXTURE_HELPER, "pointer", "--display", CHURN_DISPLAY,
+                "python3", CHURN_FIXTURE_HELPER, "pointer", "--display", SECOND_DISPLAY,
             ])
             wait_for_log(client, pointer_pid, directory / f"{role}.pointer.stdout", '"event": "ready"',
                          f"{role} pointer motion")
@@ -14966,14 +15064,8 @@ def exercise_detach_churn(
         }
         return evidence
     finally:
-        # never leave a writer behind for the artifact transfer, whatever failed
-        for container, role, pid, snapshot in reversed(list(owned)):
-            try:
-                if container_process_running(container, pid):
-                    stop_ssh_fixture(container, snapshot, "TERM")
-                wait_for_process_exit(container, pid, directory, role, timeout=20)
-            except BaseException as error:  # noqa: BLE001 - keep the original failure
-                evidence.setdefault("cleanup_errors", []).append({"role": role, "error": str(error)})
+        if errors := processes.stop():
+            evidence["cleanup_errors"] = errors
 
 
 def detach_churn_checks(evidence: Any) -> dict[str, bool]:
@@ -15325,6 +15417,7 @@ def classify_boundaries(
     lifecycle: dict[str, bool],
     interaction_updates: dict[str, Any] | None = None,
     recovery: dict[str, Any] | None = None,
+    saved_updates: bool = True,
 ) -> dict[str, Any]:
     application_checks = application_boundary_checks(
         application=args.application,
@@ -15342,7 +15435,9 @@ def classify_boundaries(
     if args.application == "programs":
         # each scenario has a transport of its own, only its pictures decide:
         startup_checks: dict[str, bool] | None = None
-        encoding_checks = {"positive_saved_payload": positive_payloads}
+        encoding_checks = {"positive_saved_payload": positive_payloads} if saved_updates else {
+            "server_encoded_updates": log_evidence["rgb_encodes"] > 0,
+        }
         transport_checks = {"client_acknowledged_updates": log_evidence["client_successful_paints"] > 0}
         paint_checks = {
             "paint_acknowledged": log_evidence["client_successful_paints"] > 0,
@@ -16102,8 +16197,9 @@ def run_scenario(
             server_command.extend(static_cli_options("server", "churn"))
         server_environment = [
             "PYTHONFAULTHANDLER=1", "PYTHONWARNINGS=always::ResourceWarning",
-            "XPRA_SCREEN_UPDATES_DIRECTORY=/artifacts/screen-updates",
         ]
+        if programs.saves_updates(scenario.name):
+            server_environment.append("XPRA_SCREEN_UPDATES_DIRECTORY=/artifacts/screen-updates")
         if args.encoding == "h264":
             server_environment.extend(
                 [
@@ -16669,6 +16765,7 @@ def run_scenario(
                 xpra_wid,
                 directory,
                 scenario.name,
+                client_command,
             )
         elif args.application == "subsurface":
             interaction = exercise_wayland_subsurface(
@@ -17254,6 +17351,7 @@ def run_scenario(
             lifecycle=lifecycle,
             interaction_updates=interaction_updates,
             recovery=recovery,
+            saved_updates=programs.saves_updates(scenario.name),
         )
         report = {
             "application": args.application,

@@ -13,6 +13,7 @@ LIVE_PYTHON := $(LIVE_VENV)/bin/python
 LIVE_JOB_BOOTSTRAP := $(PYTHON) $(AUTOMATION_ROOT)/infra/live/job.py
 LIVE_JOB := $(LIVE_PYTHON) $(AUTOMATION_ROOT)/infra/live/job.py
 LIVE_SUITE := $(LIVE_PYTHON) $(AUTOMATION_ROOT)/infra/live/suite.py
+LIVE_LOG_AUDIT := $(LIVE_PYTHON) $(AUTOMATION_ROOT)/infra/live/log_audit.py
 LIVE_CONFIG := $(PYTHON) $(AUTOMATION_ROOT)/infra/live/live_config.py
 UPSTREAM_TESTS := $(AUTOMATION_ROOT)/infra/upstream-tests
 DEB_PACKAGES := $(AUTOMATION_ROOT)/infra/deb-packages
@@ -90,7 +91,7 @@ AUTOMATION_SHELL := infra/live/start_hardware_fixture.sh infra/live/start_waylan
 	test-quarantine test-quarantine-cython \
 	test-quarantine-no-compat test-wayland test-libyuv \
 	test-full test-full-cython test-full-no-compat \
-	live-all live-suite-check live-profile-list live-start live-status live-logs live-wait live-collect live-remove live-abort \
+	live-all live-suite-check live-log-audit live-profile-list live-start live-status live-logs live-wait live-collect live-remove live-abort \
 	live-rgb live-h264 live-xpra-detach live-xpra-transport-loss live-xpra-hardware \
 	live-xpra-opengl-hardware live-wayland-keyboard live-x11-clipboard \
 	live-wayland-subsurface live-wayland-programs live-stack-policy-check \
@@ -169,6 +170,8 @@ help:
 		'    After a fix, continue with the failed gate and the ones after it (never acceptance)' \
 		'make -C fork-maintenance live-suite-check STACK=develop RUN=unique-prefix' \
 		'    Every patch validation requires all ten profiles with all patches on both endpoints' \
+		'make -C fork-maintenance live-log-audit RUN=unique-name' \
+		'    List the errors and warnings of one collected live run which nothing explains' \
 		'make -C fork-maintenance typecheck' \
 		'    Strict mypy for explicitly scoped downstream files, not the upstream project' \
 		'make -C fork-maintenance live-x11-clipboard STACK=develop RUN=unique-name' \
@@ -463,6 +466,9 @@ live-all: live-stack-policy-check isolated-start-check selector-check run-name-c
 
 live-suite-check: live-stack-policy-check run-name-check live-venv-check
 	@$(LIVE_SUITE) check "$${XPRA_FORK_RUN}"
+
+live-log-audit: run-name-check live-venv-check
+	@$(LIVE_LOG_AUDIT) "$${XPRA_FORK_RUN}"
 
 live-status live-logs live-wait live-collect live-remove live-abort: run-name-check
 	@$(LIVE_JOB) $(patsubst live-%,%,$@) "$${XPRA_FORK_RUN}"
