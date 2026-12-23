@@ -223,6 +223,30 @@ class ProgramVerdictTest(unittest.TestCase):
                         {"event": "exit"})
             self.assertEqual(self.failed("program-paste"), failures)
 
+    def test_layouts(self) -> None:
+        def typed(*letters: str) -> None:
+            texts = ["".join(letters[:index]) for index in range(1, len(letters) + 1)]
+            self.events({"event": "ready", "mode": "typing"},
+                        *({"event": "typed", "monotonic_ns": 200 + 10 * index, "text": text}
+                          for index, text in enumerate(texts) if letters[index]),
+                        {"event": "exit", "monotonic_ns": 900})
+            self.write(programs.TYPED_ARTIFACT, json.dumps([205 + 10 * index for index in range(len(letters))]))
+        letters = [letter for *_step, letter in programs.TYPING_STEPS]
+        self.assertEqual(sum(len(layouts) for layouts in programs.CLIENT_LAYOUTS.values()), 4)
+        typed(*letters)
+        self.assertEqual(self.failed("program-layouts"), set())
+        for index, check in enumerate((
+            "typed_alone", "second_client_typed", "second_client_typed",
+            "first_client_still_types", "first_client_still_types",
+        )):
+            for wrong in ("", "x", letters[index] * 2):
+                with self.subTest(index=index, wrong=wrong):
+                    typed(*letters[:index], wrong, *letters[index + 1:])
+                    self.assertEqual(self.failed("program-layouts"), {check})
+        typed(*letters[:-1])
+        with self.assertRaises(ValueError):
+            programs.evaluate("program-layouts", self.root, WID)
+
     def test_invalid_events_are_not_evidence(self) -> None:
         for raw in (b"", b"{}\n", b'{"schema": 1, "seq": 0, "monotonic_ns": 1, "event": "ready"}'):
             self.write(programs.EVENTS_ARTIFACT, raw)
@@ -244,6 +268,12 @@ class ProgramVerdictTest(unittest.TestCase):
             self.assertTrue(any(pattern.fullmatch(artifact) for pattern in live_run.SERVER_ARTIFACT_PATTERNS))
         for step in ("0", "final", "lines"):
             self.assertTrue(any(pattern.fullmatch(f"{programs.capture_name(step)}.xwd")
+                                for pattern in live_run.CLIENT_ARTIFACT_PATTERNS))
+        # two clients would write the same files, and the second one would lose the update:
+        self.assertEqual([name for name in programs.SCENARIOS if not programs.saves_updates(name)], ["program-layouts"])
+        self.assertTrue(programs.saves_updates("default-alpha"))
+        for suffix in ("stdout", "stderr", "pid", "exit"):
+            self.assertTrue(any(pattern.fullmatch(f"{programs.SECOND_CLIENT}.{suffix}")
                                 for pattern in live_run.CLIENT_ARTIFACT_PATTERNS))
         recipe = (LIVE_DIRECTORY / "Containerfile").read_text(encoding="utf-8")
         self.assertEqual(recipe.count("COPY program_fixture.py /opt/xpra-fork-maintenance/program_fixture.py"), 2)

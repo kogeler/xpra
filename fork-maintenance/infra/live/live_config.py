@@ -67,6 +67,7 @@ PROGRAM_SCENARIOS = {
     "program-attach": "attach",
     "program-video": "video",
     "program-paste": "rgb",
+    "program-layouts": "shared",
 }
 PROGRAM_TRANSPORTS = frozenset(PROGRAM_SCENARIOS.values()) - {"rgb"}
 PROFILE_OPTION_PREFIXES = (

@@ -23,6 +23,9 @@ EVENTS_ARTIFACT = fixture.EVENTS_ARTIFACT.name
 INTERVALS_ARTIFACT = "program-intervals.json"
 PICTURES_ARTIFACT = "program-pictures.json"
 STATES_ARTIFACT = "program-states.json"
+TYPED_ARTIFACT = "program-typed.json"
+# the logs of the second client of `typing`:
+SECOND_CLIENT = "client.second"
 MAX_EVENTS_BYTES = 256 * 1024
 MIN_SHOWN_DRAWS = 10
 # `movie` is captured as often as possible for `PICTURES_SECONDS`, and the client must show at least one
@@ -61,6 +64,17 @@ STATE_STEPS = {
         ("user", "restore", "normal"),
     ),
 }
+# the X11 layouts of the two clients of `typing`: together they are the four which a keymap can hold
+CLIENT_LAYOUTS = {"first": ("us", "ru"), "second": ("de", "fr")}
+# who types, in which of its own layouts, on which key, and the letter which that key has there.
+# The second client attaches before its first key:
+TYPING_STEPS = (
+    ("first", "ru", 24, "й"),
+    ("second", "de", 47, "ö"),
+    ("second", "fr", 11, "é"),
+    ("first", "ru", 24, "й"),
+    ("first", "us", 24, "q"),
+)
 THIN_LINES = 10
 GAME_UPDATES = 2
 CLIENT_DRAW_RE = re.compile(rb"process_draw: .* for window +(?P<wid>[0-9]+), ")
@@ -103,9 +117,17 @@ SCENARIOS = {
     "program-paste": ProgramScenario("editor", (
         *COMMON_CHECKS, "large_text_pasted_whole",
     )),
+    "program-layouts": ProgramScenario("typing", (
+        *COMMON_CHECKS, "typed_alone", "second_client_typed", "first_client_still_types",
+    )),
 }
 if set(SCENARIOS) != set(PROGRAM_SCENARIOS):
     raise RuntimeError("the program scenarios and their transports differ")
+
+
+def saves_updates(name: str) -> bool:
+    """Whether the server of this scenario writes its updates to files, which it can only do for a single client."""
+    return PROGRAM_SCENARIOS.get(name) != "shared"
 
 
 def load_events(path: Path) -> list[dict[str, Any]]:
@@ -220,6 +242,12 @@ def state_step_right(expected: str, window: dict[str, Any], program: dict[str, A
     return window["state"] == expected and (expected == "minimized" or program == window)
 
 
+def typed_text(events: list[dict[str, Any]], observed_ns: int) -> str:
+    """Everything which the program had received at that time."""
+    texts = [event["text"] for event in events if event["event"] == "typed" and event["monotonic_ns"] <= observed_ns]
+    return texts[-1] if texts else ""
+
+
 def capture_name(step: str) -> str:
     return f"program-{step}"
 
@@ -326,6 +354,22 @@ def evaluate(name: str, directory: Path, wid: int) -> dict[str, Any]:
             len(pasted) == 1 and pasted[0]["characters"] == len(text)
             and pasted[0]["sha256"] == hashlib.sha256(text.encode("utf-8")).hexdigest()
         )
+    elif scenario.program == "typing":
+        observed = json.loads((directory / TYPED_ARTIFACT).read_text(encoding="utf-8"))
+        if len(observed) != len(TYPING_STEPS) or observed != sorted(observed):
+            raise ValueError("the typed letters are incomplete")
+        texts = ["", *(typed_text(events, value) for value in observed)]
+        # a lost or a wrong letter fails its own step, not the following ones:
+        evidence["typed"] = [
+            {"client": client, "layout": layout, "expected": letter, "typed": after.removeprefix(before)}
+            for (client, layout, _keycode, letter), before, after in zip(TYPING_STEPS, texts, texts[1:])
+        ]
+        right = [(step["client"], step["typed"] == step["expected"]) for step in evidence["typed"]]
+        checks.update({
+            "typed_alone": right[0] == ("first", True),
+            "second_client_typed": all(passed for client, passed in right if client == "second"),
+            "first_client_still_types": all(passed for client, passed in right[1:] if client == "first"),
+        })
     else:
         paused = [event for event in events if event["event"] == "paused"]
         lines = [event["lines"] for event in events if event["event"] == "line"]

@@ -60,6 +60,12 @@ server:
       - "--video-encoders=x264"
       - "--csc-modules=libyuv"
       - "--encodings=h264,webp,rgb"
+    # the strict rgb transport for more than one client:
+    shared:
+      - "--sharing=yes"
+      - "--video-encoders=none"
+      - "--csc-modules=none"
+      - "--encodings=rgb"
   commands:
     version:
       - "--version"
@@ -135,6 +141,12 @@ client:
       - "--video-decoders=openh264"
       - "--csc-modules=libyuv"
       - "--encodings=h264,webp,rgb"
+    shared:
+      - "--sharing=yes"
+      - "--opengl=no"
+      - "--video-decoders=none"
+      - "--csc-modules=none"
+      - "--encodings=rgb"
   commands:
     version:
       - "--version"

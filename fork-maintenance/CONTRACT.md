@@ -1229,8 +1229,11 @@ undeclared Wayland `display-name`, decode-codec
 startup timeouts, clipboard rate warnings
 and CLIPBOARD/PRIMARY/SECONDARY selection timeouts stop the suite. Only the file
 and warning category appear in failure diagnostics, never clipboard-bearing
-log contents. This check supplements all existing application, pixel, input,
-transport and lifecycle oracles.
+log contents. Any other logged error or warning without a recorded explanation
+rejects the pass
+([rule](docs/runbooks/live-tests.md#mandatory-complete-production-suite)).
+These checks supplement all existing application, pixel, input, transport and
+lifecycle oracles.
 
 Opaque Zed RGB profiles retain a zero-error, single-server-frame pixel oracle.
 Their direct and screen XWD requests execute adjacently before host transfer or

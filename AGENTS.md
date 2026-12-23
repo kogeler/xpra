@@ -722,6 +722,8 @@ signals, codec startup waits, clipboard rate warnings and selection timeouts,
 including PRIMARY/SECONDARY.
 The suite checks each collected member before starting the next profile; a
 successful paste or rendering result cannot hide one of these warnings.
+Any other logged error or warning rejects the pass until it is
+[explained](fork-maintenance/docs/runbooks/live-tests.md#mandatory-complete-production-suite).
 This requirement also applies to unchanged-base repairs; no case manifest can
 waive it. Never report retired case-only or clean-client results as current proof.
 
@@ -838,10 +840,11 @@ The `live-wayland-programs` gate runs ordinary GTK3 and pygame programs with
 the complete stack, one scenario each: a minimized animation, a fullscreen
 game whose surface is scaled, a window with a GPU buffer, a moving picture
 which the client finds already playing, a video player which draws one-pixel
-lines, and a text editor which receives a large `xclip` copy.
+lines, a text editor which receives a large `xclip` copy, and one into which
+two clients with different keyboard layouts type.
 The client window must equal the picture computed from what the program
 recorded, no update may be sent for the minimized window, and the editor must
-receive the whole text. See
+receive the whole text and every letter as its client's layout has it. See
 [ordinary programs](fork-maintenance/docs/runbooks/live-tests.md#ordinary-programs-on-native-wayland).
 
 All ten gates belong to one mandatory complete-stack suite. The Make wrappers
@@ -871,9 +874,12 @@ start; control paths may be dirty. See
 
 Tests used to accept a case belong in its case commit, its case directory, or
 `fork-maintenance/infra`. Ad hoc probes can diagnose but cannot establish
-acceptance. Native tests must fail rather than skip when their module is the
-subject of the case. Compare clean and patched runs in the same frozen image
-before assigning an environment failure to the case.
+acceptance. A check which a rule of this repository requires, or which is
+needed more than once, is never an ad hoc script: it becomes part of the
+tooling, with a Make target and tests of its own. Native tests must fail
+rather than skip when their module is the subject of the case. Compare clean
+and patched runs in the same frozen image before assigning an environment
+failure to the case.
 
 Jobs expected to exceed two minutes use the named lifecycle interfaces in
 `fork-maintenance/Makefile`. Test jobs are detached Podman containers; standalone
