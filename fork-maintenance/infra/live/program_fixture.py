@@ -2,8 +2,8 @@
 # Copyright (C) 2026 kogeler
 """Ordinary Wayland programs, used the way a person uses them.
 
-`animation`, `states`, `movie`, `player` and `editor` are GTK3 windows, `game` and `game-fullscreen` are pygame (SDL2)
-programs. They are driven by real keys and record what they have drawn or received, never what the client should show.
+`animation`, `states`, `movie`, `player`, `editor` and `typing` are GTK3 windows, `game` and `game-fullscreen` are
+pygame (SDL2) programs. They are driven by real keys and record what they have drawn or received, never what the client should show.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from time import monotonic_ns
 TITLE = "Xpra Live Program"
 PID_ARTIFACT = Path("/artifacts/program.pid")
 EVENTS_ARTIFACT = Path("/artifacts/program.jsonl")
-PROGRAMS = ("animation", "states", "movie", "player", "editor", "game", "game-fullscreen")
+PROGRAMS = ("animation", "states", "movie", "player", "editor", "typing", "game", "game-fullscreen")
 SIZE = (320, 240)
 GAME_SIZE = (640, 480)
 VIDEO_HEIGHT = 360
@@ -74,8 +74,8 @@ def noise(paint, seed: int, width: int, height: int) -> None:
         paint(colour, generator.randrange(width - 24), generator.randrange(height - 18), 24, 18)
 
 
-def editor_program(events: Events) -> int:
-    """A text editor: Ctrl+V pastes through GTK's own text buffer."""
+def editor_program(mode: str, events: Events) -> int:
+    """A text editor: Ctrl+V pastes through GTK's own text buffer, and `typing` records what is typed before the text."""
     import gi
     gi.require_version("Gdk", "3.0")
     gi.require_version("Gtk", "3.0")
@@ -88,7 +88,9 @@ def editor_program(events: Events) -> int:
     view.set_cursor_visible(False)
     buffer = view.get_buffer()
     # something to look at until the text is pasted:
-    buffer.set_text("\n".join(f"{line} The quick brown fox jumps over the lazy dog" for line in range(20)))
+    initial = "\n".join(f"{line} The quick brown fox jumps over the lazy dog" for line in range(20))
+    buffer.set_text(initial)
+    buffer.place_cursor(buffer.get_start_iter())
     scrolled = Gtk.ScrolledWindow()
     scrolled.add(view)
     window.add(scrolled)
@@ -96,6 +98,10 @@ def editor_program(events: Events) -> int:
     def pasted(_buffer, _clipboard) -> None:
         text = buffer.get_text(*buffer.get_bounds(), True)
         events.record("pasted", characters=len(text), sha256=hashlib.sha256(text.encode("utf-8")).hexdigest())
+
+    def typed(_buffer) -> None:
+        text = buffer.get_text(*buffer.get_bounds(), True)
+        events.record("typed", text=text.removesuffix(initial))
 
     def key_pressed(_window, event) -> bool:
         name = Gdk.keyval_name(event.keyval)
@@ -109,11 +115,13 @@ def editor_program(events: Events) -> int:
         return False
 
     buffer.connect("paste-done", pasted)
+    if mode == "typing":
+        buffer.connect("changed", typed)
     window.connect("key-press-event", key_pressed)
     window.connect("destroy", Gtk.main_quit)
     window.show_all()
     view.grab_focus()
-    GLib.idle_add(lambda: events.record("ready", mode="editor", size=list(GAME_SIZE)))
+    GLib.idle_add(lambda: events.record("ready", mode=mode, size=list(GAME_SIZE)))
     Gtk.main()
     return 0
 
@@ -271,8 +279,8 @@ def main() -> int:
         stream.write(f"{os.getpid()}\n")
     events = Events()
     try:
-        if mode == "editor":
-            return editor_program(events)
+        if mode in ("editor", "typing"):
+            return editor_program(mode, events)
         return (pygame_program if mode.startswith("game") else gtk_program)(mode, events)
     finally:
         events.stream.close()

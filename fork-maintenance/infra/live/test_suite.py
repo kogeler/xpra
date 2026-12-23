@@ -35,7 +35,7 @@ class LiveSuiteTest(unittest.TestCase):
             records[run] = values
         return records
 
-    def check(self, records, *, status="success", validation=None):
+    def check(self, records, *, status="success", validation=None, diagnostics=()):
         def record(run):
             if run not in records:
                 raise suite.job.JobError("missing suite member")
@@ -45,6 +45,8 @@ class LiveSuiteTest(unittest.TestCase):
             patch.object(suite, "retained_record", side_effect=record),
             patch.object(suite.job, "verify_collected"),
             patch.object(suite, "check_peer_logs") as peer_logs,
+            patch.object(suite, "unexplained_diagnostics", side_effect=lambda run, _digest: [
+                f"{run}/{text}" for text in diagnostics]),
             patch.object(suite, "runtime_images", side_effect=lambda run, _digest: records[run]["runtime_images"]),
             patch.object(suite.job, "load_private_json", return_value={"result": status}),
             patch.object(suite.job, "report_validation", return_value=(
@@ -64,6 +66,7 @@ class LiveSuiteTest(unittest.TestCase):
         report = self.check(self.records())
         self.assertEqual(report["result"], "passed")
         self.assertEqual(set(report["reports"]), {run for run, _ in members})
+        self.assertRegex(report["log_audit_sha256"], r"^[0-9a-f]{64}$")
 
     def test_every_missing_profile_fails(self):
         for run in self.records():
@@ -81,6 +84,11 @@ class LiveSuiteTest(unittest.TestCase):
                            ("passed", "5" * 64, {})):
             with self.subTest(validation=validation), self.assertRaisesRegex(suite.job.JobError, "no longer validates"):
                 self.check(self.records(), validation=validation)
+
+    def test_unexplained_diagnostics_of_any_member_cannot_accept_suite(self):
+        with self.assertRaisesRegex(suite.job.JobError, "unexplained diagnostics") as caught:
+            self.check(self.records(), diagnostics=("default/server.stderr:7: Error: lost",))
+        self.assertEqual(str(caught.exception).count("default/server.stderr:7: Error: lost"), 10)
 
     def test_mixed_candidate_context_hardware_and_application_payload_fail(self):
         for field in (
@@ -108,6 +116,7 @@ class LiveSuiteTest(unittest.TestCase):
                 patch.object(suite, "check", return_value={"result": "passed"}),
                 patch.object(suite, "retained_record", return_value={}),
                 patch.object(suite, "validate_member") as validate,
+                patch.object(suite, "unexplained_diagnostics", return_value=[]) as audit,
                 patch.object(suite.job, "JOB_ROOT", Path(raw) / "jobs"),
                 patch.object(suite.job, "RESULT_ROOT", Path(raw) / "results"),
                 patch.object(suite.subprocess, "run", side_effect=lambda argv, **kw: commands.append(argv) or Mock(returncode=0)),
@@ -115,6 +124,7 @@ class LiveSuiteTest(unittest.TestCase):
                 args = Namespace(run="fresh-suite", network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None, zed_directory=None, from_gate=None)
                 self.assertEqual(suite.run_all(args), 0)
                 self.assertEqual(validate.call_count, 10)
+                self.assertEqual(audit.call_count, 10)
             self.assertEqual(len(commands), 30)
             for start, wait, remove in zip(commands[::3], commands[1::3], commands[2::3], strict=True):
                 self.assertIn("STACK=develop", start)
@@ -146,6 +156,7 @@ class LiveSuiteTest(unittest.TestCase):
             patch.object(suite, "check") as check,
             patch.object(suite, "retained_record", return_value={}),
             patch.object(suite, "validate_member") as validate,
+            patch.object(suite, "unexplained_diagnostics", return_value=[]) as audit,
             patch.object(suite.job, "JOB_ROOT", Path(raw) / "jobs"),
             patch.object(suite.job, "RESULT_ROOT", Path(raw) / "results"),
             patch.object(suite.subprocess, "run", return_value=Mock(returncode=0)) as run,
@@ -158,6 +169,11 @@ class LiveSuiteTest(unittest.TestCase):
                              [next(value for value in argv if value.startswith("RUN=")) for argv in started])
             self.assertEqual(validate.call_count, 4)
             check.assert_not_called()
+            # it still visits every remaining profile, and then it does not succeed:
+            validate.reset_mock()
+            audit.return_value = ["default/client.stdout:1: Error: lost"]
+            self.assertEqual(suite.run_all(args), 1)
+            self.assertEqual(validate.call_count, 4)
             args.from_gate = "live-unknown"
             with self.assertRaisesRegex(suite.job.JobError, "unknown live suite gate"):
                 suite.run_all(args)
@@ -306,6 +322,31 @@ class PeerLogTest(unittest.TestCase):
                     with self.assertRaisesRegex(suite.job.JobError, "live suite warning") as caught:
                         suite.check_peer_logs("peer-control", digest)
                     self.assertNotIn("PRIVATE-CLIPBOARD-TEXT", str(caught.exception))
+
+    def test_the_logs_of_the_second_client_are_required(self):
+        self.scenario = self.scenario.rename(self.root / "program-layouts")
+        second = tuple(f"{suite.programs.SECOND_CLIENT}.{suffix}" for suffix in ("stdout", "stderr"))
+        for missing in ((), second[:1], second[1:]):
+            self.content = dict.fromkeys((*suite.PEER_LOGS, *second), b"normal\n")
+            self.content[second[1]] = b"Error: lost\n"
+            for name in missing:
+                (self.scenario / name).unlink()
+                del self.content[name]
+            self.publish()
+            self.payload["scenarios"][0]["name"] = self.scenario.name
+            digest = self.publish_report()
+            with self.subTest(missing=missing):
+                if missing:
+                    with self.assertRaises((suite.job.JobError, OSError)):
+                        suite.unexplained_diagnostics("peer-control", digest)
+                else:
+                    self.assertEqual(suite.unexplained_diagnostics("peer-control", digest),
+                                     ["peer-control/program-layouts/client.second.stderr:1: Error: lost"])
+
+    def test_diagnostic_in_a_retained_log_is_named_with_its_run(self):
+        self.content["server.stderr"] = b"normal\n2026-12-23 14:41:15,250 Error: lost\n"
+        self.assertEqual(suite.unexplained_diagnostics("peer-control", self.publish()),
+                         ["peer-control/default-alpha/server.stderr:2: Error: lost"])
 
     def test_missing_changed_oversized_or_symlinked_log_fails_closed(self):
         for mutation in ("missing", "changed", "oversized", "symlink"):

@@ -11,9 +11,12 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import job
+import log_audit
+import programs
 import runtime_audit
 import shutdown_fixture
 from profiles import DEFAULT_NETWORK_PROFILE, DETACH_CHURN_CYCLES, LIVE_PROFILE_REQUIRED_GATES, LIVE_SELECTION
@@ -43,8 +46,8 @@ PEER_WARNING_PATTERNS = {
 }
 
 
-def check_peer_logs(run: str, report_digest: str) -> None:
-    """Reject warning regressions in complete, report-bound logs of every peer."""
+def peer_logs(run: str, report_digest: str) -> Iterator[tuple[str, str, bytes]]:
+    """The complete, report-bound logs of every peer: scenario, file name, content."""
     report = job.result_path(run)
     job.ensure_private_directory(report.parent)
     job.ensure_private_regular(report)
@@ -81,6 +84,8 @@ def check_peer_logs(run: str, report_digest: str) -> None:
             filenames += ("server.churn-fixture.stderr", *(
                 f"client.churn-{cycle:02d}.{suffix}" for cycle in range(1, DETACH_CHURN_CYCLES + 1)
                 for suffix in ("stdout", "stderr", "detach.stdout", "detach.stderr", "pointer.stderr")))
+        if name == "program-layouts":
+            filenames += (f"{programs.SECOND_CLIENT}.stdout", f"{programs.SECOND_CLIENT}.stderr")
         for filename in filenames:
             path = directory / filename
             job.ensure_private_regular(path)
@@ -88,12 +93,23 @@ def check_peer_logs(run: str, report_digest: str) -> None:
                 content = stream.read(limit + 1)
             if len(content) > limit or hashlib.sha256(content).hexdigest() != digests.get(filename):
                 raise job.JobError(f"live suite peer log is oversized or changed: {run}/{name}/{filename}")
-            if problems := shutdown_fixture.unexpected_failures(name, filename, content, runtime_audit.failures):
-                raise job.JobError(f"live suite runtime failure {','.join(problems)}: {run}/{name}/{filename}")
-            for label, pattern in PEER_WARNING_PATTERNS.items():
-                if pattern.search(content):
-                    # Never include a clipboard-bearing log line in diagnostics.
-                    raise job.JobError(f"live suite warning {label}: {run}/{name}/{filename}")
+            yield name, filename, content
+
+
+def check_peer_logs(run: str, report_digest: str) -> None:
+    """Reject warning regressions in complete, report-bound logs of every peer."""
+    for name, filename, content in peer_logs(run, report_digest):
+        if problems := shutdown_fixture.unexpected_failures(name, filename, content, runtime_audit.failures):
+            raise job.JobError(f"live suite runtime failure {','.join(problems)}: {run}/{name}/{filename}")
+        for label, pattern in PEER_WARNING_PATTERNS.items():
+            if pattern.search(content):
+                # Never include a clipboard-bearing log line in diagnostics.
+                raise job.JobError(f"live suite warning {label}: {run}/{name}/{filename}")
+
+
+def unexplained_diagnostics(run: str, report_digest: str) -> list[str]:
+    """The errors and warnings of one collected run which no explanation covers."""
+    return [f"{run}/{found}" for found in log_audit.unexplained(peer_logs(run, report_digest))]
 
 
 def validate_member(run: str, record: dict[str, object]) -> str:
@@ -196,10 +212,13 @@ def check(prefix: str) -> dict[str, object]:
         results[run] = digest
     if current_inputs() != expected_inputs:
         raise job.JobError("live suite inputs changed during verification")
+    if found := [text for run, digest in results.items() for text in unexplained_diagnostics(run, digest)]:
+        raise job.JobError("\n".join(("live suite logs contain unexplained diagnostics:", *found)))
     return {
         "schema": 1, "result": "passed", "selection": LIVE_SELECTION,
         "source_commit": expected_inputs[0], "selection_sha256": expected_inputs[1],
         "harness_sha256": expected_inputs[2], "reports": results,
+        "log_audit_sha256": job.sha256_file(Path(log_audit.__file__)),
     }
 
 
@@ -225,6 +244,7 @@ def run_all(args: argparse.Namespace) -> int:
         ):
             if path.exists() or path.is_symlink():
                 raise job.JobError(f"live suite requires fresh RUN names: {path}")
+    unexplained = 0
     for run, profile in runs:
         if current_inputs() != expected:
             raise job.JobError("live suite candidate changed; do not combine different candidates")
@@ -252,7 +272,12 @@ def run_all(args: argparse.Namespace) -> int:
                 return result.returncode
         # A rendering/paste pass cannot conceal a late startup or conversion
         # warning. Stop before launching another physical profile.
-        validate_member(run, retained_record(run))
+        digest = validate_member(run, retained_record(run))
+        # The other diagnostics are read from the retained logs again by every check,
+        # so the remaining profiles can still run and show theirs.
+        for text in unexplained_diagnostics(run, digest):
+            print(f"unexplained diagnostic: {text}", flush=True)
+            unexplained += 1
     if args.from_gate:
         # the profiles before the gate ran under another prefix, or on another candidate:
         print(
@@ -260,7 +285,7 @@ def run_all(args: argparse.Namespace) -> int:
             "this is not acceptance: run a complete suite under a fresh prefix",
             flush=True,
         )
-        return 0
+        return int(bool(unexplained))
     print(json.dumps(check(args.run), indent=2, sort_keys=True))
     return 0
 
