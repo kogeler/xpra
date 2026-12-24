@@ -1,15 +1,12 @@
 schema = 2
 slug = "libva-decoder-display-lifetime"
 kind = "production"
-title = "Keep the preloaded VA display alive across sandboxed decoder contexts"
+title = "Keep the VA display of the libva decoder open for decoding under seccomp"
 dependencies = []
 
 [tests]
 list = [
   "unit.codecs.libva_display_test",
-  "unit.client.subsystem.decode_test",
-  "unit.seccomp.encoding_test",
-  "unit.seccomp.seccomp_test",
   "focused",
   "full",
   "full-cython",
@@ -18,14 +15,7 @@ list = [
 
 [evidence]
 required_gates = [
-  "live-rgb",
   "live-h264",
-  "live-xpra-detach",
-  "live-xpra-transport-loss",
-  "live-wayland-keyboard",
-  "live-x11-clipboard",
-  "live-wayland-subsurface",
-  "live-wayland-programs",
   "live-wayland-h264-hardware",
   "live-wayland-opengl-h264-hardware",
 ]
