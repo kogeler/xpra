@@ -11,7 +11,7 @@ dependencies. The hosted publication transaction below remains separate.
 
 ## Package version identity
 
-`infra/deb-packages/package_version.py` is the single owner of the explicit
+`tools/package_version.py` is the single owner of the explicit
 downstream `DEBIAN_REVISION`. The package version is
 `<upstream-version>-r<actual-upstream-revision>-<downstream-revision>`.
 Builder changelog generation, independent host output validation and live DEB

@@ -60,6 +60,10 @@ binds every change of a case, also a small one made during testing.
   current image-bound `neutral/` regressions independent of case lifetime;
 - `infra/live/`: direct-transport and physical-GPU runner;
 - `infra/deb-packages/`: branch-agnostic Ubuntu/Debian package runner;
+- `infra/standalone/`: Xpra as one executable file for Ubuntu and Debian, and
+  its checks on clean systems; rules in
+  [`docs/runbooks/standalone.md`](docs/runbooks/standalone.md);
+- `bin/xpra`: starts the local build of that executable;
 - `tools/background_job.py`: common owned process supervisor;
 - `tools/container_payload.py`: common validated Podman tar transport;
 - `tools/podman_policy.py`: common bounded user-namespace policy;
@@ -482,10 +486,7 @@ ranges to work around exhaustion. Common command validation must reject an
 unbounded namespace before Podman runs.
 
 Immutable runner-record publication requires filesystem `O_TMPFILE` plus
-`linkat(AT_EMPTY_PATH)` and has no named temporary fallback. The live analysis
-environment is separately serialized by retained `venvs/.environment.lock`;
-only `live-venv` may validate and recover its exact marker-owned
-`.environment.partial` state.
+`linkat(AT_EMPTY_PATH)` and has no named temporary fallback.
 
 Give every run in one work cycle a common lowercase prefix. After the case
 commits and validation are final and reviewed, use `cycle-clean-plan` and pass

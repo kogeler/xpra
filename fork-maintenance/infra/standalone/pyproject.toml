@@ -1,0 +1,89 @@
+# Copyright (C) 2026 kogeler
+# Python dependencies of the standalone build. The versions are in uv.lock only:
+# `make standalone-lock-upgrade` moves all of them to the newest ones. An upper
+# bound needs a comment which says what breaks and how to see that it is fixed.
+[project]
+name = "xpra-standalone"
+version = "0"
+requires-python = "==3.14.*"
+dependencies = [
+  "aioquic",
+  "asyncssh",
+  "cryptography",
+  "dbus-python",
+  "dnspython",
+  "fido2",
+  "jwcrypto",
+  "lxml",
+  "netifaces",
+  "oauthlib",
+  "paramiko",
+  "pillow",
+  "psutil",
+  "pycairo",
+  "pycups",
+  "pygobject",
+  "pylsqpack",
+  # PyOpenGL 4.0.0 has no OpenGL.raw.GLX._types.struct___GLXcontextRec, which
+  # xpra/platform/posix/gl_context.py imports: the import check shows it.
+  "pyopengl<4",
+  "pyopengl-accelerate<4",
+  "pyopenssl",
+  "pyotp",
+  "pysocks",
+  "python-keycloak",
+  "pyxdg",
+  "pyyaml",
+  "service-identity",
+  "setproctitle",
+  "uvloop",
+  "watchdog",
+  "zeroconf",
+]
+
+# None of these leave code in the result.
+[dependency-groups]
+build = [
+  "cython",
+  "meson",
+  "meson-python",
+  "ninja",
+  "patchelf",
+  "pybind11",
+  "setuptools",
+  "wheel",
+]
+
+[tool.uv]
+package = false
+default-groups = []
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+# These use libraries of the distribution, so they are compiled against them
+# (the wheel of pillow, for one, brings its own copy of libxcb):
+no-binary-package = ["dbus-python", "netifaces", "pillow", "pycairo", "pycups", "pygobject", "watchdog"]
+# An isolated build would download build tools which uv.lock does not name:
+no-build-isolation-package = ["dbus-python", "netifaces", "pillow", "pycairo", "pycups", "pygobject", "watchdog"]
+
+[tool.uv.config-settings-package]
+pillow = { avif = "disable", freetype = "enable", imagequant = "disable", jpeg = "enable", jpeg2000 = "disable", lcms = "disable", raqm = "disable", tiff = "disable", webp = "enable", xcb = "disable", zlib = "enable" }
+
+# uv would have to build these, without their build tools, to read their metadata:
+[[tool.uv.dependency-metadata]]
+name = "dbus-python"
+requires-dist = []
+
+[[tool.uv.dependency-metadata]]
+name = "netifaces"
+requires-dist = []
+
+[[tool.uv.dependency-metadata]]
+name = "pycairo"
+requires-dist = []
+
+[[tool.uv.dependency-metadata]]
+name = "pycups"
+requires-dist = []
+
+[[tool.uv.dependency-metadata]]
+name = "pygobject"
+requires-dist = ["pycairo>=1.16"]

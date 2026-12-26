@@ -22,26 +22,19 @@ dynamic mixin interfaces, GI/Cython bindings and OpenGL code are **not**
 claimed to be type-checked. In particular, ndarray truth-value errors, event
 ordering and cleanup races still need real regression/native/live tests.
 
-While a scope is active, create the separate tool environment, then check the
-checkout:
+While a scope is active, check the checkout with the mypy of the
+[development environment](bootstrap.md):
 
 ```bash
-python3 -m venv .artifacts/fork-maintenance/venvs/typecheck
-.artifacts/fork-maintenance/venvs/typecheck/bin/python -m pip install \
-  -r fork-maintenance/infra/typecheck/requirements.txt
+make -C fork-maintenance dev-venv
 make -C fork-maintenance typecheck
 ```
 
-The tool environment is session state: [`artifacts-close`](session-close.md)
-removes it with the rest of `.artifacts/fork-maintenance/` except the knowledge
-base, so a later session provisions it again with the first two commands.
-
-The wrapper requires mypy 2.3.1, requires clean product paths before and after
+The wrapper requires the mypy version of `infra/dev/uv.lock`, requires clean product paths before and after
 checking so that it examines exactly the committed `HEAD`, validates that every
 scope path is changed by a case commit, and reports the exact embedded source
 and `HEAD` identities. It modifies no file in the checkout. A missing file or
 tool is a failure, not a skip.
-`MYPY_PYTHON=/absolute/path/to/python` may select an existing matching environment.
 
 A scope is admitted together with a negative control: a script beside the
 configuration which uses mypy's shadow-file facility against the actual

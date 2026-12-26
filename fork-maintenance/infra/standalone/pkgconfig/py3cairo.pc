@@ -1,0 +1,5 @@
+Name: pycairo
+Description: headers of the pip package
+Version: 1.29.2
+Requires: cairo
+Cflags: -I/opt/python/lib/python3.14/site-packages/cairo/include -I/opt/python/include

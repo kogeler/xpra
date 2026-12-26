@@ -505,6 +505,17 @@ that gap prevents a justified design. Never claim to have reviewed unavailable
 material. Maintainer discussions are technical evidence, not authority over
 this fork's workflow, validation, cleanup or publication.
 
+### Running Xpra locally
+
+Local Xpra is the standalone executable: `make -C fork-maintenance
+standalone-local` builds `HEAD` and `fork-maintenance/bin/xpra` starts it. Do
+not start Xpra from its Python sources or from a virtual environment; an
+ordinary interpreter executes them only in the upstream tests and in the unit
+tests of the cases. The one virtual environment, `make -C fork-maintenance
+dev-venv`, is for development tools; it never holds Xpra. The
+[standalone runbook](fork-maintenance/docs/runbooks/standalone.md) has the
+requirements for that build.
+
 ### Change hygiene
 
 Work on one atomic behavior at a time. Preserve unrelated user changes and
@@ -1011,9 +1022,7 @@ controlled by the corresponding lifecycle and label checks.
 Immutable runner records require an artifacts filesystem supporting
 `O_TMPFILE` and `linkat(AT_EMPTY_PATH)`: they are fsynced as anonymous files,
 linked without replacement, and followed by a directory fsync. There is no
-named temporary-file fallback. The live environment uses retained
-`venvs/.environment.lock` and exact marker-owned `.environment.partial` state;
-only a later `live-venv` performs its locked recovery.
+named temporary-file fallback.
 
 Use the session ID as the one common prefix for every named run in a work
 cycle. To discard one reviewed cycle's results while the session continues,

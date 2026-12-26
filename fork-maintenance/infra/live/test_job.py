@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import fcntl
 import hashlib
 import importlib.util
 import json
@@ -383,13 +382,11 @@ class LiveJobTest(unittest.TestCase):
         self.state_root = self.artifact_root / "fork-maintenance"
         self.job_root = self.root / "jobs"
         self.result_root = self.root / "results"
-        self.venv_root = self.root / "venvs"
         self.constant_patches = (
             patch.object(job, "ARTIFACT_ROOT", self.artifact_root),
             patch.object(job, "STATE_ROOT", self.state_root),
             patch.object(job, "JOB_ROOT", self.job_root),
             patch.object(job, "RESULT_ROOT", self.result_root),
-            patch.object(job, "VENV_ROOT", self.venv_root),
         )
         for value in self.constant_patches:
             value.start()
@@ -4308,85 +4305,9 @@ int main(int argc, char **argv) {
             self.state_root / "jobs",
             self.job_root,
             self.result_root,
-            self.venv_root,
         ):
             self.assertEqual(path.stat().st_mode & 0o777, 0o700)
         self.assertEqual(self.artifact_root.stat().st_mode & 0o777, 0o755)
-
-    def test_environment_path_bootstraps_without_site_packages(self) -> None:
-        result = subprocess.run(
-            [sys.executable, "-S", str(job.SUPERVISOR), "environment-path"],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertRegex(result.stdout.strip(), r"/venvs/live-[0-9a-f]{16}$")
-
-    def test_environment_partial_recovery_requires_its_exact_marker(self) -> None:
-        self.venv_root.mkdir(mode=0o700)
-        partial = job.environment_partial_path()
-        partial.mkdir(mode=0o700)
-        (partial / "stale").write_text("stale\n", encoding="utf-8")
-        self.write_private_json(
-            job.environment_partial_marker_path(),
-            {
-                "schema": 1,
-                "owner": job.OWNER,
-                "kind": "live-environment-partial",
-                "partial": str(partial),
-                "destination": str(self.venv_root / ("live-" + "1" * 16)),
-                "requirements_sha256": "2" * 64,
-                "python_version": "old interpreter",
-            },
-        )
-        job.recover_environment_partial()
-        self.assertFalse(partial.exists())
-        self.assertFalse(job.environment_partial_marker_path().exists())
-
-        partial.mkdir(mode=0o700)
-        self.write_private_json(job.environment_partial_marker_path(), {})
-        with self.assertRaisesRegex(job.JobError, "owner mismatch"):
-            job.recover_environment_partial()
-        self.assertTrue(partial.is_dir())
-        self.assertTrue(job.environment_partial_marker_path().is_file())
-
-    def test_environment_child_inherits_the_recovery_lock(self) -> None:
-        self.venv_root.mkdir(mode=0o700)
-        read_gate, write_gate = os.pipe()
-        child: subprocess.Popen[bytes] | None = None
-        competitor = -1
-        try:
-            with job.environment_lock() as lock_descriptor:
-                child = subprocess.Popen(
-                    [
-                        sys.executable,
-                        "-c",
-                        "import os,sys; os.read(int(sys.argv[1]), 1)",
-                        str(read_gate),
-                    ],
-                    pass_fds=(lock_descriptor, read_gate),
-                )
-                os.close(read_gate)
-                read_gate = -1
-            competitor = os.open(self.venv_root / ".environment.lock", os.O_RDWR)
-            with self.assertRaises(BlockingIOError):
-                fcntl.flock(competitor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            os.write(write_gate, b"x")
-            os.close(write_gate)
-            write_gate = -1
-            child.wait(timeout=5)
-            fcntl.flock(competitor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        finally:
-            if read_gate >= 0:
-                os.close(read_gate)
-            if write_gate >= 0:
-                os.close(write_gate)
-            if child is not None and child.poll() is None:
-                child.kill()
-                child.wait(timeout=5)
-            if competitor >= 0:
-                os.close(competitor)
 
     def test_private_state_rejects_symlink(self) -> None:
         target = self.root / "untrusted-target"

@@ -1,0 +1,159 @@
+# Copyright (C) 2026 kogeler
+"""Containers for the checks of one standalone executable."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import time
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import podman_policy
+
+LABEL = "io.xpra.fork-maintenance"
+OWNER = "xpra-standalone"
+SOCKETS = ["--socket-dir=/tmp/xs", "--socket-dirs=/tmp/xs"]
+EXTENSION = re.compile(r"\.(cpython-314-x86_64-linux-gnu|abi3)\.so$")
+# what the build must not leave in the environment of the programs which it starts:
+# (XORG_CONFIG_PREFIX is read by xpra only, which adds it to the path of its own xorg.conf)
+BUILD_VARIABLES = re.compile(r"^(?!XORG_CONFIG_PREFIX=).*\.cache/xpra|^SCIE|^LD_LIBRARY_PATH=|^PYTHON")
+CACHE = "/home/lab/.cache/xpra/"
+# xpra sets its own title, which starts with the path of its script:
+PROGRAM = r"^([^ ]*python3[^ ]* )?/[^ ]*/bin/xpra "
+
+
+class CheckError(RuntimeError):
+    """A step of a check did not reach its state."""
+
+
+def podman(*arguments: str, check: bool = True, stdin: str | None = None, timeout: float = 60) -> str:
+    argv = ["podman", *arguments]
+    podman_policy.validate_podman_argv(argv)
+    result = subprocess.run(argv, input=stdin, capture_output=True, text=True, errors="replace", timeout=timeout,
+                            check=False)
+    if check and result.returncode:
+        raise CheckError(f"{' '.join(argv)[:300]}: {result.returncode}\n{result.stdout[-2000:]}{result.stderr[-2000:]}")
+    return result.stdout
+
+
+def wait_for(what: str, test: Callable[[], Any], timeout: float = 20) -> Any:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if value := test():
+            return value
+        time.sleep(0.2)
+    raise CheckError(f"timeout while waiting for {what}")
+
+
+class Machine:
+    """One running container."""
+
+    def __init__(self, lab: Lab, name: str, identifier: str) -> None:
+        self.lab = lab
+        self.name = name
+        self.id = identifier
+
+    def sh(self, script: str, *, check: bool = True, stdin: str | None = None, root: bool = False,
+           timeout: float = 60) -> str:
+        # the processes of xpra are not dumpable: only a privileged root can read their maps and descriptors
+        user = ["--privileged", "--user", "root"] if root else []
+        return podman("exec", "-i", *user, self.id, "bash", "-c", script, check=check, stdin=stdin,
+                      timeout=timeout).strip()
+
+    def background(self, log: str, command: str, environment: str = "") -> None:
+        self.sh(f"{environment} nohup {command} > /tmp/{log} 2>&1 < /dev/null & echo $! > /tmp/{log}.pid")
+
+    def log(self, name: str) -> str:
+        return self.sh(f"cat /tmp/{name}", check=False)
+
+    def pid(self, pattern: str) -> str:
+        """The oldest process whose command line matches."""
+        return self.sh(f"pgrep -u lab -f -o -- '{pattern}'", check=False)
+
+    def environment(self, pid: str) -> list[str]:
+        return self.sh(f"tr '\\0' '\\n' < /proc/{pid}/environ", check=False).splitlines() if pid else []
+
+    def libraries(self, pid: str) -> list[str]:
+        maps = self.sh(f"cat /proc/{pid}/maps", check=False, root=True) if pid else ""
+        return sorted({line.split()[-1] for line in maps.splitlines() if ".so" in line})
+
+    def processes(self) -> dict[str, str]:
+        out = self.sh("ps -eo pid,args --no-headers", check=False)
+        rows = (line.split(None, 1) for line in out.splitlines())
+        return {row[0]: row[1] for row in rows if len(row) == 2
+                and not re.match(r"(ps -eo|bash -c|/run/podman-init|/dev/init|catatonit|sleep infinity)", row[1])}
+
+    def install(self, executable: Path) -> None:
+        """What a user does: one file in the home directory, and it is executable. No root, nothing in /opt."""
+        with executable.open("rb") as source:
+            subprocess.run(["podman", "exec", "-i", self.id, "sh", "-c", "mkdir -p ~/bin && cat > ~/bin/xpra && "
+                            "chmod 0755 ~/bin/xpra"], stdin=source, check=True, timeout=60)
+
+
+class Lab:
+    """The containers, the network and the results of one scenario."""
+
+    def __init__(self, run: str, scenario: str, build: dict[str, Any], executable: Path, output: Path,
+                 images: dict[str, str], unit_modules: tuple[str, ...] = ()) -> None:
+        self.run = run
+        self.scenario = scenario
+        self.build = build
+        self.executable = executable
+        self.output = output
+        self.images = images
+        self.unit_modules = unit_modules
+        self.results: list[dict[str, Any]] = []
+        self.machines: list[Machine] = []
+        self.network = ""
+        self.token = uuid.uuid4().hex[:8]
+
+    def report(self, name: str, ok: Any, detail: Any = "") -> bool:
+        self.results.append({"check": name, "ok": bool(ok), "detail": str(detail)[:2000]})
+        print(f"[{self.scenario}] {'PASS' if ok else 'FAIL'} {name}" + (f": {str(detail)[:400]}" if detail else ""),
+              flush=True)
+        return bool(ok)
+
+    def attempt(self, name: str, test: Callable[[], Any], timeout: float = 20) -> Any:
+        """Report whether a state is reached."""
+        try:
+            value = wait_for(name, test, timeout)
+        except CheckError as error:
+            self.report(name, False, error)
+            return None
+        self.report(name, True, value if isinstance(value, str) else "")
+        return value
+
+    def labels(self) -> list[str]:
+        return ["--label", f"{LABEL}.owner={OWNER}", "--label", f"{LABEL}.run-name={self.run}"]
+
+    def machine(self, role: str, image: str, *options: str, install: bool = True) -> Machine:
+        if not self.network:
+            self.network = f"{OWNER}-{self.token}"
+            podman("network", "create", *self.labels(), self.network)
+        name = f"{OWNER}-{self.token}-{role}"
+        identifier = podman("run", "-d", "--init", "--name", name, *self.labels(), "--network", self.network,
+                            "--network-alias", role, "--shm-size=1g", *options, self.images[image]).strip()
+        machine = Machine(self, name, identifier)
+        self.machines.append(machine)
+        if install:
+            machine.install(self.executable)
+        return machine
+
+    def save(self, name: str, text: str) -> None:
+        self.output.mkdir(mode=0o700, parents=True, exist_ok=True)
+        (self.output / name).write_text(text + "\n", encoding="utf-8")
+
+    def save_logs(self) -> None:
+        for machine in self.machines:
+            role = machine.name.rsplit("-", 1)[-1]
+            for name in machine.sh("cd /tmp && ls *.log 2>/dev/null", check=False).split():
+                self.save(f"{role}-{name}", machine.log(name))
+
+    def close(self) -> None:
+        for machine in self.machines:
+            podman("rm", "--force", "--time=1", machine.id, check=False)
+        if self.network:
+            podman("network", "rm", self.network, check=False)

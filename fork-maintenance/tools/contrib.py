@@ -53,6 +53,7 @@ UPSTREAM_TEST_OWNER = "xpra-fork-maintenance-upstream-tests"
 LIVE_JOB_OWNER = "xpra-fork-maintenance-live-job"
 DEB_PACKAGE_OWNER = "xpra-deb-packages"
 DEB_SELECTION_OWNER = "xpra-deb-selection-cache"
+STANDALONE_OWNER = "xpra-standalone"
 CYCLE_CLEAN_OWNER = "xpra-fork-cycle-cleanup"
 
 SLUG_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -1493,6 +1494,7 @@ def cleanup_lock_paths(repo: Path) -> tuple[Path, ...]:
         root / "upstream-tests" / "image-builds" / ".image-cache.lock",
         root / "jobs" / "live" / ".lifecycle.lock",
         root / "deb-packages" / "locks" / "terminal.lock",
+        root / "standalone" / ".lifecycle.lock",
     )
 
 
@@ -1705,7 +1707,7 @@ def artifact_fingerprint(path: Path) -> str:
     return sha256_bytes(f"{mode}:{content}".encode())
 
 
-CLEANUP_DIRECTORY_KINDS = {"live-result-tree", "artifact-tree"}
+CLEANUP_DIRECTORY_KINDS = {"live-result-tree", "standalone-result-tree", "artifact-tree"}
 
 
 def require_cycle_plan(plan: CleanupPlan) -> None:
@@ -3305,9 +3307,31 @@ def deb_result_targets(root: Path, cycle: str) -> tuple[list[CleanupTarget], set
     return targets, names
 
 
+def standalone_runtime_blockers(root: Path, cycle: str) -> list[str]:
+    """Standalone jobs which were not removed yet."""
+    runs = root / "standalone" / "runs"
+    if not runs.exists() and not runs.is_symlink():
+        return []
+    require_owned_directory(runs, "standalone runtime root")
+    return [f"standalone-runtime:{path}" for path in runs.iterdir() if cycle_matches(path.name, cycle)]
+
+
+def standalone_result_targets(root: Path, cycle: str) -> list[CleanupTarget]:
+    """Collected standalone jobs: one directory each, published with one rename."""
+    results = root / "standalone" / "results"
+    if not results.exists() and not results.is_symlink():
+        return []
+    require_owned_directory(results, "standalone result root")
+    return [
+        CleanupTarget("standalone-result-tree", path, secure_tree_fingerprint(path))
+        for path in sorted(results.iterdir())
+        if cycle_matches(path.name.removeprefix("."), cycle)
+    ]
+
+
 def runtime_cycle_blockers(cycle: str) -> tuple[str, ...]:
     blockers: list[str] = []
-    for owner in (UPSTREAM_TEST_OWNER, "live", DEB_PACKAGE_OWNER):
+    for owner in (UPSTREAM_TEST_OWNER, "live", DEB_PACKAGE_OWNER, STANDALONE_OWNER):
         listed = run(
             (
                 "podman",
@@ -3335,7 +3359,7 @@ def runtime_cycle_blockers(cycle: str) -> tuple[str, ...]:
             run_name = str(labels.get("io.xpra.fork-maintenance.run-id", ""))
             if owner == "live":
                 identity = run_name
-            elif owner == DEB_PACKAGE_OWNER:
+            elif owner in (DEB_PACKAGE_OWNER, STANDALONE_OWNER):
                 identity = str(labels.get("io.xpra.fork-maintenance.run-name", ""))
             else:
                 identity = container_name
@@ -3396,10 +3420,10 @@ def cleanup_plan_payload(repo: Path, plan: CleanupPlan) -> dict[str, Any]:
             "deb-packages/locks/images/",
             "deb-packages/selections/",
             "deb-packages/sources/",
+            "standalone/.lifecycle.lock",
+            "standalone/local/",
             "jobs/live/.lifecycle.lock",
-            "venvs/.environment.lock",
-            "venvs/",
-            "tooling-venv/",
+            "dev-venv/",
             "Podman input-keyed, label-verified images",
             "Podman ccache volume",
         ],
@@ -3450,6 +3474,7 @@ def cleanup_plan_from_payload(repo: Path, payload: object) -> CleanupPlan:
         "deb-result",
         "live-result",
         "live-result-tree",
+        "standalone-result-tree",
         "upstream-result",
     }
     for raw in raw_targets:
@@ -3842,14 +3867,6 @@ def resumed_cleanup_runtime_blockers(
             if path.name.startswith(".")
             and cycle_matches(path.name.lstrip("."), cycle)
         )
-    live_venvs = root / "venvs"
-    for path in (
-        live_venvs / ".environment.partial",
-        live_venvs / ".environment.partial.owner.json",
-    ):
-        if path.exists() or path.is_symlink():
-            blockers.append(f"live-environment-runtime:{path}")
-
     package_root = root / "deb-packages"
     if package_root.exists() or package_root.is_symlink():
         require_owned_directory(package_root, "DEB state root")
@@ -3862,6 +3879,8 @@ def resumed_cleanup_runtime_blockers(
             for path in deb_runs.iterdir()
             if cycle_matches(path.name.lstrip("."), cycle)
         )
+
+    blockers.extend(standalone_runtime_blockers(root, cycle))
 
     if inspect_runtime:
         blockers.extend(runtime_cycle_blockers(cycle))
@@ -4005,23 +4024,6 @@ def _build_cleanup_plan_unlocked(
                     validate_live_freeze_abort_transaction(root, path, name)
                 blockers.append(f"live-runtime:{path}")
 
-    live_venvs = root / "venvs"
-    if live_venvs.exists():
-        require_owned_directory(live_venvs, "live environment root")
-        environment_lock = live_venvs / ".environment.lock"
-        if environment_lock.exists() or environment_lock.is_symlink():
-            info = require_cleanup_file(environment_lock, "live environment lock")
-            if stat.S_IMODE(info.st_mode) != 0o600:
-                fail(f"invalid retained live environment lock: {environment_lock}")
-        environment_partial = live_venvs / ".environment.partial"
-        environment_marker = live_venvs / ".environment.partial.owner.json"
-        if environment_partial.exists() or environment_partial.is_symlink():
-            require_owned_directory(environment_partial, "live environment partial")
-            blockers.append(f"live-environment-runtime:{environment_partial}")
-        if environment_marker.exists() or environment_marker.is_symlink():
-            require_cleanup_file(environment_marker, "live environment partial owner")
-            blockers.append(f"live-environment-runtime:{environment_marker}")
-
     live_results = root / "live-results"
     if live_results.exists():
         require_owned_directory(live_results, "live-result root")
@@ -4042,6 +4044,8 @@ def _build_cleanup_plan_unlocked(
             if cycle_matches(path.name.lstrip("."), cycle):
                 blockers.append(f"deb-runtime:{path}")
 
+    blockers.extend(standalone_runtime_blockers(root, cycle))
+
     if inspect_runtime:
         blockers.extend(runtime_cycle_blockers(cycle))
     if blockers:
@@ -4057,6 +4061,7 @@ def _build_cleanup_plan_unlocked(
     targets.extend(live_targets)
     deb_targets, _deb_names = deb_result_targets(root, cycle)
     targets.extend(deb_targets)
+    targets.extend(standalone_result_targets(root, cycle))
 
     if not targets:
         fail(f"no finalized artifacts match cycle {cycle!r}")
@@ -4121,7 +4126,7 @@ def require_cleanup_parent_chain(root: Path, target: Path) -> None:
 
 def validate_cleanup_target(repo: Path, root: Path, target: CleanupTarget) -> None:
     require_cleanup_parent_chain(root, target.path)
-    if target.kind == "live-result-tree":
+    if target.kind in {"live-result-tree", "standalone-result-tree"}:
         fingerprint = secure_tree_fingerprint(target.path)
     elif target.kind in {"artifact-file", "artifact-tree"}:
         fingerprint = artifact_fingerprint(target.path)

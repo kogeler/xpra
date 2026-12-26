@@ -23,6 +23,8 @@ infrastructure = [
   "deb-packages/runs",
   "deb-packages/locks/terminal.lock",
   "deb-packages/releases",
+  "standalone/.lifecycle.lock",
+  "standalone/runs",
 ]
 
 # Session state: the open session's working ledger/scratch and reusable
@@ -33,12 +35,12 @@ task = [
   "work",
   "build-contexts",
   "source-archives",
-  "tooling-venv",
-  "venvs",
+  "dev-venv",
   "upstream-tests/sources",
   "deb-packages/sources",
   "deb-packages/selections",
   "deb-packages/locks/images",
+  "standalone/local",
 ]
 
 # Structural parents stay, but their children are disposable unless classified
@@ -53,4 +55,6 @@ containers = [
   "deb-packages/locks",
   "deb-packages/results",
   "deb-packages/outputs",
+  "standalone",
+  "standalone/results",
 ]

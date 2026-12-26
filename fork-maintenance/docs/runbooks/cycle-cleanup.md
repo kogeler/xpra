@@ -174,7 +174,7 @@ Ordinary cycle cleanup deliberately keeps, until the session closes:
   payload and image-cache locks, and DEB terminal plus per-image-key locks;
 - input-keyed build contexts and label-verified Podman images;
 - the upstream-test ccache volume;
-- the hash-locked live environment and any local tooling virtual environment.
+- the development environment.
 
 These are shared caches, not cycle-owned results. `artifacts-close` removes
 their filesystem part at the end of the session; Podman images and the ccache
@@ -194,10 +194,7 @@ infrastructure. A successful cleanup leaves it empty; a marker or exact hidden
 directory staging/`rmtree` phase means the same transaction must be resumed,
 not treated as a cache.
 
-The live environment's retained `.environment.lock` and any marker-owned
-`.environment.partial` are also outside cycle ownership. The next explicit
-`live-venv` call performs exact locked recovery; cycle cleanup neither consumes
-nor deletes that shared state.
+The development environment `dev-venv/` is also outside cycle ownership.
 
 Hosted `deb-packages/releases/` staging is also outside the local cycle-name
 contract. It is retained for operator review and never removed implicitly by

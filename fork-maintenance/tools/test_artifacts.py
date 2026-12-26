@@ -115,6 +115,7 @@ class ArtifactsTest(unittest.TestCase):
             "upstream-tests/logs/legacy.status",
             "deb-packages/results/unbound.json",
             "deb-packages/outputs/old.tar",
+            "standalone/results/old/status.json",
         ):
             self.file(name)
         kept = [
@@ -127,12 +128,12 @@ class ArtifactsTest(unittest.TestCase):
                 "upstream-tests/sources/cache",
                 "deb-packages/selections/cache",
                 "deb-packages/sources/cache",
-                "venvs/cache",
-                "tooling-venv/cache",
+                "standalone/local/xpra",
+                "dev-venv/cache",
             )
         ]
         report = self.clean()
-        self.assertEqual(len(report.plan.targets), 7)
+        self.assertEqual(len(report.plan.targets), 8)
         self.assertTrue(all(path.is_file() for path in kept))
         self.assertEqual(self.operate().plan.targets, ())
         self.assertEqual(self.clean().plan.targets, ())
@@ -165,6 +166,7 @@ class ArtifactsTest(unittest.TestCase):
         self.file("upstream-tests/image-builds/img/owner.json", "old-format-owner")
         self.file("jobs/live/live-a.owner.json", "old-format-owner")
         self.file("deb-packages/runs/deb-a/owner.json", "old-format-owner")
+        self.file("standalone/runs/one.a/owner.json", "old-format-owner")
         protected = [
             self.file(name)
             for name in (
@@ -174,6 +176,8 @@ class ArtifactsTest(unittest.TestCase):
                 "live-results/live-a/data",
                 "deb-packages/results/deb-a.status.json",
                 "deb-packages/outputs/deb-a-ubuntu-debs.tar",
+                "standalone/results/one.a/status.json",
+                "standalone/results/.one.a.partial/status.json",
             )
         ]
         removed = self.file("live-results/live-ab/data")
@@ -199,6 +203,7 @@ class ArtifactsTest(unittest.TestCase):
                 "live": {"runtime"},
                 "upstream": set(),
                 "deb": set(),
+                "standalone": set(),
             },
         ):
             report = artifacts.operate(self.repo, "plan")
@@ -354,7 +359,7 @@ class ArtifactsTest(unittest.TestCase):
         for old, new in (
             (b'permanent = [\n  "knowledge",\n]', b'permanent = [\n  "knowledge",\n  "retained",\n]'),
             (b'  "work",\n', b""),
-            (b'  "venvs",\n', b'  "venvs",\n  "knowledge",\n'),
+            (b'  "dev-venv",\n', b'  "dev-venv",\n  "knowledge",\n'),
             (b"schema = 2", b"schema = 1"),
         ):
             with self.subTest(old=old):
@@ -372,9 +377,8 @@ class ArtifactsTest(unittest.TestCase):
                 "work/popup-20260912/scratch/probe/output.log",
                 "build-contexts/live/cache/source",
                 "source-archives/cache.tar",
-                "tooling-venv/bin/ruff",
-                "venvs/.environment.lock",
-                "venvs/live-cache/pyvenv.cfg",
+                "dev-venv/bin/ruff",
+                "dev-venv/pyvenv.cfg",
                 "upstream-tests/sources/.cache.bundle.lock",
                 "deb-packages/selections/cache/selection.json",
                 "deb-packages/locks/images/ubuntu-cache.lock",
@@ -403,7 +407,7 @@ class ArtifactsTest(unittest.TestCase):
         self.assertEqual((report.plan.targets, report.blocked), ((), ()))
 
     def test_mid_session_clean_keeps_session_work_and_caches(self) -> None:
-        kept = [self.file("work/session/notes.md"), self.file("venvs/live-cache/pyvenv.cfg")]
+        kept = [self.file("work/session/notes.md"), self.file("dev-venv/pyvenv.cfg")]
         self.clean()
         self.assertTrue(all(path.exists() for path in kept))
 
@@ -440,7 +444,7 @@ class ArtifactsTest(unittest.TestCase):
         self.assertEqual(self.operate(scope=artifacts.CLOSE).blocked, ())
 
     def test_close_waits_for_an_active_cache_lock_holder(self) -> None:
-        lock = self.file("venvs/.environment.lock", "")
+        lock = self.file("source-archives/cache.lock", "")
         report = self.operate(scope=artifacts.CLOSE)
         descriptor = os.open(lock, os.O_RDONLY)
         self.addCleanup(os.close, descriptor)

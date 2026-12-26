@@ -154,13 +154,9 @@ digest-bound, resumable removal engine under the identity
 `artifacts-close` with the same `CONFIRM`. Do not delete its markers by hand.
 
 Deleting named results ends their reuse window in [`validation.md`](validation.md).
-The next session rebuilds caches on demand: `live-venv` recreates the live
-environment, the [typecheck venv](typecheck.md) is provisioned again, source
-archives, bundles, selections and build contexts are regenerated, and
+The next session rebuilds caches on demand: `dev-venv` recreates the
+development environment, source archives, bundles, selections and build contexts are regenerated, and
 label-verified Podman images are reused where their input keys still match.
-A system Ruff executable may live outside the repository. The refresh runbook's
-fallback `tooling-venv/` below `.artifacts/fork-maintenance/` is session state
-and does not survive; recreate its pinned tool when needed.
 
 ## When not to close yet
 

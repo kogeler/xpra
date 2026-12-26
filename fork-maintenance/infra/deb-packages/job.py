@@ -59,7 +59,7 @@ BUILDER_INPUTS = {
     ".containerignore": RUNNER_ROOT / ".containerignore",
     "Containerfile": RUNNER_ROOT / "Containerfile",
     "builder.py": RUNNER_ROOT / "builder.py",
-    "package_version.py": RUNNER_ROOT / "package_version.py",
+    "package_version.py": TOOLS_ROOT / "package_version.py",
     "container_payload.py": TOOLS_ROOT / "container_payload.py",
     "selection.py": SELECTION_TOOL,
 }

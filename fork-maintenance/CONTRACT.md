@@ -1689,11 +1689,10 @@ and emits only the digest-bound final log. Schema, evidence, or runtime mismatch
 fails closed; neither route falls back to pre-main freeze state or unbound
 Podman inspection.
 
-Live environment creation uses retained `venvs/.environment.lock` and exact
-`venvs/.environment.partial{,.owner.json}` staging. The venv and pip children
-inherit the lock file descriptor, and the next explicit `live-venv` validates
-the external marker before removing only that partial. Markerless or ambiguous
-state fails closed; cycle cleanup retains this shared environment state.
+The one development environment is `dev-venv`, created by `make dev-venv` from
+`infra/dev/uv.lock`. `uv` serializes parallel calls and finishes an interrupted
+one. Every target which uses it first checks offline that it holds exactly the
+locked packages; Xpra is never one of them.
 
 GitHub workflow files also invoke only that public Makefile. The dedicated
 foreground develop-test and package-release CI targets are not general local

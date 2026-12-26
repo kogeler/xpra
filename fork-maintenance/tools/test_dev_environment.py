@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+# Copyright (C) 2026 kogeler
+"""Unit tests for the development environment."""
+
+from __future__ import annotations
+
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+import dev_environment as dev
+
+
+class DevelopmentEnvironmentTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.project, self.environment = root / "project", root / "venv"
+        self.project.mkdir()
+        (self.project / "uv.lock").write_text(
+            'version = 1\n[[package]]\nname = "own"\nversion = "0"\nsource = { virtual = "." }\n'
+            '[[package]]\nname = "some-tool"\nversion = "1.2"\nsource = { registry = "https://pypi.org/simple" }\n',
+            encoding="utf-8")
+        (self.environment / "bin").mkdir(parents=True)
+        (self.environment / "bin/python").touch()
+
+    def install(self, name: str, version: str) -> None:
+        directory = self.environment / f"lib/python3.14/site-packages/{name}.dist-info"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n", encoding="utf-8")
+
+    def test_only_the_locked_packages_are_accepted(self) -> None:
+        with self.assertRaisesRegex(dev.DevelopmentError, "some-tool"):
+            dev.check(self.environment, self.project)
+        self.install("Some_Tool", "1.1")
+        with self.assertRaisesRegex(dev.DevelopmentError, "some-tool"):
+            dev.check(self.environment, self.project)
+        self.install("Some_Tool", "1.2")
+        dev.check(self.environment, self.project)
+        self.install("xpra", "8.0")
+        with self.assertRaisesRegex(dev.DevelopmentError, "in xpra;"):
+            dev.check(self.environment, self.project)
+
+    def test_a_missing_environment_names_the_command(self) -> None:
+        with self.assertRaisesRegex(dev.DevelopmentError, "dev-venv"):
+            dev.check(self.project, self.project)
+
+    def test_tracked_lock(self) -> None:
+        packages = dev.locked()
+        self.assertLessEqual({"mypy", "pillow", "ruff"}, packages.keys())
+        self.assertNotIn("xpra", packages)
+        upstream = (dev.MAINTENANCE_ROOT.parent / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+        match = re.search(r"ruff-pre-commit\n\s+rev: v(\S+)", upstream)
+        self.assertIsNotNone(match)
+        self.assertEqual(packages["ruff"], match[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

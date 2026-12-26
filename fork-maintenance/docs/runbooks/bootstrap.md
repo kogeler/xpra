@@ -51,29 +51,22 @@ records are fsynced and linked into place without a named temporary file; the
 automation fails closed rather than weakening this no-clobber publication
 boundary on an unsupported filesystem.
 
-The automation never installs into system Python. Create its hash-locked live
-analysis environment explicitly:
+The automation never installs into system Python. One virtual environment,
+`.artifacts/fork-maintenance/dev-venv`, holds the development tools: Ruff in the
+version which upstream uses, mypy, and Pillow for the live runner. Its packages
+are pinned in `infra/dev/uv.lock`, so [`uv`](https://docs.astral.sh/uv/) must be
+installed on the host. Create or repair it, then run the offline checks before
+the host and GPU diagnostics:
 
 ```bash
-make -C fork-maintenance live-venv
-```
-
-Creation is serialized by retained `venvs/.environment.lock`. It publishes
-`venvs/.environment.partial.owner.json` before using the deterministic
-`venvs/.environment.partial` directory; the venv and pip children inherit the
-kernel lock. After an interruption, the next `live-venv` validates that marker
-and removes only its exact partial before retrying. A markerless or ambiguous
-partial fails closed.
-
-Run offline source checks before host/GPU diagnostics. `check` runs the
-live-runner unit tests with that hash-locked interpreter, never the host
-Python, whose distribution packages (for example Pillow) may be older:
-
-```bash
-make -C fork-maintenance live-venv
+make -C fork-maintenance dev-venv
 make -C fork-maintenance check
 make -C fork-maintenance doctor
 ```
+
+`make -C fork-maintenance dev-venv-upgrade` moves its packages to their newest
+versions. Xpra never runs from this environment, see
+[the standalone runbook](standalone.md#run-xpra-on-this-computer).
 
 `doctor` performs no package installation and no remote mutation.
 

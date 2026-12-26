@@ -1,0 +1,260 @@
+# Copyright (C) 2026 kogeler
+# Everything of the standalone build which is pinned outside of uv.lock, and
+# the APT packages of each distribution. The package document is generated
+# from the runtime lists.
+schema = 1
+
+[python]
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+sha256 = "af8720bd1e0d71d84f3da6cbf0d8ac93fc1bc381e868f173c880a3f134bd0b19"
+version = "3.14.11"
+
+# 0.20 needs newer libdrm, libwayland and libxkbcommon than Debian 13 has;
+# 0.19.2 and older free shm buffers which are still in use.
+[wlroots]
+url = "https://gitlab.freedesktop.org/wlroots/wlroots/-/releases/0.19.3/downloads/wlroots-0.19.3.tar.gz"
+sha256 = "5d02693175e5afd9af5f10e3e4976d6e9249dc39a90eb17d23fa5f54b125ccc5"
+version = "0.19.3"
+
+# makes one executable of the build, which unpacks itself once into the cache of the user
+[scie_jump]
+url = "https://github.com/a-scie/jump/releases/download/v1.13.1/scie-jump-linux-x86_64"
+sha256 = "9a6fa13caf100758105baab33be4d66df6bac68a1b0572a964254779b65a3e80"
+version = "1.13.1"
+
+[html5]
+url = "https://codeload.github.com/Xpra-org/xpra-html5/tar.gz/1bb74934f4ab7ea5ce79f15d72f1191b9159b0a1"
+sha256 = "3ed60cb2e84a33af3ec0e890098d0c8a0e6f5cf480242b741a699f1d51b2ca8b"
+version = "22.2"
+
+[build]
+packages = [
+  "build-essential", "curl", "gettext", "git", "pkgconf", "xz-utils",
+  "libaom-dev", "libavif-dev", "libbrotli-dev", "libcairo2-dev", "libcups2-dev", "libdav1d-dev",
+  "libdbus-1-dev", "libde265-dev", "libdrm-dev", "libegl-dev", "libffi-dev", "libgbm-dev",
+  "libgirepository-2.0-dev", "libgl-dev", "libgles-dev", "libglib2.0-dev", "libgstreamer1.0-dev",
+  "libgstreamer-plugins-bad1.0-dev", "libgtk-3-dev", "libjpeg-dev", "liblz4-dev", "libopenh264-dev",
+  "libopenjph-dev", "libpam0g-dev", "libpipewire-0.3-dev", "libpixman-1-dev", "libproc2-dev",
+  "libqrencode-dev", "libseccomp-dev", "libsystemd-dev", "libturbojpeg-dev", "libva-dev", "libvpl-dev",
+  "libvpx-dev", "libwayland-bin", "libwayland-dev", "libwebp-dev", "libx11-dev", "libx264-dev",
+  "libxcomposite-dev", "libxdamage-dev", "libxfixes-dev", "libxkbcommon-dev", "libxkbfile-dev",
+  "libxpresent-dev", "libxres-dev", "libxtst-dev", "libxxhash-dev", "libyuv-dev", "libzstd-dev",
+  "wayland-protocols", "zlib1g-dev",
+  # the default X server command is chosen while the configuration files are built:
+  "xserver-xorg-core", "xserver-xorg-video-dummy",
+]
+
+[distro."ubuntu-26.04"]
+id = "ubuntu"
+version = "26.04"
+image = "docker.io/library/ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
+apt_snapshot = "20261226T000000Z"
+# the same version as the GStreamer of the distribution:
+gst_python = { url = "https://gstreamer.freedesktop.org/src/gst-python/gst-python-1.28.2.tar.xz", sha256 = "12fdd8e19af97d797a6b2c195228e6c9edc4cddfa68274912b78ef66068ad822", version = "1.28.2" }
+
+[distro."debian-13"]
+id = "debian"
+version = "13"
+image = "docker.io/library/debian@sha256:110eb7328fd5fe79e6ffe98b9049db1d444f645f6978f5b3575aefdf998d4dea"
+apt_snapshot = "20261226T000000Z"
+gst_python = { url = "https://gstreamer.freedesktop.org/src/gst-python/gst-python-1.26.2.tar.xz", sha256 = "757ae964c16a542d60708bcb8a67c56c5be83785c0d1c534b9b9366bf676746e", version = "1.26.2" }
+
+# What a user installs with APT. A package is required when Xpra does not work
+# without it; `without` says what an optional one is for. `brings_python` marks
+# packages which depend on the Python of the system: they stay out of the clean
+# systems of the checks, which prove that Xpra does not need it.
+[[runtime]]
+purpose = "TLS certificates"
+roles = ["server", "client"]
+required = true
+packages = ["ca-certificates"]
+
+[[runtime]]
+purpose = "GTK 3 and GObject"
+roles = ["server", "client"]
+required = true
+packages = ["gir1.2-gtk-3.0", "libgirepository-2.0-0"]
+
+[[runtime]]
+purpose = "Compression, JPEG and WebP"
+roles = ["server", "client"]
+required = true
+packages = ["liblz4-1", "libturbojpeg0", "libwebpdemux2", "libwebpmux3"]
+
+[[runtime]]
+purpose = "X11 client libraries"
+roles = ["server", "client"]
+required = true
+packages = ["libxkbfile1", "libxpresent1", "libxres1", "libxtst6"]
+
+[[runtime]]
+purpose = "Certificates of the server"
+roles = ["server"]
+required = true
+packages = ["openssl"]
+
+[[runtime]]
+purpose = "Virtual X server"
+roles = ["server"]
+required = true
+packages = ["x11-xkb-utils", "xauth", "xkb-data", "xserver-xorg-core", "xserver-xorg-video-dummy"]
+
+# apt accepts dbus-user-session instead, which has no dbus-launch
+[[runtime]]
+purpose = "Session bus"
+roles = ["server"]
+required = true
+packages = ["dbus-x11"]
+
+[[runtime]]
+purpose = "OpenGL"
+roles = ["client"]
+required = true
+packages = ["libegl1", "libgl1", "libgl1-mesa-dri", "libglx-mesa0"]
+
+[[runtime]]
+purpose = "Wayland server"
+roles = ["server"]
+packages = ["libgles2", "libwayland-server0"]
+without = "no Wayland server"
+
+[[runtime]]
+purpose = "Hardware video"
+roles = ["server", "client"]
+packages = ["libva-drm2", "libvpl2", "mesa-va-drivers"]
+without = "video is encoded and decoded by the CPU"
+
+[[runtime]]
+purpose = "H.264 in software"
+roles = ["server", "client"]
+packages = ["libopenh264-8"]
+only = { "ubuntu-26.04" = ["libx264-165"], "debian-13" = ["libx264-164"] }
+without = "no H.264 without a suitable GPU"
+
+[[runtime]]
+purpose = "VP8 and VP9"
+roles = ["server", "client"]
+packages = []
+only = { "ubuntu-26.04" = ["libvpx12"], "debian-13" = ["libvpx9"] }
+without = "no VP8 and no VP9"
+
+[[runtime]]
+purpose = "AV1 and AVIF"
+roles = ["server", "client"]
+packages = ["libaom3", "libavif16", "libdav1d7"]
+without = "no AV1 and no AVIF"
+
+[[runtime]]
+purpose = "HEVC in software"
+roles = ["server", "client"]
+packages = ["libde265-0"]
+without = "no HEVC"
+
+[[runtime]]
+purpose = "JPEG 2000 (HT)"
+roles = ["server", "client"]
+packages = []
+only = { "ubuntu-26.04" = ["libopenjph0.26"], "debian-13" = ["libopenjph0.21"] }
+without = "no JPH"
+
+[[runtime]]
+purpose = "Capture of a Wayland screen"
+roles = ["server", "client"]
+packages = ["libpipewire-0.3-0t64"]
+without = "no shadow server through PipeWire"
+
+[[runtime]]
+purpose = "QR codes"
+roles = ["server", "client"]
+packages = ["libqrencode4"]
+without = "no QR codes"
+
+[[runtime]]
+purpose = "SSH"
+roles = ["server"]
+packages = ["openssh-server"]
+without = "no connections through SSH"
+
+[[runtime]]
+purpose = "SSH"
+roles = ["client"]
+packages = ["openssh-client"]
+without = "no connections through SSH"
+
+[[runtime]]
+purpose = "Sound"
+roles = ["server", "client"]
+packages = ["gir1.2-gst-plugins-base-1.0", "gir1.2-gstreamer-1.0", "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-pulseaudio"]
+without = "no sound"
+
+[[runtime]]
+purpose = "Sound server of the session"
+roles = ["server"]
+packages = ["pulseaudio", "pulseaudio-utils"]
+without = "no sound"
+
+[[runtime]]
+purpose = "Printing"
+roles = ["server", "client"]
+packages = ["libcups2t64"]
+without = "no printing"
+
+[[runtime]]
+purpose = "Print server of the session"
+roles = ["server"]
+packages = ["cups-daemon", "cups-client", "cups-filters"]
+without = "no printing"
+
+[[runtime]]
+purpose = "PAM and systemd"
+roles = ["server"]
+packages = ["libpam0g", "libsystemd0"]
+without = "no PAM login and no start through systemd"
+
+[[runtime]]
+purpose = "Tray icon"
+roles = ["client"]
+packages = ["gir1.2-ayatanaappindicator3-0.1"]
+without = "the tray icon may be missing"
+
+[[runtime]]
+purpose = "Notifications"
+roles = ["client"]
+packages = ["gir1.2-notify-0.7"]
+without = "notifications of the session are shown in a simpler way"
+
+[[runtime]]
+purpose = "State of the network"
+roles = ["client"]
+packages = ["gir1.2-nm-1.0"]
+without = "the client does not know the kind of its network"
+
+[[runtime]]
+purpose = "Input methods"
+roles = ["server"]
+packages = ["gir1.2-ibus-1.0", "ibus"]
+brings_python = true
+without = "no input methods in the session"
+
+[[runtime]]
+purpose = "SVG icons"
+roles = ["server"]
+packages = ["gir1.2-rsvg-2.0"]
+without = "SVG icons of menus and windows are not converted"
+
+[[runtime]]
+purpose = "SSH with a password"
+roles = ["client"]
+packages = ["sshpass"]
+without = "the password of an SSH login is typed in the terminal"
+
+# programs of the checks, which are not part of the documented packages
+[check]
+tools = [
+  "gtk-3-examples", "icewm", "iproute2", "netpbm", "procps", "strace", "util-linux", "x11-apps", "x11-utils",
+  "xauth", "xdotool", "xvfb",
+  # hardware video on a render node:
+  "glmark2-wayland", "sway", "vainfo", "xwayland",
+]
+# the unit tests of the cases run in the image which compiled Xpra:
+unit_tools = ["dbus-x11", "openssh-client", "openssl", "procps", "x11-utils", "x11-xkb-utils", "xauth", "xvfb"]
