@@ -543,7 +543,7 @@ def unit_modules() -> list[str]:
     return sorted(modules)
 
 
-def check_images(distro: str, installed: str, context: Path) -> dict[str, str]:
+def check_images(distro: str, installed: str, context: Path, scenarios: list[str]) -> dict[str, str]:
     """Clean systems with the documented packages, for both roles, and the one for the unit tests."""
     config = load_config()
     selected = config["distro"][distro]
@@ -566,9 +566,10 @@ def check_images(distro: str, installed: str, context: Path) -> dict[str, str]:
                 f"{role}-tools": build_image("tools", clean, arguments, f"{IMAGE}-check:{distro}-{role}-tools")}
 
     with ThreadPoolExecutor(max_workers=3) as pool:
-        unit = pool.submit(build_image, "", unit_context, {}, f"{IMAGE}-check:{distro}-unit")
-        server, client = pool.map(role_images, ("server", "client"))
-        return {**server, **client, "unit": unit.result()}
+        jobs = [pool.submit(role_images, role) for role in ("server", "client")] if set(scenarios) != {"unit"} else []
+        if "unit" in scenarios:
+            jobs.append(pool.submit(lambda: {"unit": build_image("", unit_context, {}, f"{IMAGE}-check:{distro}-unit")}))
+        return {name: image for job in jobs for name, image in job.result().items()}
 
 
 def check_worker(args: argparse.Namespace) -> int:
@@ -582,7 +583,8 @@ def check_worker(args: argparse.Namespace) -> int:
     payload, build_directory = load_build(record["check"]["build"])
     output = directory / "out"
     output.mkdir(mode=0o700)
-    images = check_images(payload["build"]["distro"], payload["images"]["installed"], directory / "context")
+    images = check_images(payload["build"]["distro"], payload["images"]["installed"], directory / "context",
+                          record["check"]["scenarios"])
     shutil.rmtree(directory / "context")
     modules = tuple(record["check"]["unit_modules"])
 
