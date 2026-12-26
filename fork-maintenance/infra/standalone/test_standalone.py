@@ -417,8 +417,8 @@ class LocalRunTest(unittest.TestCase):
     """Rule of the fork: nothing starts Xpra from its Python sources or from an installed package."""
 
     FORBIDDEN = re.compile(r"python[\d.]*[\"']?,?\s+(-m\s+xpra\b|\S*xpra/scripts/main\.py|\S*bin/xpra\b)|/usr/bin/xpra\b")
-    # tests of the sources, the builders themselves, and the live suite until it uses the executable:
-    EXCEPT = ("cases/", "infra/upstream-tests/", "infra/standalone/", "infra/deb-packages/", "infra/live/")
+    # tests of the sources, and the builder itself:
+    EXCEPT = ("cases/", "infra/upstream-tests/", "infra/standalone/")
 
     def test_no_other_way_to_start(self) -> None:
         root = ROOT.parent.parent

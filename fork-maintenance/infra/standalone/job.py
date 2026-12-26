@@ -621,6 +621,7 @@ def check_images(distro: str, installed: str, context: Path, scenarios: list[str
         f"FROM {installed}\nRUN apt-get install -qy --no-install-recommends --snapshot {selected['apt_snapshot']} "
         f"{' '.join(config['check']['unit_tools'])} && useradd --create-home --uid 1001 --shell /bin/bash lab "
         "&& install -d -o lab -g lab -m 0700 /run/user/1001 && chown -R lab /src/xpra/tests /src/xpra/build\n"
+        "RUN cd /build && uv sync --quiet --locked --inexact --only-group check\n"
         "ENV XDG_RUNTIME_DIR=/run/user/1001 NO_AT_BRIDGE=1\nUSER lab\nCMD [\"sleep\", \"infinity\"]\n", encoding="utf-8")
 
     def role_image(role: str, stage: str, packages: list[str], tag: str, brings_python: str = "no") -> dict[str, str]:
