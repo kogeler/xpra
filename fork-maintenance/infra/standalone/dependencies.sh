@@ -5,6 +5,14 @@
 set -eu
 cd /build
 uv sync -q --locked --only-group build
+# without this check a missing flag costs a third of the frames and nothing else shows it:
+python3 - <<'EOF'
+from setuptools._distutils.ccompiler import new_compiler
+from setuptools._distutils.sysconfig import customize_compiler
+compiler = new_compiler()
+customize_compiler(compiler)
+assert {"-O2", "-DNDEBUG", "-fno-strict-overflow"} <= set(compiler.compiler_so), compiler.compiler_so
+EOF
 uv sync -q --locked --group build --no-install-package pygobject
 site=$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
 PKG_CONFIG_PATH="$PKG_CONFIG_PATH:$site/cairo/include" uv sync -q --locked --group build

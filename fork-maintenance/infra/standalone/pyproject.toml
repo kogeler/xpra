@@ -53,6 +53,10 @@ build = [
   "setuptools",
   "wheel",
 ]
+# only for the unit tests, in their own image
+check = [
+  "numpy",
+]
 
 [tool.uv]
 package = false

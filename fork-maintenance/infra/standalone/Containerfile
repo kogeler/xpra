@@ -22,9 +22,12 @@ ENV PATH=/opt/python/bin:/opt/uv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/u
     UV_PYTHON=/opt/python/bin/python3 UV_PYTHON_DOWNLOADS=never
 
 # this python was compiled with clang and would use it for the extensions;
-# no temporary paths or build times in the result
+# no temporary paths or build times in the result.
+# setuptools takes CFLAGS instead of the flags of this python, not in addition to them,
+# so they are complete: those of the Debian packages, and the ones which python needs.
 FROM toolchain AS dependencies
-ENV SOURCE_DATE_EPOCH=1798243200 PYTHONHASHSEED=0 CFLAGS=-g0 \
+ENV SOURCE_DATE_EPOCH=1798243200 PYTHONHASHSEED=0 \
+    CFLAGS="-O2 -g0 -DNDEBUG -fno-strict-overflow -fstack-protector-strong -fstack-clash-protection -fcf-protection -Wformat -Werror=format-security -D_FORTIFY_SOURCE=2" \
     CC=gcc CXX=g++ AR=ar RANLIB=ranlib LDSHARED="gcc -shared" LDCXXSHARED="g++ -shared" \
     PKG_CONFIG_PATH=/opt/python/lib/pkgconfig:/opt/wlroots/lib/pkgconfig
 COPY pyproject.toml uv.lock dependencies.sh /build/
