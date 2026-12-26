@@ -101,6 +101,7 @@ distributions.
 | `static` | every module loads and finds its libraries; nothing comes from a Python of the system; JPH is lossless |
 | `cache` | one version stays, and a running session keeps its own |
 | `self-start` | the daemon, the commands, a client with default options, `upgrade`, the helpers, strict landlock |
+| `packages` | the required APT packages are enough for a session; every optional one is missed without it and works with it |
 | `left-out` | login modules which are not included answer with an error, not a crash |
 | `ssh`, `quic`, `quic-opengl` | window, input, detach, attach again, stop without leftovers, clean environment of the application |
 | `quic-memory` | the memory of the server does not grow |

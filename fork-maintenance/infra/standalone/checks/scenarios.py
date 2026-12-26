@@ -96,6 +96,50 @@ def cache(lab: Lab) -> None:
     lab.report("then one version is left", versions() == [current], entries())
 
 
+def probe(machine: Machine, text: str) -> tuple[bool, str]:
+    """Run the probe of one entry of distros.toml."""
+    kind, code = text.split(": ", 1)
+    if kind == "python":
+        out = machine.sh(f"{CACHE}*/xpra.tar.gz/python/bin/python3.14 - 2>&1; echo exit=$?", check=False, stdin=code)
+    else:
+        out = machine.sh(f"({code}) 2>&1; echo exit=$?", check=False)
+    return out.endswith("exit=0"), out
+
+
+def packages(lab: Lab) -> None:
+    """The required packages are enough for a session, and every optional one is there for a reason."""
+    server, client = lab.machine("server", "server-required"), lab.machine("client", "client-required")
+    desktop = lab.machine("desktop", "client-tools", install=False)
+    desktop.background("xvfb.log", "Xvfb :50 -screen 0 1280x800x24 -listen tcp -ac")
+    wait_for("Xvfb", lambda: desktop.sh(f"{CLIENT_DISPLAY} xdpyinfo > /dev/null 2>&1 && echo ok", check=False))
+    # an application of the user, which needs nothing but Xlib:
+    data = desktop.sh("base64 /usr/local/bin/check-fixture")
+    server.sh("mkdir -p -m 700 /tmp/xs /tmp/xsessions; base64 -d > ~/bin/check-fixture; chmod +x ~/bin/check-fixture", stdin=data)
+    server.background("server.log", f"xpra seamless :100 --daemon=no {' '.join(SOCKETS)} --sessions-dir=/tmp/xsessions "
+                      "--bind-tcp=0.0.0.0:14500 --start='sh -c \"exec check-fixture > /tmp/fixture.txt\"'")
+    lab.attempt("required packages: the server is ready", lambda: "xpra is ready" in server.log("server.log"), 30)
+    client.background("client.log", "xpra attach tcp://server:14500/", "DISPLAY=desktop:50")
+    if lab.attempt("required packages: the window appears", lambda: client_window(desktop, "check-fixture"), 25):
+        time.sleep(1)
+        pixel = middle_pixel(desktop)
+        desktop.sh(f"export {CLIENT_DISPLAY}; xdotool mousemove --window {client_window(desktop, 'check-fixture')} 120 80 click 1 key a")
+        lab.attempt("required packages: a key reaches the application", lambda: "key a" in server.sh("cat /tmp/fixture.txt"), 8)
+        lab.attempt("required packages: the client shows the update", lambda: middle_pixel(desktop) not in ("", pixel), 8)
+    for machine, name in ((server, "server.log"), (client, "client.log")):
+        text = machine.log(name)
+        lab.report(f"required packages: {name} has no traceback", "Traceback" not in text, text[text.find("Traceback"):][:900]
+                   if "Traceback" in text else "")
+    for role, without in (("server", server), ("client", client)):
+        complete = lab.machine(f"{role}-all", f"{role}-all")
+        complete.sh("xpra --version")
+        for entry in lab.runtime:
+            if role in entry["roles"] and not entry.get("required"):
+                name = f"{role}: {entry['purpose']}"
+                lab.report(f"{name}: missing without its packages", not probe(without, entry["probe"])[0])
+                works, out = probe(complete, entry["probe"])
+                lab.report(f"{name}: there with all packages", works, "" if works else out[-400:])
+
+
 def left_out(lab: Lab) -> None:
     """Asking for a login module whose library is not bundled gives an answer, not a crash."""
     server = lab.machine("server", "server-tools")
@@ -462,6 +506,7 @@ SCENARIOS = {
     "static": static,
     "cache": cache,
     "left-out": left_out,
+    "packages": packages,
     "self-start": self_start,
     "ssh": lambda lab: session(lab, "ssh"),
     "quic": lambda lab: session(lab, "quic"),

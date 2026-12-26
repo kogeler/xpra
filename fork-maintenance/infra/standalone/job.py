@@ -596,16 +596,22 @@ def check_images(distro: str, installed: str, context: Path, scenarios: list[str
         "&& install -d -o lab -g lab -m 0700 /run/user/1001 && chown -R lab /src/xpra/tests /src/xpra/build\n"
         "ENV XDG_RUNTIME_DIR=/run/user/1001 NO_AT_BRIDGE=1\nUSER lab\nCMD [\"sleep\", \"infinity\"]\n", encoding="utf-8")
 
-    def role_images(role: str) -> dict[str, str]:
-        arguments = {
-            "BASE_IMAGE": selected["image"], "APT_SNAPSHOT": selected["apt_snapshot"],
-            "PACKAGES": " ".join(runtime_packages(distro, role, clean=True)), "TOOLS": " ".join(config["check"]["tools"]),
-        }
-        return {role: build_image("clean", clean, arguments, f"{IMAGE}-check:{distro}-{role}"),
-                f"{role}-tools": build_image("tools", clean, arguments, f"{IMAGE}-check:{distro}-{role}-tools")}
+    def role_image(role: str, stage: str, packages: list[str], tag: str, brings_python: str = "no") -> dict[str, str]:
+        return {tag: build_image(stage, clean, {
+            "BASE_IMAGE": selected["image"], "APT_SNAPSHOT": selected["apt_snapshot"], "PACKAGES": " ".join(packages),
+            "TOOLS": " ".join(config["check"]["tools"]), "BRINGS_PYTHON": brings_python,
+        }, f"{IMAGE}-check:{distro}-{tag}")}
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    def role_images(role: str) -> dict[str, str]:
+        packages = runtime_packages(distro, role, clean=True)
+        return role_image(role, "clean", packages, role) | role_image(role, "tools", packages, f"{role}-tools")
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
         jobs = [pool.submit(role_images, role) for role in ("server", "client")] if set(scenarios) != {"unit"} else []
+        if "packages" in scenarios:
+            for role in ("server", "client"):
+                jobs.append(pool.submit(role_image, role, "clean", runtime_packages(distro, role, optional=False), f"{role}-required"))
+                jobs.append(pool.submit(role_image, role, "clean", runtime_packages(distro, role), f"{role}-all", "yes"))
         if "unit" in scenarios:
             jobs.append(pool.submit(lambda: {"unit": build_image("", unit_context, {}, f"{IMAGE}-check:{distro}-unit")}))
         return {name: image for job in jobs for name, image in job.result().items()}
@@ -631,7 +637,7 @@ def check_worker(args: argparse.Namespace) -> int:
         if name.startswith("hardware") and not Path("/dev/dri/renderD128").exists():
             return name, {"state": "skipped", "reason": "this host has no render node", "checks": []}
         lab = labs.Lab(args.name, name, payload["build"], build_directory / payload["build"]["executable"], output / name, images,
-                       modules)
+                       modules, load_config()["runtime"])
         begun = time.monotonic()
         try:
             scenarios.SCENARIOS[name](lab)

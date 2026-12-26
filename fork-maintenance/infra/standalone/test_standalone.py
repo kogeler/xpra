@@ -67,7 +67,8 @@ class ConfigTest(unittest.TestCase):
         for entry in config["runtime"]:
             with self.subTest(purpose=entry["purpose"]):
                 self.assertLessEqual(set(entry["roles"]), {"server", "client"})
-                self.assertLessEqual(set(entry), {"purpose", "roles", "required", "packages", "only", "without", "brings_python"})
+                self.assertLessEqual(set(entry), {"purpose", "roles", "required", "packages", "only", "without", "brings_python", "probe"})
+                self.assertEqual("probe" in entry, not entry.get("required"))
                 # the document tells what an optional package is for:
                 self.assertNotEqual(bool(entry.get("required")), bool(entry.get("without")))
                 self.assertTrue(entry["packages"] or set(entry["only"]) == set(config["distro"]))
