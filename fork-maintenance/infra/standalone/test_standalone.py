@@ -94,6 +94,11 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(set(everything) - set(job.runtime_packages("debian-13", "server", clean=True)),
                          {"ibus", "gir1.2-ibus-1.0"})
 
+    def test_the_document_has_the_current_packages(self) -> None:
+        text = job.DOCUMENT.read_text(encoding="utf-8")
+        generated = text.split(job.DOCUMENT_BEGIN)[1].split(job.DOCUMENT_END)[0]
+        self.assertEqual(generated.strip(), job.package_document().strip(), "run make standalone-document")
+
     def test_host_distribution(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "os-release"
