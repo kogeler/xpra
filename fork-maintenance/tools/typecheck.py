@@ -13,9 +13,10 @@ import sys
 from pathlib import Path
 
 import contrib
+import dev_environment
 
 CONFIG = contrib.AUTOMATION_ROOT / "infra" / "typecheck" / "mypy.ini"
-VERSION = "2.3.1"
+VERSION = dev_environment.locked()["mypy"]
 
 
 def scoped_files(config: Path = CONFIG) -> tuple[str, ...]:

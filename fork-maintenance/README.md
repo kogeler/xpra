@@ -80,6 +80,8 @@ fork-maintenance/
 ├── infra/upstream-tests/   embedded-source Ubuntu test runner
 ├── infra/live/             direct Xpra and physical-GPU runner
 ├── infra/deb-packages/     mount-free Ubuntu/Debian package builder
+├── infra/standalone/       Xpra as one executable file, and its checks
+├── bin/xpra                starts the local standalone build
 ├── profiles.yml            client-only live network/quality profiles
 ├── live-cli.yml            static server/client Xpra CLI blocks
 ├── tools/background_job.py  common owned process supervisor
@@ -579,6 +581,8 @@ queue-adaptation runbook, without fetching or updating `master`. See
   fork-master fast-forward;
 - [`docs/runbooks/deb-packages.md`](docs/runbooks/deb-packages.md):
   branch-agnostic DEB builds and manual releases;
+- [`docs/runbooks/standalone.md`](docs/runbooks/standalone.md):
+  Xpra as one executable file: local use, build, checks, newest versions;
 - [`docs/runbooks/test-quarantine.md`](docs/runbooks/test-quarantine.md):
   temporary upstream test quarantine;
 - [`docs/runbooks/live-tests.md`](docs/runbooks/live-tests.md): physical and

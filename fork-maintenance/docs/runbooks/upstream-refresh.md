@@ -178,34 +178,10 @@ case README from the old tip instead, for example
 `git show ORIG_HEAD:fork-maintenance/docs/runbooks/upstream-refresh.md`, and
 re-read the working tree once the rebase has completed.
 
-Resolve one reviewed Ruff executable before the first control-plane check and
-record its version. `<ruff>` below is its absolute path. A system `ruff` or an
-operator-provisioned executable outside the repository is valid. A
-`.artifacts/fork-maintenance/tooling-venv/bin/ruff` is also valid after its
-ownership and executable-file boundary are reviewed, but it is session state
-that `artifacts-close` discards. The optional tooling venv is not acceptance
-evidence.
-
-When none exists, the agent provisions the version pinned in
-`.pre-commit-config.yaml` in a private session tooling venv. Review the artifact
-ancestors first, refuse an existing unreviewed tooling path, and do not install
-packages into system Python. From the repository root:
-
-```bash
-test ! -e .artifacts/fork-maintenance/tooling-venv
-test ! -L .artifacts/fork-maintenance/tooling-venv
-python3 -m venv .artifacts/fork-maintenance/tooling-venv
-.artifacts/fork-maintenance/tooling-venv/bin/python -m pip install \
-  --no-cache-dir 'ruff==<pinned>'
-.artifacts/fork-maintenance/tooling-venv/bin/ruff --version
-```
-
-Record the pinned version and absolute executable/interpreter paths in the
-ledger, then pass the absolute Ruff path as `RUFF` to Make. An executable of
-another version can enable other default rules and report findings which the
-embedded lint configuration does not select. Such a result means the wrong
-executable: `check` has no accepted lint baseline, it passes with the pinned
-version or the work is not finished. Keep generated
+The linters come from the one [development environment](bootstrap.md). Upstream
+may have moved its Ruff version in `.pre-commit-config.yaml`: `check` fails
+until `infra/dev/pyproject.toml` names the same one and `dev-venv-upgrade` has
+locked it. `check` has no accepted lint baseline. Keep generated
 tooling below the artifact root; a repository bind mount or a generated
 wrapper under `/tmp` is not an allowed provisioning route.
 
@@ -251,7 +227,7 @@ git diff --cached
 git ls-files --others --exclude-standard
 make -C fork-maintenance isolated-start-check
 make -C fork-maintenance stack-check STACK=develop
-make -C fork-maintenance RUFF=<ruff> check
+make -C fork-maintenance check
 )
 ```
 
@@ -291,9 +267,8 @@ Use commands which do not change refs or tracked source, and require exactly
 one old embedded source commit. Fork-control checks may update only ignored
 tool caches:
 
-`check` runs the live-runner unit tests with the hash-locked live
-interpreter, so create or validate it first with `make -C fork-maintenance
-live-venv` (see the quiescence note below).
+`check` needs the development environment; create or repair it first with
+`make -C fork-maintenance dev-venv`.
 
 ```bash
 (
@@ -319,7 +294,7 @@ git log --reverse --format='%H %s' "$1"..HEAD
 make -C fork-maintenance case-list
 make -C fork-maintenance repo-status
 make -C fork-maintenance develop-check
-make -C fork-maintenance RUFF=<ruff> check
+make -C fork-maintenance check
 )
 ```
 
@@ -339,22 +314,12 @@ it is absent; a symlink, non-directory root, or unreadable root is a hard stop:
 
 First establish exclusive maintenance coordination for this checkout and its
 artifact tree: no other operator, agent, or automation may commit to or
-rewrite `develop`, or start a test, live, DEB, image, live-environment, or
+rewrite `develop`, or start a test, live, DEB, image, standalone, or
 cleanup lifecycle from this point through the rebase and initial post-rebase
 resolution. The per-subsystem locks serialize individual transitions but this
 cross-subsystem scan cannot hold them as one atomic lease; without that
 external quiescence guarantee, stop instead of treating an instantaneously
 empty scan as stable.
-
-The live lifecycle commands depend on the hash-locked analysis environment.
-Under that quiescence guarantee, create or validate it before inspecting any
-retained live owner or transaction; `live-venv` is also the sole recovery route
-for its exact environment partial:
-
-```bash
-make -C fork-maintenance live-venv
-make -C fork-maintenance live-venv-check
-```
 
 ```bash
 (
@@ -384,7 +349,6 @@ for state_path in \
   "$state_root/jobs" \
   "$state_root/jobs/live" \
   "$state_root/live-results" \
-  "$state_root/venvs" \
   "$state_root/build-contexts" \
   "$state_root/build-contexts/live" \
   "$state_root/source-archives" \
@@ -396,7 +360,10 @@ for state_path in \
   "$state_root/deb-packages/outputs" \
   "$state_root/deb-packages/releases" \
   "$state_root/deb-packages/locks" \
-  "$state_root/deb-packages/locks/images"; do
+  "$state_root/deb-packages/locks/images" \
+  "$state_root/standalone" \
+  "$state_root/standalone/runs" \
+  "$state_root/standalone/results"; do
   if test -L "$state_path"; then
     printf 'unsafe private state root: %s\n' "$state_path" >&2
     exit 1
@@ -424,13 +391,13 @@ for state_path in \
   "$state_root/upstream-tests/sources" \
   "$state_root/jobs/live" \
   "$state_root/live-results" \
-  "$state_root/venvs" \
   "$state_root/deb-packages/runs" \
   "$state_root/deb-packages/results" \
   "$state_root/deb-packages/sources" \
   "$state_root/deb-packages/selections" \
   "$state_root/deb-packages/outputs" \
-  "$state_root/deb-packages/releases"; do
+  "$state_root/deb-packages/releases" \
+  "$state_root/standalone/runs"; do
   if test -L "$state_path"; then
     printf 'unsafe state root: %s\n' "$state_path" >&2
     exit 1
@@ -447,7 +414,6 @@ for state_path in \
       -o -name '*.runtime' -o -name '*.completion.json' \
       -o -name '*.freeze-result.json' \
       -o -name '*.bundle.partial' \
-      -o -name '.environment.partial' \
       -o -name '.source-snapshot.partial' \
       -o -name '.selection-cache.partial' \
       -o -name '.*.freeze-*' -o -name '.*.validate' \
@@ -459,8 +425,6 @@ done
 for state_path in \
   "$state_root/upstream-tests/.foreground-payload" \
   "$state_root/upstream-tests/.foreground-payload.owner.json" \
-  "$state_root/venvs/.environment.partial" \
-  "$state_root/venvs/.environment.partial.owner.json" \
   "$state_root/deb-packages/sources/.source-snapshot.partial" \
   "$state_root/deb-packages/sources/.source-snapshot.partial.owner.json" \
   "$state_root/deb-packages/selections/.selection-cache.partial" \
@@ -644,8 +608,7 @@ there is no legacy-evidence validation gate to manufacture.
 ### Route the remaining state
 
 A pending cycle-clean transaction must be resumed with its original reviewed
-`CYCLE` and confirmation digest. `live-venv` owns exact recovery of its
-environment partial. For an upstream foreground/bundle partial or a DEB
+`CYCLE` and confirmation digest. For an upstream foreground/bundle partial or a DEB
 source, selection, or validation partial, use only the exact recovery route in
 the owning upstream/live/DEB runbook; if no unambiguous public route applies,
 stop. Use a matching collect, remove, or abort interface only after its owning
@@ -1590,7 +1553,7 @@ the correction before scheduling affected final gates with new run identities.
 Run:
 
 ```bash
-make -C fork-maintenance RUFF=<ruff> check
+make -C fork-maintenance check
 make -C fork-maintenance ci-layout-check
 make -C fork-maintenance stack-check STACK=develop
 git diff --check
@@ -1750,15 +1713,14 @@ green.
 
 ### Live preflight
 
-Before the full live suite, create and verify the hash-locked analysis
+Before the full live suite, create the development
 environment, inspect the host boundary and prove that the complete stack is
 committed and composes. All ten scenarios apply that full queue, the diff of
 every case commit in `HEAD`, to both endpoints; `CASE`, partial queues and
 clean endpoints are forbidden.
 
 ```bash
-make -C fork-maintenance live-venv
-make -C fork-maintenance live-venv-check
+make -C fork-maintenance dev-venv
 make -C fork-maintenance doctor
 make -C fork-maintenance isolated-start-check
 make -C fork-maintenance stack-check STACK=develop
@@ -1834,7 +1796,7 @@ After every case decision is reflected in the queue and all jobs are reviewed:
 make -C fork-maintenance case-list
 make -C fork-maintenance stack-check STACK=develop
 make -C fork-maintenance ci-layout-check
-make -C fork-maintenance RUFF=<ruff> check
+make -C fork-maintenance check
 git log --oneline <new-source>..HEAD
 git diff --check
 git status --short --branch

@@ -7,18 +7,18 @@ override PYTHON := python3
 AUTOMATION_ROOT := $(abspath $(CURDIR))
 REPOSITORY_ROOT := $(abspath $(AUTOMATION_ROOT)/..)
 CONTRIB := $(PYTHON) $(AUTOMATION_ROOT)/tools/contrib.py
-LIVE_REQUIREMENTS := $(AUTOMATION_ROOT)/infra/live/requirements.txt
-LIVE_VENV := $(shell $(PYTHON) $(AUTOMATION_ROOT)/infra/live/job.py environment-path)
-LIVE_PYTHON := $(LIVE_VENV)/bin/python
-LIVE_JOB_BOOTSTRAP := $(PYTHON) $(AUTOMATION_ROOT)/infra/live/job.py
+DEV_ENVIRONMENT := $(PYTHON) $(AUTOMATION_ROOT)/tools/dev_environment.py
+DEV_VENV := $(REPOSITORY_ROOT)/.artifacts/fork-maintenance/dev-venv
+LIVE_PYTHON := $(DEV_VENV)/bin/python
 LIVE_JOB := $(LIVE_PYTHON) $(AUTOMATION_ROOT)/infra/live/job.py
 LIVE_SUITE := $(LIVE_PYTHON) $(AUTOMATION_ROOT)/infra/live/suite.py
 LIVE_LOG_AUDIT := $(LIVE_PYTHON) $(AUTOMATION_ROOT)/infra/live/log_audit.py
 LIVE_CONFIG := $(PYTHON) $(AUTOMATION_ROOT)/infra/live/live_config.py
 UPSTREAM_TESTS := $(AUTOMATION_ROOT)/infra/upstream-tests
 DEB_PACKAGES := $(AUTOMATION_ROOT)/infra/deb-packages
-RUFF ?= ruff
-MYPY_PYTHON ?= $(REPOSITORY_ROOT)/.artifacts/fork-maintenance/venvs/typecheck/bin/python
+STANDALONE := $(AUTOMATION_ROOT)/infra/standalone
+STANDALONE_JOB := $(PYTHON) $(STANDALONE)/job.py
+RUFF := $(DEV_VENV)/bin/ruff
 
 CASE ?=
 STACK ?= $(if $(strip $(CASE)),,develop)
@@ -41,6 +41,9 @@ ZED_DIRECTORY ?=
 FROM ?=
 DEB_SERVER_RUN ?=
 DEB_CLIENT_RUN ?=
+BUILD ?=
+ONLY ?=
+SCRATCH ?=
 
 SELECTOR = $(if $(strip $(CASE)),cases/$(strip $(CASE)),$(if $(strip $(STACK)),stacks/$(strip $(STACK))))
 export XPRA_FORK_CASE := $(CASE)
@@ -61,6 +64,9 @@ export XPRA_FORK_LIVE_FROM := $(FROM)
 export XPRA_FORK_DEB_SERVER_RUN := $(DEB_SERVER_RUN)
 export XPRA_FORK_DEB_CLIENT_RUN := $(DEB_CLIENT_RUN)
 export XPRA_FORK_SELECTOR := $(SELECTOR)
+export XPRA_FORK_BUILD := $(BUILD)
+export XPRA_FORK_ONLY := $(ONLY)
+export XPRA_FORK_DISTRO := $(DISTRO)
 export XPRA_ARTIFACT_CONFIRM := $(CONFIRM)
 export XPRA_KNOWLEDGE_SESSION := $(SESSION)
 # A partial clone must never lazily fetch from its (credentialed) promisor
@@ -72,10 +78,11 @@ AUTOMATION_SHELL := infra/live/start_hardware_fixture.sh infra/live/start_waylan
 	infra/live/start_wayland_keyboard_fixture.sh \
 	infra/live/start_wayland_subsurface_fixture.sh \
 	infra/live/start_zed.sh \
+	infra/standalone/dependencies.sh infra/standalone/fetch.sh infra/standalone/libraries.sh bin/xpra \
 	infra/upstream-tests/entrypoint.sh
 
 .PHONY: help check lint typecheck contributor-tests clean artifact-boundary doctor \
-	live-venv live-venv-check list repo-status repo-sync master-update develop-rebase objects-backfill \
+	dev-venv dev-venv-check dev-venv-upgrade list repo-status repo-sync master-update develop-rebase objects-backfill \
 	patch-start-check isolated-start-check develop-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-deb-release \
 	case-list case-new case-show case-commit case-check case-drop develop-squash stack-check \
 	case-name-check stack-name-check selector-check optional-selector-check \
@@ -95,12 +102,17 @@ AUTOMATION_SHELL := infra/live/start_hardware_fixture.sh infra/live/start_waylan
 	live-rgb live-h264 live-xpra-detach live-xpra-transport-loss live-xpra-hardware \
 	live-xpra-opengl-hardware live-wayland-keyboard live-x11-clipboard \
 	live-wayland-subsurface live-wayland-programs live-stack-policy-check \
-	deb-start deb-status deb-logs deb-wait deb-collect deb-remove deb-abort
+	deb-start deb-status deb-logs deb-wait deb-collect deb-remove deb-abort \
+	standalone-start standalone-check standalone-compare standalone-status standalone-logs standalone-wait \
+	standalone-collect standalone-remove standalone-abort standalone-local standalone-lock \
+	standalone-lock-upgrade standalone-outdated standalone-build-check
 
 help:
 	@printf '%s\n' \
 		'make -C fork-maintenance check' \
 		'    Offline static and unit checks for the in-repository automation' \
+		'make -C fork-maintenance dev-venv dev-venv-upgrade' \
+		'    The one virtual environment for development, from infra/dev/uv.lock; Xpra never runs from it' \
 		'make -C fork-maintenance repo-sync' \
 		'    Separate operator Git request: fetch and verify equal fork/canonical master refs' \
 		'make -C fork-maintenance master-update' \
@@ -182,9 +194,21 @@ help:
 		'    Run or abort a durable physical-GPU profile; outputs stay below .artifacts/' \
 		'make -C fork-maintenance deb-start DISTRO=ubuntu-26.04 RUN=unique-name' \
 		'make -C fork-maintenance deb-{status,logs,wait,collect,remove,abort} RUN=unique-name' \
-		'    Build one patched DEB tar as an owned mount-free background job'
+		'    Build one patched DEB tar as an owned mount-free background job' \
+		'make -C fork-maintenance standalone-local [DISTRO=ubuntu-26.04]' \
+		'    Build HEAD as one executable for this computer; fork-maintenance/bin/xpra starts it' \
+		'make -C fork-maintenance standalone-start DISTRO=ubuntu-26.04 RUN=unique-name [SCRATCH=1]' \
+		'make -C fork-maintenance standalone-check BUILD=build-name RUN=unique-name [ONLY=ssh,quic]' \
+		'make -C fork-maintenance standalone-{status,logs,wait,collect,remove,abort} RUN=unique-name' \
+		'    Build one executable, or run its checks on clean systems, as an owned background job' \
+		'make -C fork-maintenance standalone-compare BUILD=build-name RUN=other-build' \
+		'    Two builds of the same inputs, one with SCRATCH=1, must have the same bytes' \
+		'make -C fork-maintenance standalone-outdated' \
+		'    Name what is older than its newest release and what has known vulnerabilities (uses the network)' \
+		'make -C fork-maintenance standalone-lock standalone-lock-upgrade' \
+		'    Write uv.lock again after a change of pyproject.toml, or with the newest versions'
 
-check: artifact-boundary ci-layout-check
+check: dev-venv-check artifact-boundary ci-layout-check
 	@$(PYTHON) -m py_compile $(AUTOMATION_PYTHON)
 	@bash -n $(AUTOMATION_SHELL)
 	@for manifest in stacks/*.toml; do \
@@ -203,18 +227,18 @@ check: artifact-boundary ci-layout-check
 	@PYTHONPATH="$(AUTOMATION_ROOT)/tools" $(PYTHON) tools/test_container_payload.py
 	@PYTHONPATH="$(AUTOMATION_ROOT)/tools" $(PYTHON) tools/test_podman_policy.py
 	@$(MAKE) --no-print-directory -C "$(DEB_PACKAGES)" check
-	@$(LIVE_JOB_BOOTSTRAP) environment-check >/dev/null
+	@PYTHONPATH="$(AUTOMATION_ROOT)/tools" $(PYTHON) tools/test_package_version.py
+	@PYTHONPATH="$(AUTOMATION_ROOT)/tools:$(STANDALONE)" $(PYTHON) infra/standalone/test_standalone.py
+	@$(PYTHON) tools/test_dev_environment.py
 	@"$(LIVE_PYTHON)" -m unittest discover -s infra/live -p 'test_*.py'
 	@$(PYTHON) -m unittest discover -s infra/upstream-tests -p 'test_*.py'
-	@command -v "$(RUFF)" >/dev/null 2>&1 || { printf 'ruff is required for check\n' >&2; exit 2; }
 	@$(RUFF) check tools infra cases
 
-lint:
-	@command -v "$(RUFF)" >/dev/null 2>&1 || { printf 'ruff is required for lint\n' >&2; exit 2; }
+lint: dev-venv-check
 	@$(RUFF) check tools infra cases
 
-typecheck:
-	@"$(MYPY_PYTHON)" tools/typecheck.py
+typecheck: dev-venv-check
+	@"$(LIVE_PYTHON)" tools/typecheck.py
 
 contributor-tests:
 	@$(PYTHON) tools/test_contrib.py
@@ -259,16 +283,18 @@ clean:
 	@find tools infra cases -type f -path '*/__pycache__/*' -delete
 	@find tools infra cases -depth -type d -name __pycache__ -empty -delete
 
-doctor:
+doctor: dev-venv-check
 	@$(CONTRIB) doctor
-	@$(LIVE_JOB_BOOTSTRAP) environment-check
 	@$(LIVE_JOB) doctor
 
-live-venv:
-	@$(LIVE_JOB_BOOTSTRAP) environment-create
+dev-venv:
+	@$(DEV_ENVIRONMENT) sync
 
-live-venv-check:
-	@$(LIVE_JOB_BOOTSTRAP) environment-check
+dev-venv-upgrade:
+	@$(DEV_ENVIRONMENT) upgrade
+
+dev-venv-check:
+	@$(DEV_ENVIRONMENT) check >/dev/null
 
 list:
 	@$(CONTRIB) case-list
@@ -456,7 +482,7 @@ live-start: live-stack-policy-check isolated-start-check selector-check run-name
 	if [[ -n "$${XPRA_FORK_ZED_DIRECTORY}" ]]; then set -- "$$@" --zed-directory "$${XPRA_FORK_ZED_DIRECTORY}"; fi; \
 	"$$@"
 
-live-all: live-stack-policy-check isolated-start-check selector-check run-name-check live-venv-check
+live-all: live-stack-policy-check isolated-start-check selector-check run-name-check dev-venv-check
 	@set -- $(LIVE_SUITE) run "$${XPRA_FORK_RUN}" \
 		--network-profile "$${XPRA_FORK_NETWORK_PROFILE}"; \
 	if [[ -n "$${XPRA_FORK_RENDER_NODE}" ]]; then set -- "$$@" --render-node "$${XPRA_FORK_RENDER_NODE}"; fi; \
@@ -464,10 +490,10 @@ live-all: live-stack-policy-check isolated-start-check selector-check run-name-c
 	if [[ -n "$${XPRA_FORK_LIVE_FROM}" ]]; then set -- "$$@" --from "$${XPRA_FORK_LIVE_FROM}"; fi; \
 	"$$@"
 
-live-suite-check: live-stack-policy-check run-name-check live-venv-check
+live-suite-check: live-stack-policy-check run-name-check dev-venv-check
 	@$(LIVE_SUITE) check "$${XPRA_FORK_RUN}"
 
-live-log-audit: run-name-check live-venv-check
+live-log-audit: run-name-check dev-venv-check
 	@$(LIVE_LOG_AUDIT) "$${XPRA_FORK_RUN}"
 
 live-status live-logs live-wait live-collect live-remove live-abort: run-name-check
@@ -537,3 +563,32 @@ deb-start: deb-policy-check run-name-check
 deb-status deb-logs deb-wait deb-collect deb-remove deb-abort: run-name-check
 	@$(MAKE) --no-print-directory -C "$(DEB_PACKAGES)" \
 		$(patsubst deb-%,%,$@) RUN="$${XPRA_FORK_RUN}"
+
+standalone-build-check:
+	@[[ "$${XPRA_FORK_BUILD}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$$ ]] || { \
+		printf 'BUILD must be the RUN of a collected standalone build\n' >&2; exit 2; \
+	}
+
+standalone-start: isolated-start-check run-name-check
+	@$(STANDALONE_JOB) start "$${XPRA_FORK_RUN}" --distro "$${XPRA_FORK_DISTRO}" $(if $(SCRATCH),--scratch)
+
+standalone-check: standalone-build-check run-name-check
+	@$(STANDALONE_JOB) check "$${XPRA_FORK_RUN}" --build "$${XPRA_FORK_BUILD}" --only "$${XPRA_FORK_ONLY}"
+
+standalone-compare: standalone-build-check run-name-check
+	@$(STANDALONE_JOB) compare "$${XPRA_FORK_BUILD}" "$${XPRA_FORK_RUN}"
+
+standalone-status standalone-logs standalone-wait standalone-collect standalone-remove standalone-abort: run-name-check
+	@$(STANDALONE_JOB) $(patsubst standalone-%,%,$@) "$${XPRA_FORK_RUN}"
+
+standalone-local: isolated-start-check
+	@$(STANDALONE_JOB) local --distro "$${XPRA_FORK_DISTRO}"
+
+standalone-lock:
+	@$(STANDALONE_JOB) lock
+
+standalone-lock-upgrade:
+	@$(STANDALONE_JOB) lock --upgrade
+
+standalone-outdated:
+	@$(PYTHON) $(STANDALONE)/outdated.py

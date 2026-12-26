@@ -1,0 +1,65 @@
+# Copyright (C) 2026 kogeler
+# Standalone Xpra for one distribution; every value comes from distros.toml through job.py.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE} AS toolchain
+ARG DEBIAN_FRONTEND=noninteractive
+ARG APT_SNAPSHOT
+ARG BUILD_PACKAGES
+RUN apt-get update -q && apt-get install -qy --no-install-recommends ca-certificates \
+ && apt-get update -q --snapshot "${APT_SNAPSHOT}" \
+ && apt-get install -qy --no-install-recommends --snapshot "${APT_SNAPSHOT}" ${BUILD_PACKAGES}
+COPY fetch.sh uv-requirements.txt /build/
+ARG PYTHON_URL
+ARG PYTHON_SHA256
+# uv has its own directory: `uv sync` removes everything it does not know from the build environment
+RUN sh /build/fetch.sh "${PYTHON_URL}" "${PYTHON_SHA256}" /tmp/python.tar.gz \
+ && tar -C /opt -xzf /tmp/python.tar.gz && rm /tmp/python.tar.gz \
+ && /opt/python/bin/python3 -m pip install -q --root-user-action=ignore --disable-pip-version-check \
+      --require-hashes --only-binary :all: --prefix /opt/uv -r /build/uv-requirements.txt
+ENV PATH=/opt/python/bin:/opt/uv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    PYTHONDONTWRITEBYTECODE=1 \
+    UV_CACHE_DIR=/tmp/uv-cache UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/python \
+    UV_PYTHON=/opt/python/bin/python3 UV_PYTHON_DOWNLOADS=never
+
+# this python was compiled with clang and would use it for the extensions;
+# no temporary paths or build times in the result
+FROM toolchain AS dependencies
+ENV SOURCE_DATE_EPOCH=1798243200 PYTHONHASHSEED=0 CFLAGS=-g0 \
+    CC=gcc CXX=g++ AR=ar RANLIB=ranlib LDSHARED="gcc -shared" LDCXXSHARED="g++ -shared" \
+    PKG_CONFIG_PATH=/opt/python/lib/pkgconfig:/opt/wlroots/lib/pkgconfig
+COPY pyproject.toml uv.lock dependencies.sh /build/
+COPY pkgconfig/ /opt/python/lib/pkgconfig/
+RUN sh /build/dependencies.sh
+
+FROM dependencies AS libraries
+ARG WLROOTS_URL
+ARG WLROOTS_SHA256
+ARG GST_PYTHON_URL
+ARG GST_PYTHON_SHA256
+ARG HTML5_URL
+ARG HTML5_SHA256
+ARG SCIE_JUMP_URL
+ARG SCIE_JUMP_SHA256
+COPY libraries.sh /build/
+RUN sh /build/libraries.sh
+
+FROM libraries AS compiled
+ENV XPRA_WLROOTS_PKG_CONFIG=wlroots-0.19 XPRA_BUILD_OPTIONS="--without-nvidia --without-docs"
+ADD source.tar /src/xpra/
+# the source identity of the upstream base: the final stage writes the exact one
+RUN cd /src/xpra && python3 setup.py build_ext ${XPRA_BUILD_OPTIONS} -j "$(nproc)" > /build/build_ext.log 2>&1 \
+ || { tail -80 /build/build_ext.log; exit 1; }
+
+FROM compiled AS installed
+# only a place to work in: nothing in the result may name it
+ENV PREFIX=/build/tree
+COPY src_info.py /src/xpra/xpra/src_info.py
+RUN cd /src/xpra && python3 setup.py install --prefix="${PREFIX}" ${XPRA_BUILD_OPTIONS} > /build/install.log 2>&1 \
+ || { tail -80 /build/install.log; exit 1; }
+
+FROM installed AS result
+ARG BUILD_ID
+LABEL io.xpra.fork-maintenance.standalone-build=${BUILD_ID}
+COPY build.json /build/
+COPY bundle/ /build/bundle/
+RUN python3 /build/bundle/bundle.py

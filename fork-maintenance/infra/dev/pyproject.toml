@@ -1,0 +1,18 @@
+# Copyright (C) 2026 kogeler
+# The one virtual environment for development: linters and the libraries of the fork's own tools.
+# Xpra never runs from it. The versions are in uv.lock: `make dev-venv-upgrade` moves them to the newest ones.
+[project]
+name = "xpra-fork-development"
+version = "0"
+requires-python = ">=3.13"
+dependencies = [
+  "mypy",
+  "pillow",
+  # the version which upstream uses, from .pre-commit-config.yaml:
+  "ruff==0.14.0",
+]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+no-build = true

@@ -42,6 +42,7 @@ sys.path.insert(0, str(TOOLS_ROOT))
 
 import background_job  # noqa: E402 - needs the tools-path bootstrap above
 import container_payload  # noqa: E402 - needs the tools-path bootstrap above
+import dev_environment  # noqa: E402 - needs the tools-path bootstrap above
 import podman_policy  # noqa: E402 - needs the tools-path bootstrap above
 
 live_run: Any | None = None
@@ -56,6 +57,7 @@ NETWORK_PROFILES_CONFIG = MAINTENANCE_ROOT / "profiles.yml"
 LIVE_CLI_CONFIG = MAINTENANCE_ROOT / "live-cli.yml"
 SELECTION_TOOL = MAINTENANCE_ROOT / "infra" / "upstream-tests" / "selection.py"
 DEB_JOB = MAINTENANCE_ROOT / "infra" / "deb-packages" / "job.py"
+DEVELOPMENT_LOCK = dev_environment.PROJECT / "uv.lock"
 HARNESS_INPUTS = (
     INFRA_ROOT / ".containerignore",
     INFRA_ROOT / "Containerfile",
@@ -78,7 +80,7 @@ HARNESS_INPUTS = (
     INFRA_ROOT / "job.py",
     LIVE_CONFIG_MODULE,
     INFRA_ROOT / "profiles.py",
-    INFRA_ROOT / "requirements.txt",
+    DEVELOPMENT_LOCK,
     INFRA_ROOT / "run.py",
     INFRA_ROOT / "suite.py",
     INFRA_ROOT / "start_hardware_fixture.sh",
@@ -98,7 +100,7 @@ HARNESS_INPUTS = (
     INFRA_ROOT / "xwd_to_png.py",
     SELECTION_TOOL,
     DEB_JOB,
-    DEB_JOB.parent / "package_version.py",
+    TOOLS_ROOT / "package_version.py",
     TOOLS_ROOT / "contrib.py",
     BACKGROUND_SUPERVISOR,
     PAYLOAD_HELPER,
@@ -111,9 +113,6 @@ ARTIFACT_ROOT = PROJECT_ROOT / ".artifacts"
 STATE_ROOT = ARTIFACT_ROOT / "fork-maintenance"
 JOB_ROOT = STATE_ROOT / "jobs" / "live"
 RESULT_ROOT = STATE_ROOT / "live-results"
-VENV_ROOT = STATE_ROOT / "venvs"
-REQUIREMENTS = INFRA_ROOT / "requirements.txt"
-PILLOW_VERSION = "12.1.1"
 OWNER = "xpra-fork-maintenance-live-job"
 RETIRED_RECORD_POLICIES = {"mixed-hardware"}
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
@@ -128,14 +127,14 @@ class JobError(RuntimeError):
 
 
 def live_runner_module() -> Any:
-    """Return the Pillow-dependent runner after the live environment exists."""
+    """Return the Pillow-dependent runner after the development environment exists."""
     global live_run
     if live_run is None:
         try:
             live_run = importlib.import_module("run")
         except ImportError as error:
             raise JobError(
-                "the live analysis environment is unavailable; run live-venv first"
+                "the live analysis environment is unavailable; run dev-venv first"
             ) from error
     return live_run
 
@@ -296,7 +295,6 @@ def prepare_private_state() -> None:
         STATE_ROOT / "jobs",
         JOB_ROOT,
         RESULT_ROOT,
-        VENV_ROOT,
     ):
         ensure_private_directory(path, create=True)
 
@@ -332,203 +330,6 @@ def lifecycle_lock(run: str) -> Any:
         yield descriptor
     finally:
         os.close(descriptor)
-
-
-def environment_path() -> Path:
-    if REQUIREMENTS.is_symlink() or not REQUIREMENTS.is_file():
-        raise JobError(f"live requirements lock is unavailable: {REQUIREMENTS}")
-    identity = hashlib.sha256()
-    identity.update(REQUIREMENTS.read_bytes())
-    identity.update(b"\0")
-    identity.update(sys.version.encode())
-    return VENV_ROOT / f"live-{identity.hexdigest()[:16]}"
-
-
-def environment_partial_path() -> Path:
-    return VENV_ROOT / ".environment.partial"
-
-
-def environment_partial_marker_path() -> Path:
-    return VENV_ROOT / ".environment.partial.owner.json"
-
-
-@contextmanager
-def environment_lock() -> Any:
-    path = VENV_ROOT / ".environment.lock"
-    ensure_private_directory(path.parent, create=True)
-    try:
-        descriptor = os.open(
-            path,
-            os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
-            0o600,
-        )
-    except OSError as error:
-        raise JobError(f"cannot open live environment lock {path}: {error}") from error
-    try:
-        os.fchmod(descriptor, 0o600)
-        info = os.fstat(descriptor)
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_uid != os.getuid()
-            or info.st_nlink != 1
-            or info.st_mode & 0o177
-        ):
-            raise JobError(f"unsafe live environment lock: {path}")
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise JobError("live environment creation is already active") from error
-        yield descriptor
-    finally:
-        os.close(descriptor)
-
-
-def load_environment_partial_marker() -> dict[str, Any]:
-    marker_path = environment_partial_marker_path()
-    try:
-        record = background_job.load_json(marker_path)
-    except background_job.BackgroundJobError as error:
-        raise JobError(str(error)) from error
-    expected = {
-        "schema": 1,
-        "owner": OWNER,
-        "kind": "live-environment-partial",
-        "partial": str(environment_partial_path()),
-    }
-    for key, value in expected.items():
-        if record.get(key) != value:
-            raise JobError(f"live environment partial owner mismatch for {key}")
-    destination = Path(str(record.get("destination", "")))
-    if (
-        not destination.is_absolute()
-        or destination.parent != VENV_ROOT
-        or re.fullmatch(r"live-[0-9a-f]{16}", destination.name) is None
-    ):
-        raise JobError("live environment partial owner has an invalid destination")
-    if not SHA256_RE.fullmatch(str(record.get("requirements_sha256", ""))):
-        raise JobError("live environment partial owner has an invalid requirements digest")
-    python_version = record.get("python_version")
-    if not isinstance(python_version, str) or not python_version:
-        raise JobError("live environment partial owner has an invalid Python version")
-    return record
-
-
-def recover_environment_partial() -> None:
-    temporary = environment_partial_path()
-    marker_path = environment_partial_marker_path()
-    temporary_present = temporary.exists() or temporary.is_symlink()
-    marker_present = marker_path.exists() or marker_path.is_symlink()
-    if not temporary_present and not marker_present:
-        return
-    if not marker_present:
-        raise JobError("live environment partial has no ownership marker")
-    load_environment_partial_marker()
-    if temporary_present:
-        if temporary.is_symlink():
-            raise JobError(f"live environment partial is a symlink: {temporary}")
-        ensure_private_directory(temporary)
-        shutil.rmtree(temporary)
-    marker_path.unlink()
-
-
-def validate_environment(path: Path) -> None:
-    ensure_private_directory(path)
-    python = path / "bin" / "python"
-    if not python.exists() or not python.resolve().is_file():
-        raise JobError(f"live Python environment is incomplete: {path}")
-    result = command(
-        [
-            str(python),
-            "-c",
-            "import json, PIL, sys; print(json.dumps([PIL.__version__, sys.version]))",
-        ]
-    )
-    try:
-        pillow_version, python_version = json.loads(result.stdout)
-    except (TypeError, ValueError, json.JSONDecodeError) as error:
-        raise JobError(
-            f"live Python environment returned invalid metadata: {path}"
-        ) from error
-    if pillow_version != PILLOW_VERSION or python_version != sys.version:
-        raise JobError(
-            f"live Python environment does not match Pillow {PILLOW_VERSION} "
-            "and the current base interpreter"
-        )
-
-
-def environment_create(_args: argparse.Namespace) -> int:
-    prepare_private_state()
-    destination = environment_path()
-    temporary = environment_partial_path()
-    marker_path = environment_partial_marker_path()
-    with environment_lock() as lock_descriptor:
-        recover_environment_partial()
-        if destination.exists() or destination.is_symlink():
-            validate_environment(destination)
-            print(destination)
-            return 0
-        publish_json(
-            marker_path,
-            {
-                "schema": 1,
-                "owner": OWNER,
-                "kind": "live-environment-partial",
-                "partial": str(temporary),
-                "destination": str(destination),
-                "requirements_sha256": sha256_file(REQUIREMENTS),
-                "python_version": sys.version,
-            },
-        )
-        temporary.mkdir(mode=0o700)
-        try:
-            command(
-                [sys.executable, "-m", "venv", str(temporary)],
-                pass_fds=(lock_descriptor,),
-            )
-            python = temporary / "bin" / "python"
-            command(
-                [
-                    str(python),
-                    "-m",
-                    "pip",
-                    "install",
-                    "--disable-pip-version-check",
-                    "--require-hashes",
-                    "--only-binary=:all:",
-                    "--requirement",
-                    str(REQUIREMENTS),
-                ],
-                capture=False,
-                pass_fds=(lock_descriptor,),
-            )
-            validate_environment(temporary)
-            try:
-                container_payload.rename_no_replace(temporary, destination)
-            except FileExistsError:
-                validate_environment(destination)
-            except container_payload.PayloadError as error:
-                raise JobError(str(error)) from error
-            validate_environment(destination)
-        finally:
-            if temporary.exists():
-                ensure_private_directory(temporary)
-                shutil.rmtree(temporary)
-            marker_path.unlink(missing_ok=True)
-    print(destination)
-    return 0
-
-
-def environment_check(_args: argparse.Namespace) -> int:
-    prepare_private_state()
-    destination = environment_path()
-    validate_environment(destination)
-    print(destination)
-    return 0
-
-
-def environment_show_path(_args: argparse.Namespace) -> int:
-    print(environment_path())
-    return 0
 
 
 def publish_bytes(path: Path, payload: bytes, mode: int = 0o600) -> None:
@@ -3322,9 +3123,6 @@ def parser() -> argparse.ArgumentParser:
     freeze_parser.add_argument("--zed-directory")
     freeze_parser.set_defaults(handler=freeze_worker)
     commands.add_parser("doctor").set_defaults(handler=doctor)
-    commands.add_parser("environment-create").set_defaults(handler=environment_create)
-    commands.add_parser("environment-check").set_defaults(handler=environment_check)
-    commands.add_parser("environment-path").set_defaults(handler=environment_show_path)
     start_parser = commands.add_parser("start")
     start_parser.add_argument("run")
     start_parser.add_argument("--application", choices=APPLICATIONS, default="zed")

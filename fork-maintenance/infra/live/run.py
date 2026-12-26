@@ -32,6 +32,7 @@ sys.path.insert(0, str(TOOLS_ROOT))
 
 import clipboard_fixture_common  # noqa: E402 - preserve post-bootstrap import order
 import container_payload  # noqa: E402 - needs the tools-path bootstrap above
+import dev_environment  # noqa: E402 - needs the tools-path bootstrap above
 import decoder_recovery  # noqa: E402 - preserve post-bootstrap import order
 import live_config  # noqa: E402 - preserve post-bootstrap import order
 import package_runtime  # noqa: E402 - preserve post-bootstrap import order
@@ -68,6 +69,7 @@ MAIN_REPOSITORY_ROOT = MAINTENANCE_ROOT.parent
 SOURCE_REPOSITORY = MAIN_REPOSITORY_ROOT
 SELECTION_TOOL = INFRA_ROOT.parent / "upstream-tests" / "selection.py"
 DEB_JOB = INFRA_ROOT.parent / "deb-packages" / "job.py"
+DEVELOPMENT_LOCK = dev_environment.PROJECT / "uv.lock"
 BACKGROUND_SUPERVISOR = MAINTENANCE_ROOT / "tools" / "background_job.py"
 PAYLOAD_HELPER = MAINTENANCE_ROOT / "tools" / "container_payload.py"
 PODMAN_POLICY = MAINTENANCE_ROOT / "tools" / "podman_policy.py"
@@ -87,7 +89,7 @@ WAIT_SECONDS = 60.0
 CLIPBOARD_MONITOR_SECONDS = 120.0
 CLIPBOARD_JSONL_BYTES = 1024 * 1024
 CLIPBOARD_JSONL_EVENTS = 128
-EXPECTED_PILLOW_VERSION = "12.1.1"
+EXPECTED_PILLOW_VERSION = dev_environment.locked()["pillow"]
 INTERACTION_READY_TITLE = "Xpra Hardware Interaction Ready"
 INTERACTION_CLICKED_TITLE = "Xpra Hardware Interaction Clicked"
 INTERACTION_CLICK_MARKER = "/tmp/xpra-hardware-pointer-clicked"
@@ -338,7 +340,7 @@ HARNESS_INPUTS = (
     INFRA_ROOT / "job.py",
     LIVE_CONFIG_MODULE,
     INFRA_ROOT / "profiles.py",
-    INFRA_ROOT / "requirements.txt",
+    DEVELOPMENT_LOCK,
     INFRA_ROOT / "run.py",
     INFRA_ROOT / "suite.py",
     INFRA_ROOT / "start_hardware_fixture.sh",
@@ -358,7 +360,7 @@ HARNESS_INPUTS = (
     INFRA_ROOT / "xwd_to_png.py",
     SELECTION_TOOL,
     DEB_JOB,
-    DEB_JOB.parent / "package_version.py",
+    TOOLS_ROOT / "package_version.py",
     TOOLS_ROOT / "contrib.py",
     BACKGROUND_SUPERVISOR,
     PAYLOAD_HELPER,

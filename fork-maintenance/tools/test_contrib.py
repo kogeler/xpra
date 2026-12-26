@@ -2695,7 +2695,7 @@ class CycleCleanupTest(unittest.TestCase):
                 blocker.unlink()
                 self.assert_cleanup_transaction_resumes(plan, marker, 0)
 
-    def test_cleanup_refuses_owned_foreground_and_environment_partials(self) -> None:
+    def test_cleanup_refuses_an_owned_foreground_partial(self) -> None:
         self.collected_result("audit-focused-01")
         upstream_root = self.root / "upstream-tests"
         foreground = upstream_root / ".foreground-payload"
@@ -2703,13 +2703,6 @@ class CycleCleanupTest(unittest.TestCase):
         foreground_marker = upstream_root / ".foreground-payload.owner.json"
         foreground_marker.write_text("{}\n", encoding="utf-8")
         foreground_marker.chmod(0o600)
-        venvs = self.root / "venvs"
-        venvs.mkdir(mode=0o700)
-        environment = venvs / ".environment.partial"
-        environment.mkdir(mode=0o700)
-        environment_marker = venvs / ".environment.partial.owner.json"
-        environment_marker.write_text("{}\n", encoding="utf-8")
-        environment_marker.chmod(0o600)
         with self.assertRaisesRegex(contrib.ContribError, "runtime state"):
             contrib.build_cleanup_plan(
                 self.repo,
@@ -2825,6 +2818,7 @@ class CycleCleanupTest(unittest.TestCase):
                 self.image_builds / ".image-cache.lock",
                 self.live_jobs / ".lifecycle.lock",
                 self.deb_locks / "terminal.lock",
+                self.root / "standalone" / ".lifecycle.lock",
             ),
         )
         for lock in contrib.cleanup_lock_paths(self.repo):
@@ -3245,6 +3239,25 @@ class CycleCleanupTest(unittest.TestCase):
                 "package",
                 inspect_runtime=False,
             )
+
+    def test_cleanup_covers_standalone_jobs(self) -> None:
+        results = self.root / "standalone" / "results"
+        results.mkdir(mode=0o700, parents=True)
+        (self.root / "standalone").chmod(0o700)
+        for name in ("audit-ubuntu-01", "other-ubuntu-01"):
+            (results / name).mkdir(mode=0o700)
+            (results / name / "status.json").write_text("{}", encoding="utf-8")
+            (results / name / "status.json").chmod(0o600)
+        runtime = self.root / "standalone" / "runs" / "audit-ubuntu-01"
+        runtime.mkdir(mode=0o700, parents=True)
+        runtime.parent.chmod(0o700)
+        with self.assertRaisesRegex(contrib.ContribError, "standalone-runtime"):
+            contrib.build_cleanup_plan(self.repo, "audit", inspect_runtime=False)
+        runtime.rmdir()
+        plan = contrib.build_cleanup_plan(self.repo, "audit", inspect_runtime=False)
+        self.assertEqual([target.path for target in plan.targets], [results / "audit-ubuntu-01"])
+        contrib.remove_cleanup_plan(self.repo, plan, plan.digest)
+        self.assertEqual([path.name for path in results.iterdir()], ["other-ubuntu-01"])
 
     def test_cleanup_retains_validated_deb_cache_and_terminal_lock(self) -> None:
         self.collected_result("audit-focused-01")

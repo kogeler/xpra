@@ -17,19 +17,22 @@ Xpra repository root:
 │   ├── runs/
 │   ├── selections/
 │   └── sources/
+├── dev-venv/
 ├── jobs/
 ├── knowledge/
 │   ├── INDEX.md
 │   └── sessions/
 ├── live-results/
 ├── source-archives/
+├── standalone/
+│   ├── local/
+│   ├── results/
+│   └── runs/
 ├── upstream-tests/
 │   ├── image-builds/
 │   ├── logs/
 │   ├── runs/
 │   └── sources/
-├── tooling-venv/
-├── venvs/
 └── work/
     └── <session>/
 ```
@@ -74,7 +77,7 @@ are storage classes, never current run/cycle/session names or dates:
 - `infrastructure`: lifecycle/recovery authorities and their lock files;
 - `task`: session work (`work/`) and every reusable filesystem cache (build
   contexts, source archives and bundles, DEB sources/selections/image-key
-  locks, virtual environments, the optional tooling venv).
+  locks, the development environment, the local standalone build).
 
 Structural `containers` remain; their other safe children are disposable. The
 same policy applies to yesterday's log and a newly generated log. No age
@@ -215,18 +218,13 @@ The durable and transient subtrees have these exact ownership boundaries:
   `.<CYCLE>.<index>.rmtree.json` phase authorizes partial recursive-deletion
   recovery by device/inode.
 
-The live analysis environment uses retained `venvs/.environment.lock` plus
-deterministic `.environment.partial` and `.environment.partial.owner.json`
-paths. A later `live-venv` validates the marker and recovers only that partial
-under the kernel lock; cycle cleanup retains this shared environment state.
-The optional `tooling-venv/` holds host tooling provisioned by the operator or
-the refresh runbook, with Ruff pinned to the source pre-commit configuration.
-No job lifecycle creates or removes it; session close discards it. The venv
-itself is not acceptance evidence.
+`dev-venv/` is the one virtual environment, for development tools only, from
+`infra/dev/uv.lock`; session close discards it and `make dev-venv` makes it again.
 
 Upstream-test and live terminal transitions each use one retained subsystem
 `.lifecycle.lock`; DEB start/collect/remove/abort transitions use the retained
-`deb-packages/locks/terminal.lock`. These files are validated mode-`0600`
+`deb-packages/locks/terminal.lock`, and those of the standalone jobs
+`standalone/.lifecycle.lock`. These files are validated mode-`0600`
 holders for crash-releasing kernel locks, not run identities and not disposable
 cycle results. Selection/source cache lock files are retained for the same
 reason. Upstream image handoff uses retained

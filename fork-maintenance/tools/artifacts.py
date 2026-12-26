@@ -156,11 +156,12 @@ def suffix_identity(name: str, suffixes: tuple[str, ...]) -> str | None:
 
 def podman_identities() -> dict[str, set[str]]:
     """Read-only: even exited containers protect their records until removal."""
-    result: dict[str, set[str]] = {"upstream": set(), "live": set(), "deb": set()}
+    result: dict[str, set[str]] = {"upstream": set(), "live": set(), "deb": set(), "standalone": set()}
     for owner, group in (
         (contrib.UPSTREAM_TEST_OWNER, "upstream"),
         ("live", "live"),
         (contrib.DEB_PACKAGE_OWNER, "deb"),
+        (contrib.STANDALONE_OWNER, "standalone"),
     ):
         listed = contrib.run(
             ("podman", "ps", "--all", "--quiet", "--filter", f"label=io.xpra.fork-maintenance.owner={owner}")
@@ -201,7 +202,11 @@ def podman_identities() -> dict[str, set[str]]:
 
 
 def protections(root: Path, *, inspect_runtime: bool = True) -> dict[Path, str]:
-    names = podman_identities() if inspect_runtime else {"upstream": set(), "live": set(), "deb": set()}
+    names = (
+        podman_identities()
+        if inspect_runtime
+        else {"upstream": set(), "live": set(), "deb": set(), "standalone": set()}
+    )
     # Ownership is an unconditional safety boundary, even if a future policy
     # edit accidentally omits a runtime/lock namespace from recursive keep.
     protected = {
@@ -237,6 +242,15 @@ def protections(root: Path, *, inspect_runtime: bool = True) -> dict[Path, str]:
         name = suffix_identity(path.name, (".prelaunch.json", ".abort.json"))
         names["deb"].add(name or identity(path.name))
         protected[path.relative_to(root)] = f"DEB runtime not removed: {name or path.name}"
+
+    for path in entries(root, "standalone/runs"):
+        names["standalone"].add(identity(path.name))
+        protected[path.relative_to(root)] = f"standalone runtime not removed: {path.name}"
+    for path in entries(root, "standalone/results"):
+        # `collect` stages its result under a leading dot:
+        name = path.name.removeprefix(".").removesuffix(".partial") if path.name.startswith(".") else path.name
+        if name in names["standalone"]:
+            protected[path.relative_to(root)] = f"standalone runtime not removed: {name}"
 
     # Exact RUN families: no cycle prefixes, dates, result schemas or success
     # inference. A runtime name containing dots still matches only its suffix.

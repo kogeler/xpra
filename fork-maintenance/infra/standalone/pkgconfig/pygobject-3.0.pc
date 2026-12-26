@@ -1,0 +1,5 @@
+Name: pygobject
+Description: headers of the pip package
+Version: 3.58.2
+Requires: gobject-2.0 libffi
+Cflags: -I/opt/python/include/python3.14/pygobject/pygobject-3.0 -I/opt/python/include/python3.14/pygobject

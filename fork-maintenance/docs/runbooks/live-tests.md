@@ -46,17 +46,12 @@ and cleanup probes. A prefilter self-test cannot satisfy those assertions.
 The separately named [injected-recovery scenario](#permanent-decoder-loss-recovery) is not a positive
 H.264 decoder result and cannot replace its uninjected sibling.
 
-Create and verify the hash-locked analysis environment:
+Create the development environment, which the live runner uses to analyze
+pictures:
 
 ```bash
-make -C fork-maintenance live-venv
-make -C fork-maintenance live-venv-check
+make -C fork-maintenance dev-venv
 ```
-
-`live-venv` holds retained `venvs/.environment.lock`; its venv/pip children
-inherit that lock. If creation was interrupted, the next `live-venv` validates
-`.environment.partial.owner.json` and recovers only the deterministic
-`.environment.partial`. A markerless or ambiguous partial fails closed.
 
 Verify Podman and the private process-supervisor state, inspect the default
 render-node and Zed-path availability, and prove repository identity plus

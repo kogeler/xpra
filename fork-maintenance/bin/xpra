@@ -1,0 +1,15 @@
+#!/bin/sh
+# Copyright (C) 2026 kogeler
+# Start the standalone Xpra which `make standalone-local` built from this checkout, with the same arguments.
+root="$(dirname -- "$(dirname -- "$(dirname -- "$(realpath -- "$0")")")")"
+state="$root/.artifacts/fork-maintenance/standalone/local"
+if [ ! -x "$state/xpra" ] || [ ! -f "$state/build.json" ]; then
+	echo "error: there is no local build of Xpra, make one with: make -C $root/fork-maintenance standalone-local" >&2
+	exit 1
+fi
+built="$(sed -n 's/^ *"commit": "\([0-9a-f]*\)",*$/\1/p' "$state/build.json")"
+if ! git -C "$root" diff --quiet "$built" HEAD -- . ':(exclude)AGENTS.md' ':(exclude).gitignore' ':(exclude).github' \
+	':(exclude)fork-maintenance' 2>/dev/null; then
+	echo "warning: this build of Xpra is not from the current HEAD, update it with: make -C $root/fork-maintenance standalone-local" >&2
+fi
+exec "$state/xpra" "$@"

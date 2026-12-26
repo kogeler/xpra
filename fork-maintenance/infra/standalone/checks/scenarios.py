@@ -1,0 +1,459 @@
+# Copyright (C) 2026 kogeler
+"""What a standalone executable must do on a clean system. Each scenario gets its own containers."""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+import time
+from pathlib import Path
+
+import lab as labs
+from lab import BUILD_VARIABLES, CACHE, PROGRAM, SOCKETS, CheckError, Lab, Machine, wait_for
+
+HERE = Path(__file__).resolve().parent
+DISPLAY = ":100"
+SERVER = ["--minimal", "--daemon=no", *SOCKETS, "--sessions-dir=/tmp/xsessions", "--use-display=no",
+          "--exit-with-client=no", "--html=off", "--csc-modules=none", "--start-new-commands=yes"]
+CLIENT = ["--minimal", "--seccomp=default", "--modal-windows=yes", "--mousewheel=on", "--compressors=none",
+          "--reconnect=no", "--bandwidth-detection=no", "--csc-modules=none"]
+RGB = ["--video-decoders=none", "--encodings=rgb"]
+CLIENT_DISPLAY = "DISPLAY=:50"
+GTK_WINDOW = "GTK Widget Factory|gtk3-widget-factory"
+
+
+def static(lab: Lab) -> None:
+    """Every module loads, in both roles, and nothing comes from a Python of the system."""
+    code = (HERE / "imports.py").read_text(encoding="utf-8")
+    for role in ("server", "client"):
+        machine = lab.machine(role, role)
+        lab.report(f"{role}: runs for an ordinary user, from the home directory, without /opt",
+                   machine.sh("id -u; ls -A /opt; xpra --version > /dev/null && echo ok") == "1001\nok")
+        # the client has no Wayland server:
+        ignore = "" if role == "server" else "! -name 'libwlroots*' ! -path '*/xpra/wayland/server/*'"
+        missing = machine.sh(f"find {CACHE} -type f -name '*.so*' {ignore} | while read -r f; do ldd $f 2>/dev/null | grep 'not found' "
+                             "| sed \"s|^|${f##*/}|\"; done", check=False)
+        lab.report(f"{role}: every library which the build needs is there", not missing, missing)
+        out = machine.sh(f"{CACHE}*/xpra.tar.gz/python/bin/python3.14 -c \"$(cat)\" {role} 2>&1", check=False, stdin=code)
+        lab.save(f"imports-{role}.txt", out)
+        found = re.search(r"^REPORT (.*)$", out, re.M)
+        if not lab.report(f"{role}: the import check runs", found, "" if found else out[-600:]):
+            continue
+        report = json.loads(found[1])
+        lab.report(f"{role}: every module loads", not report["failed"], report["failed"] or report["imported"])
+        lab.report(f"{role}: no Python file of the system is used",
+                   not report["outside"] and not report["system_python"], report["outside"] + report["system_python"])
+        lab.report(f"{role}: only the known libraries are bundled",
+                   set(report["bundled"]) <= {"libpython3.14.so.1.0", "libwlroots-0.19.so", "libncursesw.so.6"},
+                   report["bundled"])
+        lab.report(f"{role}: a JPH picture survives encoding", report["jph"] == "lossless", report["jph"])
+        lab.report(f"{role}: xpra shows its version", lab.build["version"].split("-")[0] in machine.sh("xpra --version"))
+        lab.report(f"{role}: a second start does not unpack again", machine.sh(
+            f"stat -c %Y {CACHE}*; ~/bin/xpra --version > /dev/null; ls {CACHE} | wc -l").endswith("\n1"))
+
+
+def cache(lab: Lab) -> None:
+    """The cache keeps one version, but a running session never loses its files."""
+    machine = lab.machine("server", "server-tools")
+
+    def entries() -> list[str]:
+        return sorted(machine.sh(f"ls -A {CACHE}").split())
+
+    def versions() -> list[str]:
+        """Xpra keeps the icons of its menus in the same directory."""
+        return [name for name in entries() if re.fullmatch(r"[0-9a-f]{64}", name)]
+
+    machine.sh("xpra --version")
+    current, = versions()
+    lab.report("the first start unpacks one version", re.fullmatch(r"[0-9a-f]{64}", current), current)
+    # an older version is a directory with another hash; its files are the same, so that it can run:
+    unused, busy, fresh, renamed = "1" * 64, "2" * 64, "3" * 64, "4" * 64
+    machine.sh(f"cd {CACHE}; for name in {unused} {busy} {renamed}; do cp -a {current} $name; touch -d '-1 hour' $name; done; "
+               f"mkdir {fresh}; echo mine > notes; mkdir -p -m 700 /tmp/xs /tmp/xsessions")
+    old = f"{CACHE}{busy}/xpra.tar.gz"
+    machine.background("server.log", f"{old}/python/bin/python3.14 {old}/bin/xpra seamless {DISPLAY} --backend=x11 "
+                       f"{' '.join(SERVER)} --start=check-fixture", f"XORG_CONFIG_PREFIX={old}")
+    # like the processes of the proxy server, whose title does not show where they come from:
+    machine.background("renamed.log", f"{CACHE}{renamed}/xpra.tar.gz/python/bin/python3.14 -c 'import setproctitle, time; "
+                       "setproctitle.setproctitle(\"renamed process\"); time.sleep(300)'")
+    lab.attempt("a process with another title runs", lambda: machine.pid("^renamed process"))
+    machine.sh(f"touch -d '-1 hour' {CACHE}{busy} {CACHE}{renamed}")
+    lab.attempt("a session of an older version runs", lambda: machine.pid("^check-fixture"), 30)
+    machine.sh("xpra --version")
+    lab.report("the unused older version is gone", unused not in versions(), versions())
+    lab.report("the version of the running session stays", busy in versions())
+    lab.report("the version of the process with another title stays", renamed in versions())
+    lab.report("a version which may be unpacking right now stays", fresh in versions())
+    lab.report("a file of the user stays", "notes" in entries())
+    out = machine.sh(f"timeout 10 xpra control {DISPLAY} {' '.join(SOCKETS)} start check-video 2>&1", check=False)
+    lab.report("the session still works", machine.pid("^check-video"), out[-200:])
+    machine.sh(f"timeout 20 xpra stop {DISPLAY} {' '.join(SOCKETS)}", check=False)
+    lab.attempt("the session ends", lambda: not machine.pid(PROGRAM + "seamless "))
+    machine.sh("pkill -f '^renamed process'")
+    lab.attempt("the other process ends", lambda: not machine.pid("^renamed process"))
+    machine.sh(f"touch -d '-1 hour' {CACHE}{fresh}; xpra --version")
+    lab.report("then one version is left", versions() == [current], entries())
+
+
+def left_out(lab: Lab) -> None:
+    """Asking for a login module whose library is not bundled gives an answer, not a crash."""
+    server = lab.machine("server", "server-tools")
+    server.sh("mkdir -p -m 700 /tmp/xs /tmp/xsessions; echo secret > /tmp/password")
+    for number, module in enumerate(("ldap", "ldap3", "kerberos-password", "gss", "scram", "mysql", "u2f")):
+        out = server.sh(f"timeout 8 xpra seamless :{110 + number} {' '.join(SERVER)} "
+                        f"--bind-tcp=127.0.0.1:{15000 + number},auth={module}:filename=/tmp/password 2>&1", check=False)
+        lab.save(f"{module}.txt", out)
+        relevant = [line for line in out.splitlines() if re.search(r"error|warning|not available|cannot|invalid", line, re.I)]
+        lab.report(f"{module}: no traceback", "Traceback" not in out, relevant[:4])
+
+
+def client_window(client: Machine, title: str) -> str:
+    return client.sh(f"{CLIENT_DISPLAY} xdotool search --onlyvisible --name '{title}' | head -1", check=False)
+
+
+def middle_pixel(client: Machine, title: str = "check-fixture") -> str:
+    if not (window := client_window(client, title)):
+        return ""
+    return client.sh(f"{CLIENT_DISPLAY} xwd -silent -id {window} | xwdtopnm 2>/dev/null | pamcut -left 100 -top 100 "
+                     "-width 1 -height 1 | pnmtoplainpnm | tail -1", check=False)
+
+
+def colours(client: Machine, title: str) -> int:
+    if not (window := client_window(client, title)):
+        return 0
+    return int(client.sh(f"{CLIENT_DISPLAY} xwd -silent -id {window} | xwdtopnm 2>/dev/null "
+                         "| ppmhist -noheader 2>/dev/null | wc -l", check=False) or 0)
+
+
+def screenshot(lab: Lab, client: Machine, title: str, name: str) -> None:
+    if window := client_window(client, title):
+        data = client.sh(f"{CLIENT_DISPLAY} xwd -silent -id {window} | xwdtopnm 2>/dev/null | pnmtopng 2>/dev/null | base64")
+        lab.output.mkdir(mode=0o700, parents=True, exist_ok=True)
+        (lab.output / f"{name}.png").write_bytes(base64.b64decode(data))
+
+
+def certificates(server: Machine, client: Machine) -> list[str]:
+    """A certificate for the name `server`, and its CA for the client."""
+    server.sh("mkdir -p ~/tls && cd ~/tls && openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=check-ca "
+              "-addext keyUsage=critical,keyCertSign,cRLSign -keyout ca.key -out ca.pem 2>/dev/null && openssl req -newkey rsa:2048 -nodes -subj /CN=server "
+              "-keyout key.pem -out req.pem 2>/dev/null && printf 'subjectAltName=DNS:server\\n' > ext && openssl x509 "
+              "-req -in req.pem -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile ext -out cert.pem 2>/dev/null "
+              "&& openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=other -keyout /dev/null -out other.pem "
+              "2>/dev/null")
+    for name in ("ca", "other"):
+        client.sh(f"cat > ~/{name}.pem", stdin=server.sh(f"cat ~/tls/{name}.pem") + "\n")
+    return ["--ssl-cert=/home/lab/tls/cert.pem", "--ssl-key=/home/lab/tls/key.pem"]
+
+
+def ssh_login(server: Machine, client: Machine) -> None:
+    key = client.sh("mkdir -m 700 -p ~/.ssh && ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id && cat ~/.ssh/id.pub")
+    host = server.sh("mkdir -m 700 -p ~/.ssh && cat > ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && "
+                     "ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/host && printf 'Port 22222\\nHostKey /home/lab/.ssh/host\\n"
+                     "PidFile none\\nUsePAM no\\nPasswordAuthentication no\\n"
+                     "AuthorizedKeysFile /home/lab/.ssh/authorized_keys\\n' > ~/.ssh/sshd && cat ~/.ssh/host.pub",
+                     stdin=key + "\n")
+    server.background("sshd.log", "/usr/sbin/sshd -D -e -f /home/lab/.ssh/sshd")
+    client.sh(f"echo '[server]:22222 {' '.join(host.split()[:2])}' > ~/.ssh/known_hosts; printf 'Host server\\n"
+              "  Port 22222\\n  User lab\\n  IdentityFile ~/.ssh/id\\n  StrictHostKeyChecking yes\\n  BatchMode yes\\n' "
+              "> ~/.ssh/config")
+
+
+def session(lab: Lab, transport: str, opengl: bool = False) -> None:
+    """One server and one client on two clean systems: window, input, detach, attach again, stop."""
+    server, client = lab.machine("server", "server-tools"), lab.machine("client", "client-tools")
+    server.sh("mkdir -p -m 700 /tmp/xs /tmp/xsessions")
+    if transport == "ssh":
+        ssh_login(server, client)
+        # sshd does not have ~/bin in the PATH of a command
+        uri, options, listen = f"ssh://lab@server:22222/{DISPLAY[1:]}", ["--ssh=ssh", "--remote-xpra='~/bin/xpra'", *SOCKETS], []
+    else:
+        tls = certificates(server, client)
+        uri = "quic://server:14500/"
+        options = ["--ssl-ca-certs=/home/lab/ca.pem", "--ssl-server-verify-mode=required"]
+        listen = ["--bind-quic=0.0.0.0:14500", *tls]
+    client.background("xvfb.log", "Xvfb :50 -screen 0 1280x800x24 -nolisten tcp +extension GLX")
+    wait_for("Xvfb", lambda: client.sh(f"{CLIENT_DISPLAY} xdpyinfo > /dev/null 2>&1 && echo ok", check=False))
+    client.background("wm.log", "icewm", CLIENT_DISPLAY)
+    time.sleep(0.5)
+    before = {machine.name: machine.processes() for machine in (server, client)}
+
+    server.background("server.log", f"xpra seamless {DISPLAY} --backend=x11 {' '.join(SERVER + listen)} "
+                      "--video-encoders=none --encodings=rgb --exit-with-children=yes --terminate-children=yes "
+                      "--start-child='sh -c \"exec check-fixture > /tmp/fixture.txt\"'")
+
+    def fixture() -> str:
+        return server.sh("cat /tmp/fixture.txt", check=False)
+
+    if not lab.attempt("the server starts the application", lambda: "started" in fixture(), 30):
+        return
+    if transport == "quic":
+        out = client.sh(f"{CLIENT_DISPLAY} timeout 15 xpra info {uri} --ssl-ca-certs=/home/lab/other.pem "
+                        "--ssl-server-verify-mode=required 2>&1; echo exit=$?", check=False)
+        lab.report("a certificate from another CA is refused", not re.search(r"exit=(0|124)$", out), out[-300:])
+
+    def attach(log: str) -> bool:
+        paint = "--opengl=force:native" if opengl else "--opengl=no"
+        client.background(log, f"xpra attach {uri} {' '.join(CLIENT + RGB + options)} {paint}", CLIENT_DISPLAY)
+        return bool(lab.attempt(f"{log}: the window appears", lambda: client_window(client, "check-fixture")))
+
+    def exercise(key: str, label: str) -> None:
+        window, pixel, clicks = client_window(client, "check-fixture"), middle_pixel(client), fixture().count("button 1")
+        client.sh(f"export {CLIENT_DISPLAY}; xdotool windowactivate --sync {window} || true; "
+                  f"xdotool mousemove --window {window} 120 80; sleep 0.3; xdotool click 1; sleep 0.3; xdotool key {key}",
+                  check=False)
+        lab.attempt(f"{label}: a key and a click reach the application",
+                    lambda: f"key {key}\n" in fixture() + "\n" and fixture().count("button 1") > clicks, 8)
+        lab.attempt(f"{label}: the client shows the update", lambda: middle_pixel(client) not in ("", pixel), 8)
+
+    if attach("client1.log"):
+        time.sleep(1)  # the picture follows the window
+        exercise("a", "first connection")
+        if opengl:
+            lab.attempt("the client paints with OpenGL",
+                        lambda: re.search(r"OpenGL.*enabled", client.log("client1.log")) and "enabled", 5)
+        inspect_processes(lab, server, client)
+        system_program(lab, server, client)
+        out = client.sh(f"{CLIENT_DISPLAY} timeout 20 xpra detach {uri} --compressors=none {' '.join(options)} 2>&1; "
+                        "echo exit=$?", check=False)
+        lab.report("detach", out.endswith("exit=0"), out[-200:])
+        lab.attempt("the client exits", lambda: not client.pid("xpra attach"), 15)
+        lab.report("the application survives the detach", server.pid("^check-fixture"))
+        if attach("client2.log"):
+            time.sleep(1)
+            exercise("b", "second connection")
+    out = server.sh(f"timeout 20 xpra stop {DISPLAY} {' '.join(SOCKETS)} 2>&1; echo exit=$?", check=False)
+    lab.report("stop", out.endswith("exit=0"), out[-200:])
+
+    def leftovers() -> list[str]:
+        return [args for machine in (server, client) for pid, args in machine.processes().items()
+                if pid not in before[machine.name]]
+
+    lab.attempt("no process is left", lambda: not leftovers(), 20) or lab.report("left processes", False, leftovers())
+    sockets = "find /tmp /run/user/1001 ~/.xpra -type s 2>/dev/null | grep -v X50; ss -Hlnp | grep -E 'xpra|14500|X100'"
+    left = server.sh(sockets, check=False) + client.sh(sockets, check=False)
+    lab.report("no socket is left", not left, left)
+    for machine, name in ((server, "server.log"), (client, "client1.log"), (client, "client2.log")):
+        text = machine.log(name)
+        lab.report(f"{name}: no traceback", "Traceback" not in text, text[text.find("Traceback"):][:900]
+                   if "Traceback" in text else "")
+
+
+def inspect_processes(lab: Lab, server: Machine, client: Machine) -> None:
+    for machine, pattern in ((server, PROGRAM + "seamless "), (client, PROGRAM + "attach ")):
+        role = machine.name.rsplit("-", 1)[-1]
+        libraries = machine.libraries(machine.pid(pattern))
+        lab.save(f"{role}-libraries.txt", "\n".join(libraries))
+        ours = [x for x in libraries if x.startswith(CACHE)]
+        foreign = [x for x in libraries if "python" in x and x not in ours]
+        lab.report(f"{role}: runs from its cache and uses no Python of the system", ours and not foreign, foreign)
+    for name, pattern in (("application", "^check-fixture"), ("X server", "Xorg.*:100|Xvfb.*:100")):
+        environment = server.environment(server.pid(pattern))
+        offending = [line for line in environment if BUILD_VARIABLES.search(line)]
+        lab.report(f"{name}: the environment has no trace of the build", environment and not offending, offending)
+
+
+def system_program(lab: Lab, server: Machine, client: Machine) -> None:
+    """A GTK program of the distribution must load its own libraries."""
+    server.sh(f"xpra control {DISPLAY} {' '.join(SOCKETS)} start gtk3-widget-factory 2>&1", check=False)
+    lab.attempt("a GTK program of the system shows its window", lambda: client_window(client, GTK_WINDOW))
+    lab.attempt("the client shows its contents", lambda: colours(client, GTK_WINDOW) > 50, 10)
+    ours = [x for x in server.libraries(server.pid("^gtk3-widget-factory")) if x.startswith(CACHE)]
+    lab.report("it uses nothing of the build", not ours, ours)
+    screenshot(lab, client, GTK_WINDOW, "gtk-program")
+    server.sh("pkill -f ^gtk3-widget-factory", check=False)
+
+
+# what a user sees when Xpra looks for a Python interpreter which is not there:
+FAILED_START = re.compile(r"Traceback|can't open file|unrecognized arguments"
+                          r"|No such file or directory: '[^']*python.*|.*running source script.*|failed to decode '/etc/profile'")
+
+
+def default_client(lab: Lab, machine: Machine) -> None:
+    """A client with the default options starts its splash screen and its OpenGL probe with itself."""
+    machine.background("xvfb.log", "Xvfb :50 -screen 0 1280x800x24 -nolisten tcp +extension GLX")
+    wait_for("Xvfb", lambda: machine.sh(f"{CLIENT_DISPLAY} xdpyinfo > /dev/null 2>&1 && echo ok", check=False))
+    machine.background("client.log", "xpra attach :100 -d exec", CLIENT_DISPLAY)
+    lab.attempt("a client with default options shows the window", lambda: client_window(machine, "check-fixture"), 25)
+    lab.attempt("the splash screen of the client starts", lambda: machine.pid(PROGRAM + "splash")
+                or "splash" in machine.log("client.log") and "'splash' subprocess" not in machine.log("client.log"), 3)
+    text = machine.log("client.log")
+    bad = FAILED_START.search(text)
+    lab.report("client log: nothing failed to start", not bad, bad[0] if bad else "")
+    lab.report("the OpenGL probe of the client ran", "failed to execute OpenGL probe" not in text)
+    machine.sh(f"{CLIENT_DISPLAY} timeout 20 xpra detach :100", check=False)
+
+
+def self_start(lab: Lab) -> None:
+    """Every place where Xpra starts itself or one of its own scripts."""
+    server = lab.machine("server", "server-tools")
+    ready = "export XPRA_SOCKET_DIR=/run/user/1001/xpra; "
+    out = server.sh("LD_LIBRARY_PATH=/user/libs timeout 30 xpra start :100 --start='sh -c \"env > /tmp/application.env; "
+                    "exec check-fixture > /tmp/fixture.txt\"' 2>&1; echo exit=$?", check=False)
+    lab.report("the server starts as a daemon", out.endswith("exit=0"), out[-300:])
+    alive = lab.attempt("the daemon answers", lambda: "exit=0" in server.sh(
+        ready + "timeout 5 xpra id :100 > /dev/null 2>&1; echo exit=$?", check=False), 20)
+    if alive:
+        environment = server.sh("cat /tmp/application.env", check=False).splitlines()
+        lab.report("the application gets the LD_LIBRARY_PATH of the user", "LD_LIBRARY_PATH=/user/libs" in environment)
+        offending = [x for x in environment if BUILD_VARIABLES.search(x) and x != "LD_LIBRARY_PATH=/user/libs"]
+        lab.report("the environment has no trace of the build", environment and not offending, offending)
+        for command in ("list", "displays", "id :100", "info :100", "control :100 help", "showconfig", "encoding",
+                        "video", "opengl-probe", "root-size", "menu-cache", "path-info"):
+            out = server.sh(f"DISPLAY=:100 timeout 25 xpra {command} 2>&1; echo exit=$?", check=False)
+            lab.save(f"command-{command.replace(' ', '-').replace(':', '')}.txt", out)
+            bad = FAILED_START.search(out)
+            good = "exit=0" in out[-12:] and not bad
+            lab.report(f"xpra {command}", good, "" if good else (bad[0] if bad else out[-400:]))
+        default_client(lab, server)
+        out = server.sh("TERM=xterm timeout 10 script -qec 'timeout -s INT 3 xpra top :100' /dev/null 2>&1 | tr -d '\\000'", check=False)
+        lab.report("xpra top draws", "Traceback" not in out and "rror" not in out and len(out) > 200, out[-300:])
+        out = server.sh(ready + "timeout 40 xpra upgrade :100 2>&1; echo exit=$?", check=False)
+        lab.report("xpra upgrade", out.endswith("exit=0") and "Traceback" not in out, out[-400:])
+        lab.attempt("the upgraded server answers", lambda: "exit=0" in server.sh(
+            ready + "timeout 5 xpra id :100 > /dev/null 2>&1; echo exit=$?", check=False), 20)
+        lab.report("the application survives the upgrade", server.pid("^check-fixture"))
+    helpers = f"{CACHE}*/xpra.tar.gz/libexec/xpra"
+    out = server.sh(f"{helpers}/daemonizer /tmp/helper.pid -- sleep 7; sleep 0.7; pgrep -x sleep -a | grep ' 7$'", check=False)
+    lab.report("daemonizer", out, out)
+    out = server.sh(f"timeout 10 {helpers}/xdg-open --version 2>&1; echo exit=$?", check=False)
+    lab.report("the xdg-open wrapper", "Traceback" not in out and "not found" not in out, out[-300:])
+    text = server.sh("cat /run/user/1001/xpra/100/server.log* 2>/dev/null", check=False)
+    lab.save("server-daemon.log", text)
+    lab.report("server log: nothing failed to start", text and not FAILED_START.search(text),
+               "\n".join(re.findall(r".*(?:Error|No module named|can't open).*", text)[:6]))
+    server.sh(ready + "timeout 20 xpra stop :100", check=False)
+    out = server.sh("(timeout 8 xpra start :101 --daemon=no --minimal --landlock=strict --start=check-fixture > /tmp/landlock.log "
+                    "2>&1 & sleep 6; pgrep -f ^check-fixture; wait)", check=False)
+    text = server.log("landlock.log")
+    lab.report("strict landlock: the server starts its application", out and "Traceback" not in text, text[-500:])
+
+
+def quic_memory(lab: Lab) -> None:
+    """The memory of the server while an application repaints faster than the link: seconds, not hours, show a leak."""
+    server = lab.machine("server", "server-tools", "--cap-add=NET_ADMIN")
+    client = lab.machine("client", "client-tools")
+    tls = certificates(server, client)
+    server.sh("mkdir -p -m 700 /tmp/xs /tmp/xsessions")
+    server.background("server.log", f"xpra seamless {DISPLAY} --backend=x11 {' '.join(SERVER)} --bind-quic=0.0.0.0:14500 "
+                      f"{' '.join(tls)} --video-encoders=none --encodings=rgb --start=check-flood")
+    client.background("xvfb.log", "Xvfb :50 -screen 0 1280x800x24 -nolisten tcp")
+    lab.attempt("the server is ready", lambda: "xpra is ready" in server.log("server.log"), 30)
+    client.background("client1.log", f"xpra attach quic://server:14500/ {' '.join(CLIENT + RGB)} --opengl=no "
+                      "--ssl-ca-certs=/home/lab/ca.pem", CLIENT_DISPLAY)
+    if not lab.attempt("the window appears", lambda: client_window(client, "check-fixture")):
+        return
+    pid = server.pid(PROGRAM + "seamless ")
+
+    def resident() -> int:
+        return int(server.sh(f"awk '/^VmRSS/ {{print $2}}' /proc/{pid}/status") or 0) // 1024
+
+    server.sh("tc qdisc add dev eth0 root tbf rate 8mbit burst 64k latency 200ms", root=True)
+    time.sleep(8)
+    samples = [resident()]
+    for _ in range(5):
+        time.sleep(8)
+        samples.append(resident())
+    growth = samples[-1] - samples[0]
+    # without the leak the value moves by a few MiB; the logger added about 5 MiB per second
+    lab.report("the server does not collect memory", growth < 60, f"{samples} MiB, {growth} MiB in 40 s")
+    lab.report("the client is still connected", client.pid("xpra attach"))
+
+
+HARDWARE_SERVER = {
+    "x11": ("--backend=x11", DISPLAY, "check-video", "check-video"),
+    "wayland": ("--backend=wayland", "wayland-0", "glmark2",
+                "glmark2-wayland --run-forever --size 640x480 --swap-mode fifo "
+                "--visual-config red=8:green=8:blue=8:alpha=0:buffer=24 --benchmark jellyfish"),
+}
+
+
+def hardware(lab: Lab, backend: str) -> None:
+    """H.264 on the render node, on both sides; the counters of the kernel driver are the proof."""
+    node = "/dev/dri/renderD128"
+    options = ("--device", node, "--group-add", "keep-groups")
+    server, client = (lab.machine(role, f"{role}-tools", *options) for role in ("server", "client"))
+    tls = certificates(server, client)
+    server.sh("mkdir -p -m 700 /tmp/xs /tmp/xsessions")
+    argument, display, title, program = HARDWARE_SERVER[backend]
+    common = [option for option in SERVER if not option.startswith("--csc-modules=")]  # repeated values add up
+    server.background("server.log", f"xpra seamless {display} {argument} {' '.join(common)} --bind-ssl=0.0.0.0:14500 "
+                      f"{' '.join(tls)} --csc-modules=libyuv --video=yes --video-scaling=0 --video-encoders=libva "
+                      f"--encodings=h264,webp,rgb -d encoder,libva --start='{program}'")
+    client.background("sway.log", "sway -d -c /dev/null", "WLR_BACKENDS=headless WLR_RENDERER=gles2 "
+                      f"WLR_RENDER_DRM_DEVICE={node} WLR_LIBINPUT_NO_DEVICES=1")
+    lab.attempt("the server is ready", lambda: "xpra is ready" in server.log("server.log"), 30)
+    screen = wait_for("Xwayland", lambda: client.sh("ls /tmp/.X11-unix 2>/dev/null | head -1 | tr X :", check=False))
+    wait_for("the X11 display of the client", lambda: client.sh(
+        f"DISPLAY={screen} xdpyinfo > /dev/null 2>&1 && echo ok", check=False))
+    client.background("client1.log", f"xpra attach ssl://server:14500/ {' '.join(CLIENT)} --video=yes "
+                      "--opengl=force:native --video-decoders=libva --encodings=h264,webp,rgb --encoding=h264 "
+                      "--ssl-ca-certs=/home/lab/ca.pem -d libva,decoder", f"DISPLAY={screen} GDK_BACKEND=x11 NO_AT_BRIDGE=1")
+    lab.attempt("frames are encoded on the GPU", lambda: server.log("server.log").count("libva encoded") > 30, 30)
+
+    def engine(machine: Machine, pattern: str, name: str) -> int:
+        pid = machine.pid(pattern)
+        out = machine.sh(f"cat /proc/{pid}/fdinfo/* 2>/dev/null | grep -E '^drm-(client-id|engine-{name})'", check=False,
+                         root=True)
+        clients = dict(re.findall(rf"drm-client-id:\s*(\d+)\ndrm-engine-{name}:\s*(\d+) ns", out))
+        return sum(int(value) for value in clients.values()) // 1_000_000
+
+    def sample() -> dict[str, int]:
+        return {
+            "encode_ms": engine(server, PROGRAM + "seamless ", "enc"),
+            "decode_ms": engine(client, PROGRAM + "attach ", "dec"),
+            "encoded": server.log("server.log").count("libva encoded"),
+            "decoded": client.log("client1.log").count("libva decoded"),
+        }
+
+    first = sample()
+    time.sleep(8)
+    second = sample()
+    change = {key: second[key] - first[key] for key in first}
+    lab.report("both engines of the GPU work", change["encode_ms"] > 0 and change["decode_ms"] > 0, change)
+    lab.report("the frames arrive", change["decoded"] > 100 and change["decoded"] > change["encoded"] * 0.9, change)
+    libraries = server.libraries(server.pid(PROGRAM + "seamless "))
+    drivers = [x for x in libraries if re.search(r"lib(va|EGL|gbm|gallium|wayland|wlroots)[-_.]", x)]
+    foreign = [x for x in drivers if x.startswith(CACHE) != ("wlroots" in x)]
+    lab.report("only wlroots is bundled, the drivers belong to the system", drivers and not foreign, foreign or drivers)
+    window = client.sh(f"DISPLAY={screen} xdotool search --name '{title}' | tail -1", check=False)
+    data = client.sh(f"DISPLAY={screen} xwd -silent -id {window} | xwdtopnm 2>/dev/null | pnmtopng 2>/dev/null | base64",
+                     check=False)
+    lab.output.mkdir(mode=0o700, parents=True, exist_ok=True)
+    (lab.output / "client.png").write_bytes(base64.b64decode(data))
+    count = client.sh(f"DISPLAY={screen} xwd -silent -id {window} | xwdtopnm 2>/dev/null | ppmhist -noheader "
+                      "2>/dev/null | wc -l", check=False)
+    lab.report("the client shows the picture", int(count or 0) > 5, f"{count} colours")
+
+
+def unit(lab: Lab) -> None:
+    """The unit tests of the cases and of QUIC, with the Python and the packages of the build."""
+    machine = lab.machine("unit", "unit", install=False)
+    site = machine.sh("find $PREFIX/lib* -path '*/site-packages/xpra/__init__.py' | head -1").removesuffix("/xpra/__init__.py")
+    for module in lab.unit_modules:
+        path = module.replace(".", "/") + ".py"
+        out = machine.sh(f"cd /src/xpra/tests/unittests && PYTHONPATH=.:{site} timeout 170 python3 {path} -v 2>&1; "
+                         "echo exit=$?", check=False, timeout=180)
+        lab.save(f"{module}.txt", out)
+        ran = re.search(r"^Ran (\d+) tests?", out, re.M)
+        skipped = re.findall(r"^(.*) \.\.\. skipped (.*)$", out, re.M)
+        lab.report(module, out.endswith("exit=0") and ran and int(ran[1]) > 0 and not skipped,
+                   f"{ran[0] if ran else out[-500:]} {skipped or ''}".strip())
+
+
+SCENARIOS = {
+    "static": static,
+    "cache": cache,
+    "left-out": left_out,
+    "self-start": self_start,
+    "ssh": lambda lab: session(lab, "ssh"),
+    "quic": lambda lab: session(lab, "quic"),
+    "quic-opengl": lambda lab: session(lab, "quic", opengl=True),
+    "quic-memory": quic_memory,
+    "unit": unit,
+    "hardware-x11": lambda lab: hardware(lab, "x11"),
+    "hardware-wayland": lambda lab: hardware(lab, "wayland"),
+}
+# these measure something: nothing else may run at the same time
+ALONE = ("quic-memory", "hardware-x11", "hardware-wayland")
+__all__ = ["ALONE", "SCENARIOS", "CheckError", "labs"]
