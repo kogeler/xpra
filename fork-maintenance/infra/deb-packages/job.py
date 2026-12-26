@@ -3717,6 +3717,15 @@ def validate_published_deb_release(
         return None
     if release.get("draft") is not False:
         raise JobError("GitHub release listing contains an invalid draft state")
+    return owned_deb_release(release, draft=False)
+
+
+def owned_deb_release(
+    release: dict[str, Any],
+    *,
+    draft: bool | None,
+) -> PublishedRelease | None:
+    """Return the exact identity of a release this job published."""
     body = release.get("body")
     if not isinstance(body, str) or RELEASE_TRANSACTION_PREFIX not in body:
         return None
@@ -3729,7 +3738,7 @@ def validate_published_deb_release(
         notes_body=body,
         github_sha=transaction["commit"],
         asset_metadata=transaction["assets"],
-        draft=False,
+        draft=draft,
     )
     return PublishedRelease(
         assets=transaction["assets"],
@@ -4080,10 +4089,11 @@ def delete_published_deb_release(release: PublishedRelease) -> None:
                 "retained DEB tag exists without its release; refusing deletion"
             )
         return
-    if validate_published_deb_release(current) != release:
+    observed_tag = tag_commit(release.tag)
+    # GitHub turns a published release into a draft when its tag is deleted
+    if owned_deb_release(current, draft=False if observed_tag else None) != release:
         raise JobError("retained DEB release changed before deletion")
 
-    observed_tag = tag_commit(release.tag)
     if observed_tag is not None and observed_tag != release.commit:
         raise JobError("retained DEB release tag target changed; refusing deletion")
     if observed_tag == release.commit:
@@ -4113,7 +4123,7 @@ def delete_published_deb_release(release: PublishedRelease) -> None:
     )
     if current is None:
         return
-    if validate_published_deb_release(current) != release:
+    if owned_deb_release(current, draft=None) != release:
         raise JobError("retained DEB release changed after tag deletion")
     result = command(
         [
@@ -4157,9 +4167,35 @@ def published_deb_releases(
     )
 
 
+def interrupted_deb_deletions(
+    releases: tuple[dict[str, Any], ...],
+    *,
+    older_than: PublishedRelease,
+) -> tuple[PublishedRelease, ...]:
+    """Find expired releases that lost their tag, but were not deleted."""
+    interrupted: list[PublishedRelease] = []
+    for release in releases:
+        # a draft which was never published has no publication time
+        if release.get("draft") is not True or release.get("published_at") is None:
+            continue
+        try:
+            owned = owned_deb_release(release, draft=True)
+        except JobError:
+            # not exactly what this job published: never a deletion target
+            continue
+        if (
+            owned is not None
+            and owned.published_at < older_than.published_at
+            and tag_commit(owned.tag) is None
+        ):
+            interrupted.append(owned)
+    return tuple(interrupted)
+
+
 def enforce_release_retention(*, current_tag: str) -> tuple[str, ...]:
     """Keep three newest exact DEB releases and preserve every unrelated object."""
-    owned = published_deb_releases(authenticated_releases())
+    releases = authenticated_releases()
+    owned = published_deb_releases(releases)
     current = tuple(release for release in owned if release.tag == current_tag)
     if len(current) != 1:
         raise JobError("newly published DEB release is absent from retention listing")
@@ -4171,6 +4207,8 @@ def enforce_release_retention(*, current_tag: str) -> tuple[str, ...]:
             raise JobError("retained DEB release tag does not match its commit")
 
     expired = owned[RELEASE_RETENTION_COUNT:]
+    if len(retained) == RELEASE_RETENTION_COUNT:
+        expired += interrupted_deb_deletions(releases, older_than=retained[-1])
     for release in reversed(expired):
         delete_published_deb_release(release)
 
