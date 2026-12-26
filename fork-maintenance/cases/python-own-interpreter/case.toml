@@ -1,0 +1,20 @@
+schema = 3
+slug = "python-own-interpreter"
+kind = "production"
+title = "Run Python helpers with the current interpreter"
+dependencies = []
+
+[upstream]
+promotion = "allowed"
+
+[tests]
+list = [
+  "unit.platformtests.posix_paths_test",
+  "unit.util_env_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = []

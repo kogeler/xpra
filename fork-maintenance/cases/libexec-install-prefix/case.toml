@@ -1,0 +1,19 @@
+schema = 3
+slug = "libexec-install-prefix"
+kind = "production"
+title = "Find the helpers of the install prefix"
+dependencies = []
+
+[upstream]
+promotion = "allowed"
+
+[tests]
+list = [
+  "unit.util_io_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = []

@@ -1,0 +1,19 @@
+schema = 3
+slug = "top-curses-seccomp"
+kind = "production"
+title = "Start the screen of xpra top from the main thread"
+dependencies = []
+
+[upstream]
+promotion = "allowed"
+
+[tests]
+list = [
+  "unit.client.command_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = []
