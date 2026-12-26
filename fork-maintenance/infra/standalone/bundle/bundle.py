@@ -243,10 +243,16 @@ def pack(executable: str) -> None:
         "name": executable,
         "base": "~/.cache/xpra",
         "files": [{"name": "xpra.tar.gz", "key": "xpra"}],
+        # "=" overwrites the value of another version, if this one is started inside of its session
         "boot": {"commands": {"": {
             "exe": "{xpra}/python/bin/python3.14",
             "args": ["{xpra}/bin/xpra"],
-            "env": {"XORG_CONFIG_PREFIX": "{xpra}"},
+            "env": {"=XORG_CONFIG_PREFIX": "{xpra}"},
+        }, "cups-backend": {
+            "description": "The CUPS backend which sends a print job to the client",
+            "exe": "{xpra}/python/bin/python3.14",
+            "args": ["{xpra}/lib/cups/backend/xpraforwarder"],
+            "env": {"=PATH": "{xpra}/bin:/usr/bin:/bin"},
         }}},
     }}}
     (work / "lift.json").write_text(json.dumps(lift))

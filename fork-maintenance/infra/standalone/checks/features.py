@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 from lab import CACHE, SOCKETS, Lab, Machine, traceback_in, wait_for
 
@@ -21,15 +22,15 @@ def start_desktop(machine: Machine, *, manager: bool = True) -> None:
         time.sleep(0.5)
 
 
-def start_server(lab: Lab, server: Machine, options: str, log: str = "server.log") -> None:
+def start_server(lab: Lab, server: Machine, options: str, log: str = "server.log", environment: str = "") -> None:
     server.sh("mkdir -p -m 700 /tmp/xs /tmp/xsessions")
-    server.background(log, f"{SESSION} {options}")
+    server.background(log, f"{SESSION} {options}", environment)
     lab.attempt("the server is ready", lambda: "xpra is ready" in server.log(log), 30)
 
 
 def pixels(machine: Machine, colour: tuple[int, int, int]) -> int:
     """How much of the screen has one colour."""
-    out = machine.sh(f"{DESKTOP} xwd -silent -root | xwdtopnm 2>/dev/null | ppmhist -noheader 2>/dev/null", check=False)
+    out = machine.sh(f"{DESKTOP} xwd -silent -root | xwdtopnm 2>/dev/null | pamdepth 255 2>/dev/null | ppmhist -noheader 2>/dev/null", check=False)
     # red, green, blue, luminosity, count
     rows = [tuple(map(int, line.split())) for line in out.splitlines()]
     # the picture may be compressed:
@@ -38,9 +39,12 @@ def pixels(machine: Machine, colour: tuple[int, int, int]) -> int:
 
 def exercise(lab: Lab, server: Machine, desktop: Machine, label: str) -> None:
     """The window of check-fixture is somewhere on the screen: a click must reach it and change its colour everywhere."""
-    if not lab.attempt(f"{label}: the window appears", lambda: pixels(desktop, BLUE) > 50000, 30):
+    shown = lab.attempt(f"{label}: the window appears", lambda: pixels(desktop, BLUE) > 50000, 30)
+    data = desktop.sh(f"{DESKTOP} xwd -silent -root | xwdtopnm 2>/dev/null | pamdepth 255 2>/dev/null | pnmtopng 2>/dev/null | base64", check=False)
+    lab.save("screen.png.base64", data)
+    if not shown:
         return
-    row = desktop.sh(f"{DESKTOP} xwd -silent -root | xwdtopnm 2>/dev/null | pnmtoplainpnm | awk '"
+    row = desktop.sh(f"{DESKTOP} xwd -silent -root | xwdtopnm 2>/dev/null | pamdepth 255 2>/dev/null | pnmtoplainpnm | awk '"
                      "NR==1{next} {for(i=1;i<=NF;i++) v[n++]=$i} END {w=v[0]; for(i=3;i<n;i+=3) if (v[i]>20&&v[i]<44&&v[i+1]>84&&v[i+1]<108&&v[i+2]>180&&v[i+2]<204)"
                      "{p=(i-3)/3; x=p%w; y=int(p/w); sx+=x; sy+=y; c++} print int(sx/c), int(sy/c)}'")
     desktop.sh(f"{DESKTOP} xdotool mousemove {row} click 1")
@@ -128,21 +132,25 @@ def ssh_start(lab: Lab, login) -> None:
     no_traceback(lab, client, "client.log")
 
 
-def logins(lab: Lab) -> None:
+def logins(lab: Lab, certificates) -> None:
     """Every way to log in which needs no other server: the right secret is accepted and a wrong one refused."""
     server, client = lab.machine("server", "server-tools"), lab.machine("client", "client-tools")
+    tls = " ".join(certificates(server, client))
     server.sh("echo -n secret > /tmp/password; chmod 600 /tmp/password")
+    # AppArmor of the host applies its profile to this program by its path, and it cannot load its libraries then:
+    server.sh("cd /usr/sbin && mv unix_chkpwd unix_chkpwd.real && ln -s unix_chkpwd.real unix_chkpwd", root=True)
     server.sh("usermod -p \"$(openssl passwd -6 correct-horse)\" lab", root=True)
     start_desktop(server)
     secret = "JBSWY3DPEHPK3PXP"
     methods = {"file": (15001, "file:filename=/tmp/password"), "pam": (15002, "pam"), "otp": (15003, f"otp:secret={secret}"),
                "dialog": (15004, "exec:display=:50")}
-    start_server(lab, server, " ".join(f"--bind-tcp=0.0.0.0:{port},auth={auth}" for port, auth in methods.values()))
+    start_server(lab, server, tls + " " + " ".join(f"--bind-ssl=0.0.0.0:{port},auth={auth}" for port, auth in methods.values()))
     client.sh("xpra --version")
+    ca = "--ssl-ca-certs=/home/lab/ca.pem --ssl-server-verify-mode=required"
 
     def login(method: str, password: str) -> tuple[bool, str]:
         client.sh(f"echo -n '{password}' > /tmp/password")
-        out = client.sh(f"timeout 25 xpra info tcp://lab@server:{methods[method][0]}/ --password-file=/tmp/password 2>&1; echo exit=$?",
+        out = client.sh(f"timeout 25 xpra info ssl://lab@server:{methods[method][0]}/ {ca} --password-file=/tmp/password 2>&1; echo exit=$?",
                         check=False)
         lab.save(f"login-{method}.txt", out[-3000:])
         return out.endswith("exit=0"), out[-300:]
@@ -150,12 +158,14 @@ def logins(lab: Lab) -> None:
     def code() -> str:
         return client.sh(f"{CACHE}*/xpra.tar.gz/python/bin/python3.14 -c 'import pyotp; print(pyotp.TOTP(\"{secret}\").now())'")
 
-    for method, right in (("file", "secret"), ("pam", "correct-horse"), ("otp", code())):
-        for name, password in (("the right secret is accepted", right), ("a wrong secret is refused", "000000")):
-            accepted, out = login(method, password)
-            lab.report(f"{method}: {name}", accepted == (password == right), out)
+    # a code is valid for 30 seconds only, so it is made just before its use:
+    for method, right in (("file", lambda: "secret"), ("pam", lambda: "correct-horse"), ("otp", code)):
+        accepted, out = login(method, right())
+        lab.report(f"{method}: the right secret is accepted", accepted, out)
+        accepted, out = login(method, "000000")
+        lab.report(f"{method}: a wrong secret is refused", not accepted and "authentication failed" in out, out)
     for name, key, expected in (("the user accepts", "Return", True), ("the user refuses", "Escape", False)):
-        client.background("dialog.log", "sh -c 'timeout 25 xpra info tcp://lab@server:15004/; echo exit=$?'")
+        client.background("dialog.log", f"sh -c 'timeout 25 xpra info ssl://lab@server:15004/ {ca}; echo exit=$?'")
         window = lab.attempt(f"dialog: {name}: it appears", lambda: server.sh(
             f"{DESKTOP} xdotool search --onlyvisible --name 'Session Access Request' | head -1", check=False), 15)
         if window:
@@ -168,4 +178,37 @@ def logins(lab: Lab) -> None:
     no_traceback(lab, server, "server.log")
 
 
-__all__ = ["html5", "logins", "proxy", "sound", "ssh_start"]
+def printing(lab: Lab) -> None:
+    """A document which an application prints on the server comes out of the printer of the client."""
+    server, client = lab.machine("server", "server-tools"), lab.machine("client", "server-tools")
+    # the commands for the administrator, from the document:
+    text = (Path(__file__).resolve().parents[3] / "docs/standalone.md").read_text(encoding="utf-8")
+    backend = text.split("<<'END'\n", 1)[1].split("END\n", 1)[0].replace("USER", "lab")
+    # AppArmor of the host has a profile for the path of this program too:
+    cupsd = "cp /usr/sbin/cupsd /usr/sbin/cups-daemon && /usr/sbin/cups-daemon"
+    for number, machine in enumerate((server, client)):
+        machine.sh(f"echo {str(number) * 32} > /etc/machine-id; usermod -aG lpadmin lab", root=True)
+    server.sh(f"cat > /usr/lib/cups/backend/xpraforwarder; chmod 0700 /usr/lib/cups/backend/xpraforwarder; {cupsd}", root=True, stdin=backend)
+    client.sh("printf '#!/bin/sh\\n[ $# = 0 ] && { echo direct capture; exit; }\\ncat ${6:--} > /tmp/printed\\n' "
+              "> /usr/lib/cups/backend/capture; chmod 0755 /usr/lib/cups/backend/capture; " + cupsd + "; sleep 1; "
+              "lpadmin -p office -E -v capture:/x -m raw", root=True)
+    start_server(lab, server, "--bind-tcp=0.0.0.0:14500 --printing=yes", environment="USER=lab")  # every login sets it
+    start_desktop(client)
+    client.background("client.log", "xpra attach tcp://server:14500/ --printing=yes --opengl=no --splash=no", f"{DESKTOP} USER=lab")
+    lab.attempt("the server has the printer of the client", lambda: "office" in server.sh("lpstat -p 2>&1", check=False), 30)
+    server.sh(f"{CACHE}*/xpra.tar.gz/python/bin/python3.14 -", stdin="""
+import cairo
+context = cairo.Context(cairo.PDFSurface("/tmp/document.pdf", 595, 842))
+context.move_to(100, 100); context.show_text("printed through Xpra"); context.show_page()
+""")
+    out = server.sh("lp -d office /tmp/document.pdf 2>&1", check=False)
+    # CUPS puts a header for the printer in front of the document:
+    lab.attempt("the document comes out on the client", lambda: client.sh(
+        "grep -aoE -m1 '%PDF|%!PS' /tmp/printed", check=False, root=True), 30)
+    lab.save("cups.txt", "\n".join([out, *(machine.sh(
+        "cat /var/log/cups/error_log /var/log/cups/page_log; lpstat -t -W completed", check=False, root=True) for machine in (server, client))]))
+    no_traceback(lab, server, "server.log")
+    no_traceback(lab, client, "client.log")
+
+
+__all__ = ["html5", "logins", "printing", "proxy", "sound", "ssh_start"]

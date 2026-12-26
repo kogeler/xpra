@@ -203,9 +203,9 @@ probe = "shell: command -v ssh"
 [[runtime]]
 purpose = "Sound"
 roles = ["server", "client"]
-packages = ["gir1.2-gst-plugins-base-1.0", "gir1.2-gstreamer-1.0", "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-pulseaudio"]
+packages = ["gir1.2-gst-plugins-base-1.0", "gir1.2-gstreamer-1.0", "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-pulseaudio", "gstreamer1.0-tools"]
 without = "no sound"
-probe = "python: from xpra.gstreamer.common import import_gst; Gst = import_gst(); assert all(Gst.ElementFactory.find(name) for name in ('pulsesrc', 'opusenc', 'flacenc', 'appsink'))"
+probe = "python: from xpra.gstreamer.common import import_gst; Gst = import_gst(); assert all(Gst.ElementFactory.find(name) for name in ('pulsesrc', 'opusenc', 'flacenc', 'appsink')); import shutil; assert shutil.which('gst-launch-1.0')"
 
 [[runtime]]
 purpose = "Sound server of the session"
@@ -217,7 +217,7 @@ probe = "shell: command -v pulseaudio && command -v pactl"
 [[runtime]]
 purpose = "Printing"
 roles = ["server"]
-packages = ["cups-daemon", "cups-client", "cups-filters"]
+packages = ["cups", "cups-client", "cups-filters"]
 without = "no printing"
 probe = "shell: command -v lpadmin && ls /usr/sbin/cupsd /usr/lib/cups/filter/*pdf*"
 

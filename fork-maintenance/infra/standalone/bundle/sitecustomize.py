@@ -50,7 +50,7 @@ def keep_one_version(directory: str) -> None:
 
 # the launcher sets these, only for the process which it starts; the programs of the session must not see them:
 started_by_user = "SCIE" in os.environ
-for variable in ("SCIE", "SCIE_ARGV0"):
+for variable in ("SCIE", "SCIE_ARGV0", "SCIE_BOOT"):
     os.environ.pop(variable, None)
 # .../<version>/xpra.tar.gz/python/bin/python3.14
 version = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(sys.executable)))))
