@@ -61,7 +61,7 @@ QUARANTINE_GATE_NAMES = (
 QUARANTINE_GATES = frozenset(QUARANTINE_GATE_NAMES)
 LOCAL_TEST_RE = re.compile(r"cases/[a-z0-9]+(?:-[a-z0-9]+)*/tests/[A-Za-z0-9_./-]+\.py")
 CASE_FIELDS = frozenset(
-    {"schema", "slug", "kind", "title", "dependencies", "tests", "evidence", "quarantine"}
+    {"schema", "slug", "kind", "title", "dependencies", "tests", "evidence", "quarantine", "upstream"}
 )
 STACK_FIELDS = frozenset({"schema", "slug", "description", "tests"})
 # Paths owned by control commits; every other path is product code of a case commit.
@@ -495,6 +495,19 @@ def parse_quarantine(
     return quarantined_tests, by_gate
 
 
+def promotion(manifest: dict[str, object], slug: str) -> tuple[str, str]:
+    """Whether the case may be offered upstream, and why not. It never authorizes the offer."""
+    table = manifest.get("upstream")
+    if not isinstance(table, dict) or table.get("promotion") not in ("allowed", "forbidden"):
+        fail(f'case manifest {slug} requires [upstream] promotion = "allowed" or "forbidden"')
+    state, reason = table["promotion"], table.get("reason", "")
+    if set(table) != ({"promotion", "reason"} if state == "forbidden" else {"promotion"}):
+        fail(f"case manifest {slug} gives a reason if and only if its promotion is forbidden")
+    if state == "forbidden" and (not isinstance(reason, str) or not reason.strip() or "local/" in reason):
+        fail(f"case manifest {slug} requires a public reason why its promotion is forbidden")
+    return state, reason
+
+
 def read_manifest(lab_root: Path, slug: str) -> tuple[Path, bytes, dict[str, object]]:
     slug = require_slug(slug, "case slug")
     cases_dir = lab_root / "cases"
@@ -506,8 +519,8 @@ def read_manifest(lab_root: Path, slug: str) -> tuple[Path, bytes, dict[str, obj
     manifest_path = case_dir / "case.toml"
     manifest_bytes = require_regular_file(manifest_path, "case manifest")
     manifest = parse_toml(manifest_bytes, f"case manifest {slug}")
-    if manifest.get("schema") != 2:
-        fail(f"unsupported case manifest schema (expected 2): {slug}")
+    if manifest.get("schema") != 3:
+        fail(f"unsupported case manifest schema (expected 3): {slug}")
     unknown = set(manifest) - CASE_FIELDS
     if unknown:
         fail(f"case manifest {slug} has unsupported fields: {sorted(unknown)}")
@@ -516,6 +529,7 @@ def read_manifest(lab_root: Path, slug: str) -> tuple[Path, bytes, dict[str, obj
     title = manifest.get("title")
     if not isinstance(title, str) or not title.strip():
         fail(f"case manifest {slug} requires a title")
+    promotion(manifest, slug)
     return manifest_path, manifest_bytes, manifest
 
 

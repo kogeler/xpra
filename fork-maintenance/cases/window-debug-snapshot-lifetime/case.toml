@@ -1,8 +1,11 @@
-schema = 2
+schema = 3
 slug = "window-debug-snapshot-lifetime"
 kind = "production"
 title = "Capture debug snapshots only from currently available window buffers"
 dependencies = []
+
+[upstream]
+promotion = "allowed"
 
 [tests]
 list = [

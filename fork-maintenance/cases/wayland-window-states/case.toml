@@ -1,8 +1,11 @@
-schema = 2
+schema = 3
 slug = "wayland-window-states"
 kind = "production"
 title = "Tell Wayland applications the state of their windows"
 dependencies = []
+
+[upstream]
+promotion = "allowed"
 
 [tests]
 list = [

@@ -1,8 +1,11 @@
-schema = 2
+schema = 3
 slug = "wayland-damage-window-coordinates"
 kind = "production"
 title = "Report Wayland damage in window coordinates"
 dependencies = []
+
+[upstream]
+promotion = "allowed"
 
 [tests]
 list = [

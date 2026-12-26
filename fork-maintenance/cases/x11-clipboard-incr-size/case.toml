@@ -1,8 +1,11 @@
-schema = 2
+schema = 3
 slug = "x11-clipboard-incr-size"
 kind = "production"
 title = "Accept incremental selection transfers without a size"
 dependencies = []
+
+[upstream]
+promotion = "allowed"
 
 [tests]
 list = [

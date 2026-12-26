@@ -1,8 +1,12 @@
-schema = 2
+schema = 3
 slug = "ssh-tunnel-close-owner"
 kind = "production"
 title = "Collect the owned SSH tunnel process when its transport closes"
 dependencies = []
+
+[upstream]
+promotion = "forbidden"
+reason = "No visible effect outside a container without a reaping init, and upstream chose another design in 55d197dd07"
 
 [tests]
 list = [

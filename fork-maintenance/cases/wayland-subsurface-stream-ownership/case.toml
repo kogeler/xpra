@@ -1,8 +1,11 @@
-schema = 2
+schema = 3
 slug = "wayland-subsurface-stream-ownership"
 kind = "production"
 title = "Compose Wayland subsurfaces into their toplevel"
 dependencies = []
+
+[upstream]
+promotion = "allowed"
 
 [tests]
 list = [

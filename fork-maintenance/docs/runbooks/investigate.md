@@ -47,7 +47,7 @@ Use a behavior-based lowercase slug:
 make -C fork-maintenance case-new CASE=short-behavior-name
 ```
 
-`case-new` only creates `cases/<slug>/` with a schema-2 manifest template and
+`case-new` only creates `cases/<slug>/` with a schema-3 manifest template and
 the README skeleton. Complete its kind, title, dependencies, focused tests,
 required gates, and README. Apply the mandatory
 [case documentation standard](case-documentation.md) in this same pass,

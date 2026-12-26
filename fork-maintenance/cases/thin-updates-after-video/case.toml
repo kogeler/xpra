@@ -1,8 +1,11 @@
-schema = 2
+schema = 3
 slug = "thin-updates-after-video"
 kind = "production"
 title = "Send updates thinner than the video mask"
 dependencies = []
+
+[upstream]
+promotion = "allowed"
 
 [tests]
 list = [

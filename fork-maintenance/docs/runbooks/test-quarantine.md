@@ -45,7 +45,7 @@ exception to "a case directory exists if and only if its commit exists" in
 
 - no `Fork-Case: upstream-test-quarantine` commit exists in `develop`, so the
   case is not part of the stack series;
-- `case.toml` keeps schema 2, the reserved slug and kind, a meaningful title,
+- `case.toml` keeps schema 3, the reserved slug and kind, a meaningful title,
   and empty `dependencies`;
 - it retains `[tests]`, `[quarantine]`, `[quarantine.gates]` and `[evidence]`,
   with an empty `tests.list`, empty `quarantine.modules`, all three empty

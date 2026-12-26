@@ -1,8 +1,11 @@
-schema = 2
+schema = 3
 slug = "scaled-rgb-updates"
 kind = "production"
 title = "Accept scaled rgb updates"
 dependencies = []
+
+[upstream]
+promotion = "allowed"
 
 [tests]
 list = [

@@ -1,8 +1,11 @@
-schema = 2
+schema = 3
 slug = "wayland-client-layout-lists"
 kind = "production"
 title = "Keep the layouts of every client in the Wayland keymap"
 dependencies = []
+
+[upstream]
+promotion = "allowed"
 
 [tests]
 list = [

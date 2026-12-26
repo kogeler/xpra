@@ -1,8 +1,11 @@
-schema = 2
+schema = 3
 slug = "wayland-pointer-surface-target"
 kind = "production"
 title = "Send pointer events to the Wayland surface under the pointer"
 dependencies = []
+
+[upstream]
+promotion = "allowed"
 
 [tests]
 list = [

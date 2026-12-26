@@ -59,8 +59,9 @@ def load(lab: Path, name: str) -> selection.Selection:
 
 def case_manifest(slug: str, *, tests: str = '"full"', gates: str = "", dependencies: str = "[]") -> str:
     return (
-        f'schema = 2\nslug = "{slug}"\nkind = "production"\ntitle = "Case {slug}"\n'
-        f"dependencies = {dependencies}\n\n[tests]\nlist = [{tests}]\n\n"
+        f'schema = 3\nslug = "{slug}"\nkind = "production"\ntitle = "Case {slug}"\n'
+        f'dependencies = {dependencies}\n\n[upstream]\npromotion = "allowed"\n\n'
+        f"[tests]\nlist = [{tests}]\n\n"
         f"[evidence]\nrequired_gates = [{gates}]\n"
     )
 
@@ -105,6 +106,18 @@ class CaseSnapshotSelectionTest(unittest.TestCase):
             ("tests/probe_test.py",),
         )
         self.assertEqual(selected.cases[0].commit, FAKE_SHA)
+
+    def test_promotion_is_explicit_and_a_refusal_has_a_public_reason(self) -> None:
+        manifest = self.directory / "case.toml"
+        original = manifest.read_text(encoding="utf-8")
+        line = 'promotion = "allowed"\n'
+        for text in ("", 'promotion = "maybe"\n', 'promotion = "forbidden"\n', line + 'reason = "why"\n',
+                     'promotion = "forbidden"\nreason = " "\n', 'promotion = "forbidden"\nreason = "see local/plan.md"\n'):
+            with self.subTest(text=text), self.assertRaisesRegex(selection.SelectionError, "promotion"):
+                manifest.write_text(original.replace(line, text), encoding="utf-8")
+                load(self.lab, "cases/probe")
+        manifest.write_text(original.replace(line, 'promotion = "forbidden"\nreason = "why"\n'), encoding="utf-8")
+        self.assertEqual(load(self.lab, "cases/probe").subjects, ("probe",))
 
     def test_unknown_or_removed_manifest_fields_are_rejected(self) -> None:
         for field in ('patch_sha256 = "x"', "paths = []", 'commit_subject = "x"', "draft = true"):
@@ -646,11 +659,15 @@ class QuarantineSelectionTest(unittest.TestCase):
         (self.directory / "case.toml").write_text(
             "\n".join(
                 (
-                    "schema = 2",
+                    "schema = 3",
                     'slug = "upstream-test-quarantine"',
                     'kind = "test-quarantine"',
                     'title = "Quarantine failing upstream test modules"',
                     "dependencies = []",
+                    "",
+                    "[upstream]",
+                    'promotion = "forbidden"',
+                    'reason = "Not a product change"',
                     "",
                     "[tests]",
                     "list = [",
@@ -741,14 +758,14 @@ class QuarantineSelectionTest(unittest.TestCase):
         with self.assertRaisesRegex(selection.SelectionError, "inactive test-quarantine case"):
             load(self.lab, "cases/upstream-test-quarantine")
 
-    def test_old_schema_one_manifest_is_rejected(self) -> None:
+    def test_old_schema_two_manifest_is_rejected(self) -> None:
         manifest = self.directory / "case.toml"
         manifest.write_text(
-            manifest.read_text(encoding="utf-8").replace("schema = 2", "schema = 1", 1)
+            manifest.read_text(encoding="utf-8").replace("schema = 3", "schema = 2", 1)
             + 'patch_sha256 = "x"\n',
             encoding="utf-8",
         )
-        with self.assertRaisesRegex(selection.SelectionError, "expected 2"):
+        with self.assertRaisesRegex(selection.SelectionError, "expected 3"):
             load(self.lab, "cases/upstream-test-quarantine")
 
     def test_the_reserved_quarantine_slug_cannot_become_production(self) -> None:

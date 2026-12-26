@@ -72,15 +72,18 @@ attribute a downstream-created file to an upstream maintainer.
 
 ## Case manifest
 
-`cases/<slug>/case.toml` uses schema 2. Everything that can be derived from the
+`cases/<slug>/case.toml` uses schema 3. Everything that can be derived from the
 commit (subject, patch digest, touched paths) is not stored:
 
 ```toml
-schema = 2
+schema = 3
 slug = "<slug>"
 kind = "production"            # or "test-quarantine" for the one duty case
 title = "<one-line description>"
 dependencies = []              # slugs whose commits must precede this one
+
+[upstream]
+promotion = "allowed"          # or "forbidden", then with reason = "<why>"
 
 [tests]
 list = ["unit.<module>_test", "focused", "full", "full-cython", "full-no-compat"]
@@ -88,6 +91,13 @@ list = ["unit.<module>_test", "focused", "full", "full-cython", "full-no-compat"
 [evidence]
 required_gates = ["live-rgb", "live-h264", ...]   # the ten live gates
 ```
+
+`promotion` says whether the case may be offered to upstream at all. It is
+`forbidden` when the maintainer declined it, when the defect belongs to another
+library, or when it is no change of the product; `reason` then says why, in
+words which can be published. `allowed` authorizes nothing: an offer is made
+only on the command of the operator, after `case-promotable CASE=<slug>` has
+passed. A case which may be offered cannot depend on one which may not.
 
 `stacks/develop.toml` (schema 2) keeps only the stack-level `[tests]` list; the
 stack's case series is the order of the case commits in `develop`.
@@ -149,7 +159,7 @@ git -c commit.gpgsign=false commit -m "<subject>" -m "<body>" \
 make -C fork-maintenance case-check CASE=<slug>
 ```
 
-`case-new` only creates the directory with a schema-2 manifest template and the
+`case-new` only creates the directory with a schema-3 manifest template and the
 README skeleton required by [`case-documentation.md`](case-documentation.md).
 
 ### Retire a case
@@ -180,7 +190,7 @@ case directories in the same change.
 
 | Target | Proves |
 | --- | --- |
-| `case-check CASE=<slug>` | Manifest schema 2 is valid; exactly one commit carries the trailer; it touches only product paths (the quarantine commit exactly the files of its `quarantine.modules`); cherry-picked onto the upstream base after its declared dependency closure it merges without a conflict and is neither already present nor ambiguous; reverting it from `HEAD` is conflict-free. It reports the cases that depend on it. |
+| `case-check CASE=<slug>` | Manifest schema 3 is valid; exactly one commit carries the trailer; it touches only product paths (the quarantine commit exactly the files of its `quarantine.modules`); cherry-picked onto the upstream base after its declared dependency closure it merges without a conflict and is neither already present nor ambiguous; reverting it from `HEAD` is conflict-free. It reports the cases that depend on it. |
 | `stack-check STACK=develop` | Every case commit resolves in order on the upstream base, and base plus all case diffs reproduces exactly the product tree of `HEAD`. |
 | `develop-check` | Clean tree (so uncommitted control work, for example a new or removed case directory, must be committed first; until then the handoff reports `develop-check` as outstanding); every fork commit is a valid control or case commit; no merges and no pending fixups; no stored `fix.patch`; case directories and case commits correspond one to one (the inactive `upstream-test-quarantine` directory excepted); dependencies precede their consumers; every `case-check`, `stack-check` and `ci-layout-check`. |
 
