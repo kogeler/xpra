@@ -70,7 +70,12 @@ CONTROL_PATHS = ("AGENTS.md", ".gitignore", ".github", "fork-maintenance")
 CONTEXT_FILES = ("Containerfile", "fetch.sh", "uv-requirements.txt", "pyproject.toml", "uv.lock", "dependencies.sh",
                  "libraries.sh")
 CONTEXT_DIRECTORIES = ("bundle", "pkgconfig")
-MAX_OUTPUT_BYTES = 1024 * 1024 * 1024
+# compiled code of this build, and the login libraries which need another server or a key in real use:
+EXTRA_UNIT_MODULES = (
+    "unit.auth.auth_fido2_test", "unit.auth.auth_handlers_test", "unit.auth.auth_keycloak_test", "unit.auth.auth_oauth_test",
+    "unit.codecs.argb_test", "unit.codecs.csc_colorspace_test", "unit.codecs.rgb_transform_test",
+    "unit.server.window.video_compress_test", "unit.wayland.window_test",
+)
 EXPECTED_ERRORS = (background_job.BackgroundJobError, container_payload.PayloadError, contrib.ContribError,
                    podman_policy.PodmanPolicyError, OSError, ValueError, KeyError, tarfile.TarError)
 
@@ -574,14 +579,12 @@ def live_input(args: argparse.Namespace) -> int:
     """Hand one accepted executable to the live suite, if it is the product which the suite is about to test."""
     payload, directory = load_build(args.name)
     build, current = payload["build"], source_identity()
-    if build["distro"] != args.distro:
-        raise JobError(f"{args.name} is for {build['distro']}, not for {args.distro}")
     if build["base_commit"] != args.source or build["product_tree_sha256"] != current["product_tree_sha256"]:
         raise JobError(f"{args.name} was not built from the current product; build HEAD again")
     args.destination.mkdir(mode=0o700)
     for name in (build["executable"], "manifest.json"):
         shutil.copy(directory / name, args.destination / name)
-    (args.destination / "apt-packages.txt").write_text("\n".join(runtime_packages(args.distro, args.role)) + "\n", encoding="utf-8")
+    (args.destination / "apt-packages.txt").write_text("\n".join(runtime_packages(build["distro"], args.role)) + "\n", encoding="utf-8")
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     print(json.dumps({
         "schema": 2, "run": args.name, "source_commit": args.source, "selection_sha256": args.selection_sha256,
@@ -595,8 +598,8 @@ def live_input(args: argparse.Namespace) -> int:
 
 
 def unit_modules() -> list[str]:
-    """The unit tests which production cases name, and those of QUIC."""
-    modules: set[str] = set()
+    """The unit tests which production cases name, those of QUIC, and of what only this build brings along."""
+    modules = set(EXTRA_UNIT_MODULES)
     for path in sorted((MAINTENANCE_ROOT / "cases").glob("*/case.toml")):
         manifest = tomllib.loads(path.read_text(encoding="utf-8"))
         if manifest["kind"] == "production":
@@ -782,7 +785,7 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("document").set_defaults(handler=document)
     live = commands.add_parser("live-input")
     live.add_argument("name")
-    for name in ("--role", "--distro", "--source", "--selection-sha256"):
+    for name in ("--role", "--source", "--selection-sha256"):
         live.add_argument(name, required=True)
     live.add_argument("--destination", type=Path, required=True)
     live.set_defaults(handler=live_input)

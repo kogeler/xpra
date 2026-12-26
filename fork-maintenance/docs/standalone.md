@@ -39,11 +39,11 @@ If the home directory is mounted without the permission to run programs
 Ubuntu 26.04, everything:
 
 ```bash
-sudo apt-get install --no-install-recommends ca-certificates cups-client cups-daemon \
-  cups-filters dbus-x11 gir1.2-gst-plugins-base-1.0 gir1.2-gstreamer-1.0 gir1.2-gtk-3.0 \
-  gir1.2-ibus-1.0 gir1.2-rsvg-2.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-  gstreamer1.0-pulseaudio ibus libaom3 libavif16 libdav1d7 libde265-0 libgirepository-2.0-0 \
-  libgles2 liblz4-1 libopenh264-8 libopenjph0.26 libpipewire-0.3-0t64 libqrencode4 libturbojpeg0 \
+sudo apt-get install --no-install-recommends ca-certificates cups cups-client cups-filters \
+  dbus-x11 gir1.2-gst-plugins-base-1.0 gir1.2-gstreamer-1.0 gir1.2-gtk-3.0 gir1.2-ibus-1.0 \
+  gir1.2-rsvg-2.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio \
+  gstreamer1.0-tools ibus libaom3 libavif16 libdav1d7 libde265-0 libgirepository-2.0-0 libgles2 \
+  liblz4-1 libopenh264-8 libopenjph0.26 libpipewire-0.3-0t64 libqrencode4 libturbojpeg0 \
   libva-drm2 libvpl2 libvpx12 libwayland-server0 libwebpdemux2 libwebpmux3 libx264-165 \
   libxkbfile1 libxpresent1 libxres1 libxtst6 libyuv0 mesa-va-drivers openssh-server openssl \
   pulseaudio pulseaudio-utils x11-xkb-utils xauth xkb-data xserver-xorg-core \
@@ -62,11 +62,11 @@ sudo apt-get install --no-install-recommends ca-certificates dbus-x11 gir1.2-gtk
 Debian 13, everything:
 
 ```bash
-sudo apt-get install --no-install-recommends ca-certificates cups-client cups-daemon \
-  cups-filters dbus-x11 gir1.2-gst-plugins-base-1.0 gir1.2-gstreamer-1.0 gir1.2-gtk-3.0 \
-  gir1.2-ibus-1.0 gir1.2-rsvg-2.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-  gstreamer1.0-pulseaudio ibus libaom3 libavif16 libdav1d7 libde265-0 libgirepository-2.0-0 \
-  libgles2 liblz4-1 libopenh264-8 libopenjph0.21 libpipewire-0.3-0t64 libqrencode4 libturbojpeg0 \
+sudo apt-get install --no-install-recommends ca-certificates cups cups-client cups-filters \
+  dbus-x11 gir1.2-gst-plugins-base-1.0 gir1.2-gstreamer-1.0 gir1.2-gtk-3.0 gir1.2-ibus-1.0 \
+  gir1.2-rsvg-2.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio \
+  gstreamer1.0-tools ibus libaom3 libavif16 libdav1d7 libde265-0 libgirepository-2.0-0 libgles2 \
+  liblz4-1 libopenh264-8 libopenjph0.21 libpipewire-0.3-0t64 libqrencode4 libturbojpeg0 \
   libva-drm2 libvpl2 libvpx9 libwayland-server0 libwebpdemux2 libwebpmux3 libx264-164 \
   libxkbfile1 libxpresent1 libxres1 libxtst6 libyuv0 mesa-va-drivers openssh-server openssl \
   pulseaudio pulseaudio-utils x11-xkb-utils xauth xkb-data xserver-xorg-core \
@@ -95,9 +95,9 @@ sudo apt-get install --no-install-recommends ca-certificates dbus-x11 gir1.2-gtk
 | Capture of a Wayland screen: `libpipewire-0.3-0t64` | no shadow server through PipeWire |
 | QR codes: `libqrencode4` | no QR codes |
 | SSH: `openssh-server` | no connections through SSH |
-| Sound: `gir1.2-gst-plugins-base-1.0`, `gir1.2-gstreamer-1.0`, `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`, `gstreamer1.0-pulseaudio` | no sound |
+| Sound: `gir1.2-gst-plugins-base-1.0`, `gir1.2-gstreamer-1.0`, `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`, `gstreamer1.0-pulseaudio`, `gstreamer1.0-tools` | no sound |
 | Sound server of the session: `pulseaudio`, `pulseaudio-utils` | no sound |
-| Printing: `cups-daemon`, `cups-client`, `cups-filters` | no printing |
+| Printing: `cups`, `cups-client`, `cups-filters` | no printing |
 | Input methods: `gir1.2-ibus-1.0`, `ibus` | no input methods in the session |
 | SVG icons: `gir1.2-rsvg-2.0` | SVG icons of menus and windows are not converted |
 
@@ -109,10 +109,11 @@ Ubuntu 26.04, everything:
 sudo apt-get install --no-install-recommends ca-certificates gir1.2-ayatanaappindicator3-0.1 \
   gir1.2-gst-plugins-base-1.0 gir1.2-gstreamer-1.0 gir1.2-gtk-3.0 gir1.2-nm-1.0 \
   gir1.2-notify-0.7 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio \
-  libaom3 libavif16 libdav1d7 libde265-0 libegl1 libgirepository-2.0-0 libgl1 libgl1-mesa-dri \
-  libglx-mesa0 liblz4-1 libopenh264-8 libopenjph0.26 libpipewire-0.3-0t64 libqrencode4 \
-  libturbojpeg0 libva-drm2 libvpl2 libvpx12 libwebpdemux2 libwebpmux3 libx264-165 libxkbfile1 \
-  libxpresent1 libxres1 libxtst6 libyuv0 mesa-va-drivers openssh-client sshpass xdg-utils
+  gstreamer1.0-tools libaom3 libavif16 libdav1d7 libde265-0 libegl1 libgirepository-2.0-0 libgl1 \
+  libgl1-mesa-dri libglx-mesa0 liblz4-1 libopenh264-8 libopenjph0.26 libpipewire-0.3-0t64 \
+  libqrencode4 libturbojpeg0 libva-drm2 libvpl2 libvpx12 libwebpdemux2 libwebpmux3 libx264-165 \
+  libxkbfile1 libxpresent1 libxres1 libxtst6 libyuv0 mesa-va-drivers openssh-client sshpass \
+  xdg-utils
 ```
 
 Ubuntu 26.04, only what is required:
@@ -129,10 +130,11 @@ Debian 13, everything:
 sudo apt-get install --no-install-recommends ca-certificates gir1.2-ayatanaappindicator3-0.1 \
   gir1.2-gst-plugins-base-1.0 gir1.2-gstreamer-1.0 gir1.2-gtk-3.0 gir1.2-nm-1.0 \
   gir1.2-notify-0.7 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio \
-  libaom3 libavif16 libdav1d7 libde265-0 libegl1 libgirepository-2.0-0 libgl1 libgl1-mesa-dri \
-  libglx-mesa0 liblz4-1 libopenh264-8 libopenjph0.21 libpipewire-0.3-0t64 libqrencode4 \
-  libturbojpeg0 libva-drm2 libvpl2 libvpx9 libwebpdemux2 libwebpmux3 libx264-164 libxkbfile1 \
-  libxpresent1 libxres1 libxtst6 libyuv0 mesa-va-drivers openssh-client sshpass xdg-utils
+  gstreamer1.0-tools libaom3 libavif16 libdav1d7 libde265-0 libegl1 libgirepository-2.0-0 libgl1 \
+  libgl1-mesa-dri libglx-mesa0 liblz4-1 libopenh264-8 libopenjph0.21 libpipewire-0.3-0t64 \
+  libqrencode4 libturbojpeg0 libva-drm2 libvpl2 libvpx9 libwebpdemux2 libwebpmux3 libx264-164 \
+  libxkbfile1 libxpresent1 libxres1 libxtst6 libyuv0 mesa-va-drivers openssh-client sshpass \
+  xdg-utils
 ```
 
 Debian 13, only what is required:
@@ -155,7 +157,7 @@ sudo apt-get install --no-install-recommends ca-certificates gir1.2-gtk-3.0 libe
 | Capture of a Wayland screen: `libpipewire-0.3-0t64` | no shadow server through PipeWire |
 | QR codes: `libqrencode4` | no QR codes |
 | SSH: `openssh-client` | no connections through SSH |
-| Sound: `gir1.2-gst-plugins-base-1.0`, `gir1.2-gstreamer-1.0`, `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`, `gstreamer1.0-pulseaudio` | no sound |
+| Sound: `gir1.2-gst-plugins-base-1.0`, `gir1.2-gstreamer-1.0`, `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`, `gstreamer1.0-pulseaudio`, `gstreamer1.0-tools` | no sound |
 | Tray icon: `gir1.2-ayatanaappindicator3-0.1` | the tray icon may be missing |
 | Notifications: `gir1.2-notify-0.7` | notifications of the session are shown in a simpler way |
 | Opening links and files: `xdg-utils` | links and files which the server sends are not opened |
@@ -216,6 +218,46 @@ xpra start :100 --start=xterm --bind-tcp=127.0.0.1:14500 --html=on
 ```bash
 xpra start --backend=wayland --start=some-wayland-program
 ```
+
+### A session after every login
+
+A user service starts the session, without root. Create
+`~/.config/systemd/user/xpra.service`:
+
+```ini
+[Service]
+ExecStart=%h/bin/xpra seamless :100 --daemon=no --start=xterm
+
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user enable --now xpra.service
+```
+
+`loginctl enable-linger` starts it with the computer, before a login.
+
+### Printing on the printers of the client
+
+Programs of the session print through the CUPS of the server, and CUPS accepts
+only a backend which belongs to root. This is the one file which an
+administrator has to add, once, and only for printing. It gives up its rights at
+once and starts your own file as you. Put your name and the place of the file
+into it:
+
+```bash
+sudo tee /usr/lib/cups/backend/xpraforwarder > /dev/null <<'END'
+#!/bin/sh
+[ $# = 0 ] && { echo 'direct xpraforwarder "Unknown" "Printer of an Xpra client"'; exit; }
+[ $# = 6 ] && exec < "$6"
+exec runuser -u USER -- env HOME=/home/USER SCIE_BOOT=cups-backend /home/USER/bin/xpra "$1" "$2" "$3" "$4" "$5"
+END
+sudo chmod 0700 /usr/lib/cups/backend/xpraforwarder
+sudo usermod -aG lpadmin USER
+```
+
+Then use `--printing=yes` on both sides.
 
 ## Settings
 

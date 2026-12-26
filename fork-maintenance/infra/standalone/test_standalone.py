@@ -286,7 +286,7 @@ class CacheTest(unittest.TestCase):
         python = self.current / "xpra.tar.gz/python/bin/python3.14"
         script = (f"import sys; sys.executable = {str(python)!r}; "
                   f"exec(open({str(ROOT / 'bundle/sitecustomize.py')!r}).read()); {code}")
-        environment = {**os.environ, **({"SCIE": "/x", "SCIE_ARGV0": "xpra"} if user else {})}
+        environment = {**os.environ, **({"SCIE": "/x", "SCIE_ARGV0": "xpra", "SCIE_BOOT": "cups-backend"} if user else {})}
         return subprocess.run([sys.executable, "-c", script], env=environment, check=True, text=True, capture_output=True).stdout
 
     def test_environment_and_prefix(self) -> None:
