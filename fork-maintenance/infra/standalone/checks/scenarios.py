@@ -292,7 +292,9 @@ def self_start(lab: Lab) -> None:
     """Every place where Xpra starts itself or one of its own scripts."""
     server = lab.machine("server", "server-tools")
     ready = "export XPRA_SOCKET_DIR=/run/user/1001/xpra; "
-    server.sh("mkdir -p /run/dbus && dbus-daemon --system --fork", root=True)  # every ordinary system has it
+    # every ordinary computer has a system bus:
+    server.sh("install -d -o lab /run/dbus", root=True)
+    server.sh("dbus-daemon --session --address=unix:path=/run/dbus/system_bus_socket --fork")
     # a browser of the system, which tells on which side it was started:
     server.sh("mkdir -p ~/browser && printf '#!/bin/sh\\necho \"${OPENED_BY:-application} $1\" > /tmp/opened.txt\\n' "
               "> ~/browser/xdg-open && chmod +x ~/browser/xdg-open && printf '#!/bin/sh\\nwhile [ ! -e /tmp/open-link ]; do "

@@ -105,7 +105,7 @@ AUTOMATION_SHELL := infra/live/start_hardware_fixture.sh infra/live/start_waylan
 	deb-start deb-status deb-logs deb-wait deb-collect deb-remove deb-abort \
 	standalone-start standalone-check standalone-compare standalone-status standalone-logs standalone-wait \
 	standalone-collect standalone-remove standalone-abort standalone-local standalone-lock \
-	standalone-lock-upgrade standalone-outdated standalone-build-check
+	standalone-lock-upgrade standalone-outdated standalone-build-check standalone-document
 
 help:
 	@printf '%s\n' \
@@ -208,7 +208,9 @@ help:
 		'make -C fork-maintenance standalone-outdated' \
 		'    Name what is older than its newest release and what has known vulnerabilities (uses the network)' \
 		'make -C fork-maintenance standalone-lock standalone-lock-upgrade' \
-		'    Write uv.lock again after a change of pyproject.toml, or with the newest versions'
+		'    Write uv.lock again after a change of pyproject.toml, or with the newest versions' \
+		'make -C fork-maintenance standalone-document' \
+		'    Write the APT packages of distros.toml into docs/standalone.md'
 
 check: dev-venv-check artifact-boundary ci-layout-check
 	@$(PYTHON) -m py_compile $(AUTOMATION_PYTHON)
@@ -591,6 +593,9 @@ standalone-lock:
 
 standalone-lock-upgrade:
 	@$(STANDALONE_JOB) lock --upgrade
+
+standalone-document:
+	@$(STANDALONE_JOB) document
 
 standalone-outdated:
 	@$(PYTHON) $(STANDALONE)/outdated.py
