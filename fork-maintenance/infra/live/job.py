@@ -101,6 +101,7 @@ HARNESS_INPUTS = (
     SELECTION_TOOL,
     DEB_JOB,
     TOOLS_ROOT / "package_version.py",
+    TOOLS_ROOT / "dev_environment.py",
     TOOLS_ROOT / "contrib.py",
     BACKGROUND_SUPERVISOR,
     PAYLOAD_HELPER,

@@ -6229,6 +6229,20 @@ class LiveTransportProfileTest(unittest.TestCase):
         self.assertIn(live_run.NETWORK_PROFILES_CONFIG, harness)
         self.assertIn(live_run.LIVE_CLI_CONFIG, harness)
 
+    def test_the_frozen_harness_starts_without_the_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw) / "harness"
+            for source in live_run.HARNESS_INPUTS:
+                target = root / source.relative_to(live_run.MAINTENANCE_ROOT)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, target)
+            for name in ("run.py", "job.py"):
+                with self.subTest(name=name):
+                    environment = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+                    result = subprocess.run([sys.executable, str(root / "infra/live" / name), "--help"], cwd=raw, check=False, env=environment,
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr[-1000:])
+
     def test_clipboard_command_publication_is_atomic_and_no_replace(self) -> None:
         with patch.object(live_run, "podman_exec") as podman_exec:
             live_run.write_clipboard_command(
