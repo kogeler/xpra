@@ -224,6 +224,12 @@ packages = ["gir1.2-notify-0.7"]
 without = "notifications of the session are shown in a simpler way"
 
 [[runtime]]
+purpose = "Opening links and files"
+roles = ["client"]
+packages = ["xdg-utils"]
+without = "links and files which the server sends are not opened"
+
+[[runtime]]
 purpose = "State of the network"
 roles = ["client"]
 packages = ["gir1.2-nm-1.0"]

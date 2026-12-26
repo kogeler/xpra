@@ -72,9 +72,10 @@ statistics do not change.
 
 ## Regression design and clean control
 
-`test_connection_snapshots` measures one round trip and passes the description of
-the connection to the check which the receiver uses. On the clean source it
-reports the unsupported type.
+`test_connection_snapshots` measures one round trip and passes the statistics of the
+connection to the check which the receiver uses. On the clean source it
+reports the unsupported type. The idle timeout is only covered by the
+scenarios: the connection of this test has no complete configuration.
 
 ## Durable live or package boundary
 
