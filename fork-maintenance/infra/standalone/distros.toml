@@ -62,7 +62,8 @@ gst_python = { url = "https://gstreamer.freedesktop.org/src/gst-python/gst-pytho
 # What a user installs with APT. A package is required when Xpra does not work
 # without it; `without` says what an optional one is for. `brings_python` marks
 # packages which depend on the Python of the system: they stay out of the clean
-# systems of the checks, which prove that Xpra does not need it.
+# systems of the checks, which prove that Xpra does not need it. `probe` fails
+# without the packages and passes with them.
 [[runtime]]
 purpose = "TLS certificates"
 roles = ["server", "client"]
@@ -117,12 +118,14 @@ purpose = "Wayland server"
 roles = ["server"]
 packages = ["libgles2", "libwayland-server0"]
 without = "no Wayland server"
+probe = "python: import xpra.wayland.server.compositor"
 
 [[runtime]]
 purpose = "Hardware video"
 roles = ["server", "client"]
 packages = ["libva-drm2", "libvpl2", "mesa-va-drivers"]
 without = "video is encoded and decoded by the CPU"
+probe = "python: import xpra.codecs.libva.encoder, xpra.codecs.libva.decoder, xpra.codecs.vpl.encoder, glob; assert glob.glob('/usr/lib/x86_64-linux-gnu/dri/*_drv_video.so')"
 
 [[runtime]]
 purpose = "H.264 in software"
@@ -130,6 +133,7 @@ roles = ["server", "client"]
 packages = ["libopenh264-8"]
 only = { "ubuntu-26.04" = ["libx264-165"], "debian-13" = ["libx264-164"] }
 without = "no H.264 without a suitable GPU"
+probe = "python: import xpra.codecs.x264.encoder, xpra.codecs.openh264.decoder"
 
 [[runtime]]
 purpose = "VP8 and VP9"
@@ -137,18 +141,21 @@ roles = ["server", "client"]
 packages = []
 only = { "ubuntu-26.04" = ["libvpx12"], "debian-13" = ["libvpx9"] }
 without = "no VP8 and no VP9"
+probe = "python: import xpra.codecs.vpx.encoder, xpra.codecs.vpx.decoder"
 
 [[runtime]]
 purpose = "AV1 and AVIF"
 roles = ["server", "client"]
 packages = ["libaom3", "libavif16", "libdav1d7"]
 without = "no AV1 and no AVIF"
+probe = "python: import xpra.codecs.aom.decoder, xpra.codecs.dav1d.decoder, xpra.codecs.avif.encoder"
 
 [[runtime]]
 purpose = "HEVC in software"
 roles = ["server", "client"]
 packages = ["libde265-0"]
 without = "no HEVC"
+probe = "python: import xpra.codecs.de265.decoder"
 
 [[runtime]]
 purpose = "JPEG 2000 (HT)"
@@ -156,84 +163,98 @@ roles = ["server", "client"]
 packages = []
 only = { "ubuntu-26.04" = ["libopenjph0.26"], "debian-13" = ["libopenjph0.21"] }
 without = "no JPH"
+probe = "python: import xpra.codecs.jph.encoder, xpra.codecs.jph.decoder"
 
 [[runtime]]
 purpose = "Capture of a Wayland screen"
 roles = ["server", "client"]
 packages = ["libpipewire-0.3-0t64"]
 without = "no shadow server through PipeWire"
+probe = "python: import xpra.codecs.pipewire._native"
 
 [[runtime]]
 purpose = "QR codes"
 roles = ["server", "client"]
 packages = ["libqrencode4"]
 without = "no QR codes"
+probe = "python: import xpra.net.qrcode.qrencode"
 
 [[runtime]]
 purpose = "SSH"
 roles = ["server"]
 packages = ["openssh-server"]
 without = "no connections through SSH"
+probe = "shell: test -x /usr/sbin/sshd"
 
 [[runtime]]
 purpose = "SSH"
 roles = ["client"]
 packages = ["openssh-client"]
 without = "no connections through SSH"
+probe = "shell: command -v ssh"
 
 [[runtime]]
 purpose = "Sound"
 roles = ["server", "client"]
 packages = ["gir1.2-gst-plugins-base-1.0", "gir1.2-gstreamer-1.0", "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-pulseaudio"]
 without = "no sound"
+probe = "python: from xpra.gstreamer.common import import_gst; Gst = import_gst(); assert all(Gst.ElementFactory.find(name) for name in ('pulsesrc', 'opusenc', 'flacenc', 'appsink'))"
 
 [[runtime]]
 purpose = "Sound server of the session"
 roles = ["server"]
 packages = ["pulseaudio", "pulseaudio-utils"]
 without = "no sound"
+probe = "shell: command -v pulseaudio && command -v pactl"
 
 [[runtime]]
 purpose = "Printing"
 roles = ["server", "client"]
 packages = ["libcups2t64"]
 without = "no printing"
+probe = "python: import cups"
 
 [[runtime]]
 purpose = "Print server of the session"
 roles = ["server"]
 packages = ["cups-daemon", "cups-client", "cups-filters"]
 without = "no printing"
+probe = "shell: command -v lpadmin && ls /usr/sbin/cupsd /usr/lib/cups/filter/*pdf*"
 
 [[runtime]]
 purpose = "PAM and systemd"
 roles = ["server"]
 packages = ["libpam0g", "libsystemd0"]
 without = "no PAM login and no start through systemd"
+probe = "python: import xpra.platform.pam, xpra.platform.posix.sd_listen"
 
 [[runtime]]
 purpose = "Tray icon"
 roles = ["client"]
 packages = ["gir1.2-ayatanaappindicator3-0.1"]
 without = "the tray icon may be missing"
+probe = "python: import gi; gi.require_version('AyatanaAppIndicator3', '0.1'); from gi.repository import AyatanaAppIndicator3"
 
 [[runtime]]
 purpose = "Notifications"
 roles = ["client"]
 packages = ["gir1.2-notify-0.7"]
 without = "notifications of the session are shown in a simpler way"
+probe = "python: from xpra.os_util import gi_import; gi_import('Notify')"
 
 [[runtime]]
 purpose = "Opening links and files"
 roles = ["client"]
 packages = ["xdg-utils"]
 without = "links and files which the server sends are not opened"
+probe = "shell: command -v xdg-open"
 
 [[runtime]]
 purpose = "State of the network"
 roles = ["client"]
 packages = ["gir1.2-nm-1.0"]
 without = "the client does not know the kind of its network"
+probe = "python: from xpra.os_util import gi_import; gi_import('NM')"
 
 [[runtime]]
 purpose = "Input methods"
@@ -241,18 +262,21 @@ roles = ["server"]
 packages = ["gir1.2-ibus-1.0", "ibus"]
 brings_python = true
 without = "no input methods in the session"
+probe = "python: import shutil; from xpra.os_util import gi_import; gi_import('IBus'); assert shutil.which('ibus-daemon')"
 
 [[runtime]]
 purpose = "SVG icons"
 roles = ["server"]
 packages = ["gir1.2-rsvg-2.0"]
 without = "SVG icons of menus and windows are not converted"
+probe = "python: from xpra.os_util import gi_import; gi_import('Rsvg')"
 
 [[runtime]]
 purpose = "SSH with a password"
 roles = ["client"]
 packages = ["sshpass"]
 without = "the password of an SSH login is typed in the terminal"
+probe = "shell: command -v sshpass"
 
 # programs of the checks, which are not part of the documented packages
 [check]

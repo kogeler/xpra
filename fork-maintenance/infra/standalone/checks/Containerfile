@@ -14,6 +14,8 @@ RUN for name in fixture flood video; do gcc -O2 -Wall -Werror -o /check-$name /s
 
 FROM base AS clean
 ARG PACKAGES
+# some optional packages bring the Python of the system, the clean systems must not have it:
+ARG BRINGS_PYTHON=no
 # AppArmor of an Ubuntu 26.04 host applies its profile of `hostname` to the one in a rootless container as well,
 # where it cannot load its libraries, and the installation of ssl-cert (for cups-daemon) needs it:
 RUN printf '#!/bin/sh\ncat /etc/hostname\n' > /usr/local/bin/hostname && chmod 0755 /usr/local/bin/hostname \
@@ -21,7 +23,7 @@ RUN printf '#!/bin/sh\ncat /etc/hostname\n' > /usr/local/bin/hostname && chmod 0
 RUN test -n "${PACKAGES}" && apt-get install -qy --no-install-recommends --snapshot "${APT_SNAPSHOT}" ${PACKAGES}
 RUN useradd --create-home --uid 1001 --shell /bin/bash lab && install -d -o lab -g lab -m 0700 /run/user/1001 \
  && install -d -m 0755 /run/sshd \
- && ! command -v python3 && ! dpkg -l | grep -E 'python3|xpra'
+ && { test "${BRINGS_PYTHON}" = yes || { ! command -v python3 && ! dpkg -l | grep -q python3; }; } && ! dpkg -l | grep xpra
 # ~/bin is where a user puts a program without being root:
 ENV XDG_RUNTIME_DIR=/run/user/1001 PATH=/home/lab/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 USER lab

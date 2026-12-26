@@ -7,7 +7,7 @@ import re
 import subprocess
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -100,7 +100,8 @@ class Lab:
     """The containers, the network and the results of one scenario."""
 
     def __init__(self, run: str, scenario: str, build: dict[str, Any], executable: Path, output: Path,
-                 images: dict[str, str], unit_modules: tuple[str, ...] = ()) -> None:
+                 images: dict[str, str], unit_modules: tuple[str, ...] = (),
+                 runtime: Sequence[dict[str, Any]] = ()) -> None:
         self.run = run
         self.scenario = scenario
         self.build = build
@@ -108,6 +109,7 @@ class Lab:
         self.output = output
         self.images = images
         self.unit_modules = unit_modules
+        self.runtime = runtime
         self.results: list[dict[str, Any]] = []
         self.machines: list[Machine] = []
         self.network = ""

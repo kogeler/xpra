@@ -220,8 +220,9 @@ xpra start --backend=wayland --start=some-wayland-program
 
 ## Settings
 
-The defaults are inside of the file. Settings in `/etc/xpra/` and
-`~/.config/xpra/` are read after them and win.
+Your settings belong into `~/.config/xpra/xpra.conf`, which wins over the defaults
+inside of the file. `/etc/xpra/` belongs to an installed package of Xpra: it
+is read before those defaults, so it does not change them.
 
 ## What was checked
 
