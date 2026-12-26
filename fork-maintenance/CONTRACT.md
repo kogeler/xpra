@@ -343,7 +343,14 @@ Only these case commits exist, in this stack order:
 17. `wayland-window-states`;
 18. `early-window-video-decoders`;
 19. `wayland-client-layout-lists`;
-20. `window-encoder-registry-rebuild`.
+20. `window-encoder-registry-rebuild`;
+21. `python-own-interpreter`;
+22. `libexec-install-prefix`;
+23. `landlock-install-prefix`;
+24. `quic-info-floats`;
+25. `quic-logger-growth`;
+26. `top-curses-seccomp`;
+27. `top-window-list`.
 
 ## Stack contract
 

@@ -58,6 +58,10 @@ The log category `quic` works as before.
 No unit test: the defect is the growth of a real process. `unit.net.quic.listener_test`
 and `unit.net.quic.protocol_test` cover the listener and its configuration.
 
+The upstream test container has the `aioquic` of Ubuntu, which is older than Xpra
+accepts, and skips the QUIC modules. The scenario `unit` of the standalone checks runs
+them, with the versions which a user gets.
+
 ## Durable live or package boundary
 
 `quic-memory` of the standalone checks: an application repaints faster than a link of

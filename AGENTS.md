@@ -287,7 +287,14 @@ The currently retained active cases, in stack order, are:
 - `wayland-window-states`;
 - `early-window-video-decoders`;
 - `wayland-client-layout-lists`;
-- `window-encoder-registry-rebuild`.
+- `window-encoder-registry-rebuild`;
+- `python-own-interpreter`;
+- `libexec-install-prefix`;
+- `landlock-install-prefix`;
+- `quic-info-floats`;
+- `quic-logger-growth`;
+- `top-curses-seccomp`;
+- `top-window-list`.
 
 The quarantine duty case is currently active with one upstream module
 (`unit.auth.auth_email_test`, see its README), and
