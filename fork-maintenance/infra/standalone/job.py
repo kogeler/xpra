@@ -570,6 +570,30 @@ def load_build(name: str) -> tuple[dict[str, Any], Path]:
     return payload, directory
 
 
+def live_input(args: argparse.Namespace) -> int:
+    """Hand one accepted executable to the live suite, if it is the product which the suite is about to test."""
+    payload, directory = load_build(args.name)
+    build, current = payload["build"], source_identity()
+    if build["distro"] != args.distro:
+        raise JobError(f"{args.name} is for {build['distro']}, not for {args.distro}")
+    if build["base_commit"] != args.source or build["product_tree_sha256"] != current["product_tree_sha256"]:
+        raise JobError(f"{args.name} was not built from the current product; build HEAD again")
+    args.destination.mkdir(mode=0o700)
+    for name in (build["executable"], "manifest.json"):
+        shutil.copy(directory / name, args.destination / name)
+    (args.destination / "apt-packages.txt").write_text("\n".join(runtime_packages(args.distro, args.role)) + "\n", encoding="utf-8")
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    print(json.dumps({
+        "schema": 2, "run": args.name, "source_commit": args.source, "selection_sha256": args.selection_sha256,
+        **{key: build[key] for key in ("distro", "version", "commit", "base_commit", "product_tree_sha256", "executable")},
+        "archive_sha256": payload["sha256"], "manifest_sha256": payload["manifest_sha256"], "files": len(manifest["files"]),
+        # every compiled module, so that a loaded one can be compared:
+        "modules": {name: entry["sha256"] for name, entry in manifest["files"].items() if "/xpra/" in name
+                    and name.startswith("python/") and name.endswith((".so", ".py"))},
+    }, sort_keys=True))
+    return 0
+
+
 def unit_modules() -> list[str]:
     """The unit tests which production cases name, and those of QUIC."""
     modules: set[str] = set()
@@ -612,6 +636,11 @@ def check_images(distro: str, installed: str, context: Path, scenarios: list[str
             for role in ("server", "client"):
                 jobs.append(pool.submit(role_image, role, "clean", runtime_packages(distro, role, optional=False), f"{role}-required"))
                 jobs.append(pool.submit(role_image, role, "clean", runtime_packages(distro, role), f"{role}-all", "yes"))
+        if "html5" in scenarios:
+            debian = config["distro"]["debian-13"]
+            jobs.append(pool.submit(lambda: {"browser": build_image("clean", clean, {
+                "BASE_IMAGE": debian["image"], "APT_SNAPSHOT": debian["apt_snapshot"],
+                "PACKAGES": " ".join(config["check"]["browser_tools"])}, f"{IMAGE}-check:browser")}))
         if "unit" in scenarios:
             jobs.append(pool.submit(lambda: {"unit": build_image("", unit_context, {}, f"{IMAGE}-check:{distro}-unit")}))
         return {name: image for job in jobs for name, image in job.result().items()}
@@ -751,6 +780,12 @@ def parser() -> argparse.ArgumentParser:
     begin_check.add_argument("--only", default="", help="comma separated scenarios, for development")
     begin_check.set_defaults(handler=check)
     commands.add_parser("document").set_defaults(handler=document)
+    live = commands.add_parser("live-input")
+    live.add_argument("name")
+    for name in ("--role", "--distro", "--source", "--selection-sha256"):
+        live.add_argument(name, required=True)
+    live.add_argument("--destination", type=Path, required=True)
+    live.set_defaults(handler=live_input)
     relock = commands.add_parser("lock")
     relock.add_argument("--upgrade", action="store_true")
     relock.set_defaults(handler=lock)

@@ -51,6 +51,16 @@ def wait_for(what: str, test: Callable[[], Any], timeout: float = 20) -> Any:
     raise CheckError(f"timeout while waiting for {what}")
 
 
+# a container has no system bus, every ordinary computer does:
+NO_SYSTEM_BUS = re.compile(r"failed to initialize dbus cups event listener\nTraceback.*?FileNotFound: Failed to connect to socket "
+                           r"/run/dbus/system_bus_socket", re.S)
+
+
+def traceback_in(text: str) -> str:
+    text = NO_SYSTEM_BUS.sub("", text)
+    return text[text.find("Traceback"):][:900] if "Traceback" in text else ""
+
+
 class Machine:
     """One running container."""
 

@@ -128,6 +128,13 @@ without = "video is encoded and decoded by the CPU"
 probe = "python: import xpra.codecs.libva.encoder, xpra.codecs.libva.decoder, xpra.codecs.vpl.encoder, glob; assert glob.glob('/usr/lib/x86_64-linux-gnu/dri/*_drv_video.so')"
 
 [[runtime]]
+purpose = "Colours of video"
+roles = ["server", "client"]
+packages = ["libyuv0"]
+without = "no video, only pictures"
+probe = "python: import xpra.codecs.libyuv.converter"
+
+[[runtime]]
 purpose = "H.264 in software"
 roles = ["server", "client"]
 packages = ["libopenh264-8"]
@@ -209,24 +216,10 @@ probe = "shell: command -v pulseaudio && command -v pactl"
 
 [[runtime]]
 purpose = "Printing"
-roles = ["server", "client"]
-packages = ["libcups2t64"]
-without = "no printing"
-probe = "python: import cups"
-
-[[runtime]]
-purpose = "Print server of the session"
 roles = ["server"]
 packages = ["cups-daemon", "cups-client", "cups-filters"]
 without = "no printing"
 probe = "shell: command -v lpadmin && ls /usr/sbin/cupsd /usr/lib/cups/filter/*pdf*"
-
-[[runtime]]
-purpose = "PAM and systemd"
-roles = ["server"]
-packages = ["libpam0g", "libsystemd0"]
-without = "no PAM login and no start through systemd"
-probe = "python: import xpra.platform.pam, xpra.platform.posix.sd_listen"
 
 [[runtime]]
 purpose = "Tray icon"
@@ -286,5 +279,7 @@ tools = [
   # hardware video on a render node:
   "glmark2-wayland", "sway", "vainfo", "xwayland",
 ]
+# a browser for the HTML5 client, always on Debian:
+browser_tools = ["chromium", "netpbm", "x11-apps", "x11-utils", "xdotool", "xvfb"]
 # the unit tests of the cases run in the image which compiled Xpra:
 unit_tools = ["dbus-x11", "openssh-client", "openssl", "procps", "x11-utils", "x11-xkb-utils", "xauth", "xvfb"]

@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+# Copyright (C) 2026 kogeler
+"""Build both executables on the hosted runner, check them, and publish one release.
+
+The order makes an interrupted run harmless: a draft is filled and compared
+first, and only a complete one becomes public. Every release of this program
+carries a marker, and nothing without that marker is ever changed or deleted.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import job
+
+TAG_PREFIX = "standalone-"
+OWNER = "xpra-standalone-release"
+MARKER = "<!-- xpra-standalone-release: "
+KEEP = 3
+# these need a render node, which the hosted runner does not have:
+HARDWARE = ("hardware-x11", "hardware-wayland")
+Gh = Callable[..., str]
+
+
+class ReleaseError(RuntimeError):
+    """The release cannot be published, or was taken back."""
+
+
+def gh(*arguments: str) -> str:
+    result = subprocess.run(["gh", *arguments], check=False, capture_output=True, text=True)
+    if result.returncode:
+        raise ReleaseError(f"gh {' '.join(arguments[:3])} failed: {result.stderr.strip()[-1000:]}")
+    return result.stdout
+
+
+def marker(tag: str, commit: str, run_id: str) -> str:
+    return MARKER + json.dumps({"schema": 1, "owner": OWNER, "tag": tag, "commit": commit, "run_id": run_id}, sort_keys=True) + " -->"
+
+
+def read_marker(release: dict[str, Any]) -> dict[str, Any]:
+    """Our record of a release, or nothing if it is not ours."""
+    lines = [line for line in (release.get("body") or "").splitlines() if line.startswith(MARKER)]
+    if len(lines) != 1 or not lines[0].endswith(" -->"):
+        return {}
+    try:
+        record = json.loads(lines[0].removeprefix(MARKER).removesuffix(" -->"))
+    except ValueError:
+        return {}
+    if not isinstance(record, dict) or record.get("schema") != 1 or record.get("owner") != OWNER:
+        return {}
+    tag = record.get("tag", "")
+    return record if tag == release["tag_name"] and tag.startswith(TAG_PREFIX) else {}
+
+
+class GitHub:
+    """The few operations on releases which are needed here."""
+
+    def __init__(self, repository: str, run: Gh = gh) -> None:
+        self.api = f"repos/{repository}"
+        self.repository = repository
+        self.run = run
+
+    def releases(self) -> list[dict[str, Any]]:
+        return json.loads(self.run("api", "--paginate", "--slurp", f"{self.api}/releases?per_page=100"))
+
+    def all_releases(self) -> list[dict[str, Any]]:
+        return [release for page in self.releases() for release in page]
+
+    def tag_commit(self, tag: str) -> str:
+        found = json.loads(self.run("api", f"{self.api}/git/matching-refs/tags/{tag}"))
+        exact = [ref for ref in found if ref["ref"] == f"refs/tags/{tag}"]
+        return exact[0]["object"]["sha"] if exact else ""
+
+    def delete(self, release: dict[str, Any], commit: str) -> None:
+        """The tag goes first: if the second step fails, the release still tells what to finish."""
+        if self.tag_commit(release["tag_name"]) == commit:
+            self.run("api", "--method", "DELETE", f"{self.api}/git/refs/tags/{release['tag_name']}")
+        self.run("api", "--method", "DELETE", f"{self.api}/releases/{release['id']}")
+
+    def find(self, tag: str) -> dict[str, Any] | None:
+        found = [release for release in self.all_releases() if release["tag_name"] == tag]
+        if len(found) > 1:
+            raise ReleaseError(f"more than one release has the tag {tag}")
+        return found[0] if found else None
+
+
+def verify_assets(release: dict[str, Any], assets: list[Path]) -> None:
+    remote = {asset["name"]: (asset["size"], asset["digest"], asset["state"]) for asset in release["assets"]}
+    local = {path.name: (path.stat().st_size, "sha256:" + job.background_job.sha256_file(path), "uploaded") for path in assets}
+    if remote != local:
+        changed = sorted(name for name in remote.keys() | local.keys() if remote.get(name) != local.get(name))
+        raise ReleaseError(f"GitHub does not have the files which were built: {changed}")
+
+
+def publish(github: GitHub, *, tag: str, commit: str, title: str, notes: str, assets: list[Path], run_id: str) -> None:
+    if (previous := github.find(tag)) is not None:
+        # a draft of an earlier attempt of this same workflow run
+        if not previous["draft"] or read_marker(previous).get("run_id") != run_id:
+            raise ReleaseError(f"{tag} exists already; raise the number of the fork in tools/package_version.py")
+        github.delete(previous, commit)
+    if github.tag_commit(tag):
+        raise ReleaseError(f"the tag {tag} exists already")
+    body = assets[0].parent / "notes.md"
+    body.write_text(f"{notes}\n\n{marker(tag, commit, run_id)}\n", encoding="utf-8")
+    try:
+        github.run("release", "create", tag, "--repo", github.repository, "--draft", "--target", commit, "--title", title,
+                   "--notes-file", str(body), *map(str, assets))
+        draft = github.find(tag)
+        if draft is None or not draft["draft"] or read_marker(draft).get("commit") != commit:
+            raise ReleaseError("the draft is not what was created")
+        verify_assets(draft, assets)
+        github.run("release", "edit", tag, "--repo", github.repository, "--draft=false")
+        published = github.find(tag)
+        if published is None or published["draft"] or github.tag_commit(tag) != commit:
+            raise ReleaseError("the release is not public at the right commit")
+        verify_assets(published, assets)
+    except (ReleaseError, KeyError, ValueError) as error:
+        failed = github.find(tag)
+        if failed is not None and read_marker(failed).get("run_id") == run_id:
+            github.delete(failed, commit)
+            raise ReleaseError(f"{error}; the release was taken back") from error
+        raise
+
+
+def enforce_retention(github: GitHub, current: str) -> list[str]:
+    """Keep the newest releases of this program; the DEB releases and manual ones are not touched."""
+    ours = [release for release in github.all_releases() if not release["draft"] and read_marker(release)]
+    ours.sort(key=lambda release: release["published_at"], reverse=True)
+    if current not in [release["tag_name"] for release in ours[:KEEP]]:
+        raise ReleaseError("the new release is not among the newest ones")
+    for release in ours[KEEP:]:
+        github.delete(release, read_marker(release)["commit"])
+    return [release["tag_name"] for release in ours[KEEP:]]
+
+
+def collect_assets(builds: list[str], destination: Path) -> list[Path]:
+    destination.mkdir(mode=0o700)
+    assets = []
+    for name in builds:
+        payload, directory = job.load_build(name)
+        executable = destination / payload["build"]["executable"]
+        shutil.copy(directory / executable.name, executable)
+        manifest = destination / f"{executable.name}.manifest.json"
+        shutil.copy(directory / "manifest.json", manifest)
+        assets += [executable, manifest]
+    document = destination / "standalone.md"
+    shutil.copy(job.DOCUMENT, document)
+    assets.append(document)
+    sums = destination / "SHA256SUMS"
+    sums.write_text("".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in assets), encoding="utf-8")
+    return [*assets, sums]
+
+
+def release_notes(version: str, source: dict[str, Any]) -> str:
+    return f"""Xpra {version} as one executable file for Ubuntu 26.04 and Debian 13, amd64.
+
+Download the file for your system, make it executable and start it: there is nothing to install.
+`standalone.md` has the APT packages and examples, `SHA256SUMS` the checksums.
+
+Source: commit {source['commit']}, based on upstream {source['base_commit']}."""
+
+
+def run_job(command: str, name: str, *arguments: str) -> None:
+    program = [sys.executable, str(job.RUNNER_ROOT / "job.py")]
+    subprocess.run([*program, command, name, *arguments], check=True)
+    try:
+        subprocess.run([*program, "wait", name], check=True)
+    except subprocess.CalledProcessError as error:
+        subprocess.run([*program, "logs", name], check=False)
+        raise ReleaseError(f"{name} failed") from error
+    subprocess.run([*program, "remove", name], check=True)
+
+
+def build_and_check(prefix: str) -> list[str]:
+    sys.path.insert(0, str(job.CHECKS))
+    import scenarios
+
+    names = []
+    selected = ",".join(name for name in scenarios.SCENARIOS if name not in HARDWARE)
+    for distro in sorted(job.load_config()["distro"]):
+        name = f"{prefix}-{distro}"
+        run_job("start", name, "--distro", distro)
+        run_job("check", f"{name}-check", "--build", name, "--only", selected)
+        names.append(name)
+        # the images of one distribution fill most of the disk of the runner
+        subprocess.run(["podman", "image", "prune", "--all", "--force"], check=True)
+    return names
+
+
+def main() -> int:
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise ReleaseError("only the hosted workflow publishes")
+    run_id, attempt = os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"]
+    source = job.source_identity()
+    if source["commit"] != os.environ["GITHUB_SHA"]:
+        raise ReleaseError("the checkout is not the dispatched commit")
+    tag, github = TAG_PREFIX + source["version"], GitHub(os.environ["GITHUB_REPOSITORY"])
+    if (existing := github.find(tag)) is not None and not existing["draft"]:
+        raise ReleaseError(f"{tag} is published already; raise the number of the fork in tools/package_version.py")
+    builds = build_and_check(f"release-{run_id}-{attempt}")
+    assets = collect_assets(builds, job.STATE_ROOT / f"release-{run_id}-{attempt}-{int(time.time())}")
+    publish(github, tag=tag, commit=source["commit"], title=f"Xpra {source['version']}",
+            notes=release_notes(source["version"], source), assets=assets, run_id=run_id)
+    print(f"published {tag}; removed {', '.join(enforce_retention(github, tag)) or 'no older release'}")
+    return 0
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        raise SystemExit(main())
+    except (ReleaseError, job.JobError, *job.EXPECTED_ERRORS, subprocess.CalledProcessError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        raise SystemExit(2) from error

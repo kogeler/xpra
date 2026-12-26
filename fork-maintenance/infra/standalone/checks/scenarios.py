@@ -9,8 +9,9 @@ import re
 import time
 from pathlib import Path
 
+import features
 import lab as labs
-from lab import BUILD_VARIABLES, CACHE, PROGRAM, SOCKETS, CheckError, Lab, Machine, wait_for
+from lab import BUILD_VARIABLES, CACHE, PROGRAM, SOCKETS, CheckError, Lab, Machine, traceback_in, wait_for
 
 HERE = Path(__file__).resolve().parent
 DISPLAY = ":100"
@@ -116,7 +117,7 @@ def packages(lab: Lab) -> None:
     data = desktop.sh("base64 /usr/local/bin/check-fixture")
     server.sh("mkdir -p -m 700 /tmp/xs /tmp/xsessions; base64 -d > ~/bin/check-fixture; chmod +x ~/bin/check-fixture", stdin=data)
     server.background("server.log", f"xpra seamless :100 --daemon=no {' '.join(SOCKETS)} --sessions-dir=/tmp/xsessions "
-                      "--bind-tcp=0.0.0.0:14500 --start='sh -c \"exec check-fixture > /tmp/fixture.txt\"'")
+                      "--bind-tcp=0.0.0.0:14500 --start='sh -c \"exec /home/lab/bin/check-fixture > /tmp/fixture.txt\"'")
     lab.attempt("required packages: the server is ready", lambda: "xpra is ready" in server.log("server.log"), 30)
     client.background("client.log", "xpra attach tcp://server:14500/", "DISPLAY=desktop:50")
     if lab.attempt("required packages: the window appears", lambda: client_window(desktop, "check-fixture"), 25):
@@ -126,9 +127,8 @@ def packages(lab: Lab) -> None:
         lab.attempt("required packages: a key reaches the application", lambda: "key a" in server.sh("cat /tmp/fixture.txt"), 8)
         lab.attempt("required packages: the client shows the update", lambda: middle_pixel(desktop) not in ("", pixel), 8)
     for machine, name in ((server, "server.log"), (client, "client.log")):
-        text = machine.log(name)
-        lab.report(f"required packages: {name} has no traceback", "Traceback" not in text, text[text.find("Traceback"):][:900]
-                   if "Traceback" in text else "")
+        found = traceback_in(machine.log(name))
+        lab.report(f"required packages: {name} has no traceback", not found, found)
     for role, without in (("server", server), ("client", client)):
         complete = lab.machine(f"{role}-all", f"{role}-all")
         complete.sh("xpra --version")
@@ -278,9 +278,8 @@ def session(lab: Lab, transport: str, opengl: bool = False) -> None:
     left = server.sh(sockets, check=False) + client.sh(sockets, check=False)
     lab.report("no socket is left", not left, left)
     for machine, name in ((server, "server.log"), (client, "client1.log"), (client, "client2.log")):
-        text = machine.log(name)
-        lab.report(f"{name}: no traceback", "Traceback" not in text, text[text.find("Traceback"):][:900]
-                   if "Traceback" in text else "")
+        found = traceback_in(machine.log(name))
+        lab.report(f"{name}: no traceback", not found, found)
 
 
 def inspect_processes(lab: Lab, server: Machine, client: Machine) -> None:
@@ -512,6 +511,11 @@ SCENARIOS = {
     "quic": lambda lab: session(lab, "quic"),
     "quic-opengl": lambda lab: session(lab, "quic", opengl=True),
     "quic-memory": quic_memory,
+    "html5": features.html5,
+    "sound": features.sound,
+    "proxy": features.proxy,
+    "ssh-start": lambda lab: features.ssh_start(lab, ssh_login),
+    "logins": features.logins,
     "unit": unit,
     "hardware-x11": lambda lab: hardware(lab, "x11"),
     "hardware-wayland": lambda lab: hardware(lab, "wayland"),
