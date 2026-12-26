@@ -372,8 +372,13 @@ tag, and two asset sizes and SHA-256 digests. Candidates are ordered newest
 first by `published_at`, with the immutable release ID as a deterministic
 tie-breaker. The newest three are retained. Every older exact owned release is
 revalidated, then its exact unchanged tag is deleted and verified absent before
-its immutable release ID is deleted and verified absent. Drafts and unrelated
-or manual releases neither count toward the three nor become deletion targets.
+its immutable release ID is deleted and verified absent. GitHub turns a
+published release into a draft when its tag is deleted, so between these two
+steps the same release is accepted in either state. Drafts and unrelated or
+manual releases neither count toward the three nor become deletion targets,
+with one exception: a draft left by an interrupted deletion. It must match its
+transaction exactly, have a publication time older than the oldest of the three
+retained releases, and have no tag; the next retention pass deletes it.
 A malformed, changed, duplicate, or ambiguous marker-bearing release stops the
 transaction before further deletion.
 
