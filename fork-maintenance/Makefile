@@ -84,7 +84,7 @@ AUTOMATION_SHELL := infra/live/start_hardware_fixture.sh infra/live/start_waylan
 .PHONY: help check lint typecheck contributor-tests clean artifact-boundary doctor \
 	dev-venv dev-venv-check dev-venv-upgrade list repo-status repo-sync master-update develop-rebase objects-backfill \
 	patch-start-check isolated-start-check develop-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-deb-release \
-	case-list case-new case-show case-commit case-check case-drop develop-squash stack-check \
+	case-list case-new case-show case-commit case-check case-promotable case-drop develop-squash stack-check \
 	case-name-check stack-name-check selector-check optional-selector-check \
 	cycle-name-check cycle-clean-plan cycle-clean \
 	artifacts-clean-plan artifacts-clean artifacts-check artifact-tests \
@@ -130,7 +130,7 @@ help:
 		'make -s -C fork-maintenance case-commit CASE=name' \
 		'    Every case with its Fork-Case commit; show one; print only its SHA' \
 		'make -C fork-maintenance case-new CASE=short-behavior-name' \
-		'    Create a case directory (schema-2 manifest template, README skeleton)' \
+		'    Create a case directory (schema-3 manifest template, README skeleton)' \
 		'make -C fork-maintenance develop-squash' \
 		'    Fold pending fixup!/amend!/squash! commits into their case commits' \
 		'make -C fork-maintenance case-drop CASE=name' \
@@ -162,6 +162,8 @@ help:
 		'    Hosted manual workflow: build patched Ubuntu 26.04 and Debian 13 DEB tars and publish a release' \
 		'make -C fork-maintenance case-check CASE=name' \
 		'    One case commit applies alone on the base and can be removed from develop' \
+		'make -C fork-maintenance case-promotable CASE=name' \
+		'    Fail with the reason when the case must not be offered upstream' \
 		'make -C fork-maintenance stack-check STACK=develop' \
 		'    Every case commit resolves in order and base + cases reproduces develop' \
 		'make -C fork-maintenance test-start STACK=develop TARGET=focused RUN=unique-name' \
@@ -377,7 +379,7 @@ optional-selector-check:
 case-list:
 	@$(CONTRIB) case-list
 
-case-new case-show case-commit case-check case-drop: case-name-check
+case-new case-show case-commit case-check case-promotable case-drop: case-name-check
 	@$(CONTRIB) $@ "$${XPRA_FORK_CASE}"
 
 develop-squash:

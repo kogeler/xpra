@@ -50,7 +50,7 @@ binds every change of a case, also a small one made during testing.
 
 ## Layout
 
-- `cases/`: one documentation directory (schema-2 `case.toml`, `README.md`,
+- `cases/`: one documentation directory (schema-3 `case.toml`, `README.md`,
   optional local `tests/`) per case commit, plus the permanent test-only
   quarantine scaffold, whose commit exists only while justified upstream
   failures remain;
@@ -159,7 +159,7 @@ or temporary branch and never run `git worktree`.
 - every `case-check`, `stack-check STACK=develop`, and `ci-layout-check`;
 - an effective ignore boundary for `.artifacts/fork-maintenance/`.
 
-`case-check CASE=<slug>` proves one case: its schema-2 manifest is valid,
+`case-check CASE=<slug>` proves one case: its schema-3 manifest is valid,
 exactly one commit carries its trailer and touches only product paths, its diff
 applies to the upstream base on its own after its declared dependencies and is
 neither already present nor ambiguous, and reverting it from `HEAD` is
@@ -194,7 +194,7 @@ non-interactive `git rebase --autosquash` from the upstream base; the commits
 above the target are replayed, so their SHAs change. A conflict while squashing
 means the edit overlaps another case: the cases are not independent, which is
 resolved in the design, not by a merge. A new case starts with
-`case-new CASE=<slug>` (schema-2 manifest template and README skeleton only);
+`case-new CASE=<slug>` (schema-3 manifest template and README skeleton only);
 complete its documentation as control work, then create its one commit with
 the `Fork-Case: <slug>` trailer and run `case-check`. Retire a case with
 `case-drop CASE=<slug>` and remove its directory and every reference to the

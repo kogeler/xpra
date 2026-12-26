@@ -1167,6 +1167,39 @@ def manifest_dependencies(slug: str) -> tuple[str, ...]:
     return tuple(value)
 
 
+def case_promotion(slug: str) -> tuple[str, str]:
+    selection = selection_module()
+    try:
+        return selection.promotion(selection.read_manifest(AUTOMATION_ROOT, slug)[2], slug)
+    except selection.SelectionError as error:
+        fail(str(error))
+
+
+def case_promotable(repo: Path, slug: str) -> None:
+    """Fail unless the case, with everything it needs, may be offered upstream."""
+    case_commit(repo, slug)
+    pending, seen = [slug], set()
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        state, reason = case_promotion(current)
+        if state != "allowed":
+            fail(f"case {current} must not be offered upstream: {reason}"
+                 + (f" (needed by {slug})" if current != slug else ""))
+        pending.extend(manifest_dependencies(current))
+
+
+def check_promotions(slugs: Sequence[str]) -> None:
+    """A case which may be offered cannot need one which may not."""
+    for slug in slugs:
+        if case_promotion(slug)[0] == "allowed":
+            for dependency in manifest_dependencies(slug):
+                if case_promotion(dependency)[0] != "allowed":
+                    fail(f"case {slug} may be offered upstream but needs {dependency}, which may not")
+
+
 def dependents(repo: Path, slug: str) -> tuple[str, ...]:
     return tuple(
         case.slug
@@ -1197,8 +1230,10 @@ def case_check(repo: Path, slug: str) -> dict[str, Any]:
     if not removable_from_head(repo, found.commit):
         fail(f"case {slug} cannot be removed from {INTEGRATION_BRANCH} without a conflict")
     blocked_by = dependents(repo, slug)
+    check_promotions((slug,))
     return {
         "case": slug,
+        "promotion": case_promotion(slug)[0],
         "commit": found.commit,
         "subject": found.subject,
         "paths": list(found.paths),
@@ -1214,6 +1249,7 @@ def stack_check(repo: Path) -> dict[str, Any]:
     """All case commits resolve on the base and reproduce HEAD's product tree."""
     state = embedded_develop_state(repo, "stack check")
     mapping = develop_map(repo, state.source_commit)
+    check_promotions([case.slug for case in mapping.cases])
     resolution = selection_resolution(repo, state.source_commit, f"stacks/{ACTIVE_STACK}")
     statuses = {entry.get("case"): entry.get("status") for entry in resolution.get("patches", [])}
     stale = sorted(case for case, status in statuses.items() if status != "apply")
@@ -1362,11 +1398,15 @@ def case_drop(repo: Path, slug: str) -> str:
     return found.commit
 
 
-CASE_MANIFEST_TEMPLATE = """schema = 2
+CASE_MANIFEST_TEMPLATE = """schema = 3
 slug = "{slug}"
 kind = "production"
 title = "TODO one-line description"
 dependencies = []
+
+[upstream]
+# "forbidden" needs a reason = "..." which names no local file
+promotion = "allowed"
 
 [tests]
 list = [
@@ -4503,6 +4543,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("case-show", "show the develop commit of one case"),
         ("case-commit", "print only the develop commit SHA of one case"),
         ("case-check", "validate one case commit: applies alone, removable, product-only"),
+        ("case-promotable", "fail unless the case may be offered upstream"),
         ("case-drop", "remove one case commit from develop history"),
     ):
         command = commands.add_parser(name, help=text)
@@ -4615,17 +4656,21 @@ def main(argv: list[str] | None = None) -> int:
         print("develop_check=passed")
     elif args.command == "case-list":
         for slug, commit, subject in case_rows(repo):
-            print(f"{slug}\t{commit}\t{subject}")
+            print(f"{slug}\t{commit}\t{case_promotion(slug)[0]}\t{subject}")
     elif args.command == "case-new":
         print(f"created={scaffold_case(repo, args.case)}")
     elif args.command == "case-show":
         found = case_commit(repo, args.case)
+        print("upstream promotion: " + " - ".join(filter(None, case_promotion(args.case))))
         sys.stdout.write(git(repo, "show", "--stat", "--format=fuller", found.commit).stdout)
     elif args.command == "case-commit":
         print(case_commit(repo, args.case).commit)
     elif args.command == "case-check":
         print_resolution(case_check(repo, args.case))
         print("case_check=passed")
+    elif args.command == "case-promotable":
+        case_promotable(repo, args.case)
+        print(f"{args.case} may be offered upstream, on the command of the operator")
     elif args.command == "case-drop":
         dropped = case_drop(repo, args.case)
         print(f"dropped={dropped}")

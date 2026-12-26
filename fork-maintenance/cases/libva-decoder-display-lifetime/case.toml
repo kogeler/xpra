@@ -1,8 +1,12 @@
-schema = 2
+schema = 3
 slug = "libva-decoder-display-lifetime"
 kind = "production"
 title = "Keep the VA display of the libva decoder open for decoding under seccomp"
 dependencies = []
+
+[upstream]
+promotion = "forbidden"
+reason = "Not visible with the default decoders, and upstream disables hardware decoders under seccomp by policy"
 
 [tests]
 list = [

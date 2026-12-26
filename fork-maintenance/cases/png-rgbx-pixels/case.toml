@@ -1,8 +1,11 @@
-schema = 2
+schema = 3
 slug = "png-rgbx-pixels"
 kind = "production"
 title = "Save RGBX pixels as png"
 dependencies = []
+
+[upstream]
+promotion = "allowed"
 
 [tests]
 list = [

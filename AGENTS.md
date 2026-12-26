@@ -232,7 +232,7 @@ case. A case commit touches only product paths and carries exactly one
 order. A commit mixing both classes, a product change without a trailer, a
 merge commit, and an unsquashed `fixup!`/`squash!`/`amend!` commit are
 invalid. The case documentation lives in `fork-maintenance/cases/<slug>/`
-(schema-2 `case.toml`, `README.md`, optional local `tests/`) and changes only
+(schema-3 `case.toml`, `README.md`, optional local `tests/`) and changes only
 through control commits; a case directory exists if and only if its commit
 exists, except for the permanent quarantine directory. A production case may
 name an existing focused module only when its README binds the durable real
@@ -336,7 +336,7 @@ product code outside its case commit, and never fold several cases into one
 commit. Never store derived data (commit SHA, subject, diff digest, touched
 paths) in a manifest.
 
-`case-check CASE=<slug>` proves that the schema-2 manifest is valid, exactly one
+`case-check CASE=<slug>` proves that the schema-3 manifest is valid, exactly one
 commit carries the trailer, it touches only product paths, its diff applies to
 the upstream base on its own after its declared dependencies and is neither
 already present nor ambiguous, and reverting it from `HEAD` is conflict-free

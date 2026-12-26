@@ -1,8 +1,11 @@
-schema = 2
+schema = 3
 slug = "wayland-keysym-level"
 kind = "production"
 title = "Use the Wayland key whose level matches the client's modifiers"
 dependencies = []
+
+[upstream]
+promotion = "allowed"
 
 [tests]
 list = [

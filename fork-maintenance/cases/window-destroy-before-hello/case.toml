@@ -1,8 +1,11 @@
-schema = 2
+schema = 3
 slug = "window-destroy-before-hello"
 kind = "production"
 title = "Don't send window-destroy before the hello"
 dependencies = []
+
+[upstream]
+promotion = "allowed"
 
 [tests]
 list = [

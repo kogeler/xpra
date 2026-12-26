@@ -1,8 +1,11 @@
-schema = 2
+schema = 3
 slug = "encoding-packets-main-thread"
 kind = "production"
 title = "Update the window encoders from the main thread"
 dependencies = []
+
+[upstream]
+promotion = "allowed"
 
 [tests]
 list = [

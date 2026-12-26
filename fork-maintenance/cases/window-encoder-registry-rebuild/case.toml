@@ -1,8 +1,12 @@
-schema = 2
+schema = 3
 slug = "window-encoder-registry-rebuild"
 kind = "production"
 title = "Don't drop frames while the window encoders are rebuilt"
 dependencies = []
+
+[upstream]
+promotion = "forbidden"
+reason = "Proposed as Xpra-org/xpra#5218 and declined by the maintainer, who does not want a lock there"
 
 [tests]
 list = [

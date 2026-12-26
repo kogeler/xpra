@@ -154,7 +154,7 @@ make -C fork-maintenance case-check CASE=wayland-keysym-level
 ```
 
 A new case starts with `case-new CASE=<slug>`, which creates only its
-directory with a schema-2 manifest template and README skeleton; its code and
+directory with a schema-3 manifest template and README skeleton; its code and
 regression tests become one commit with the `Fork-Case: <slug>` trailer.
 Retire a case with `case-drop CASE=<slug>` and remove its directory in the same
 change. Runners test committed `HEAD`, so fold every edit into its case commit

@@ -1,4 +1,4 @@
-schema = 2
+schema = 3
 # Permanent infrastructure, not a production fix. Never delete this case.
 # Active since the refresh onto a07b426259 (see README).
 # Activate only to quarantine currently broken upstream tests after clean-source
@@ -8,6 +8,10 @@ slug = "upstream-test-quarantine"
 kind = "test-quarantine"
 title = "Quarantine failing upstream test modules"
 dependencies = []
+
+[upstream]
+promotion = "forbidden"
+reason = "Not a product change: it only skips upstream tests which are broken in the embedded source"
 
 [tests]
 list = [

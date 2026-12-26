@@ -190,8 +190,8 @@ modules. A production case without retained test paths must name an existing
 focused control and bind its durable real boundary in `README.md`. The
 directory contains:
 
-- `case.toml` (schema 2): `schema`, `slug`, `kind`, `title`, `dependencies`
-  (slugs whose commits must precede this one), `[tests]`, `[evidence]`, and
+- `case.toml` (schema 3): `schema`, `slug`, `kind`, `title`, `dependencies`
+  (slugs whose commits must precede this one), `[upstream]`, `[tests]`, `[evidence]`, and
   `[quarantine]` for the quarantine case only. Nothing that can be derived
   from the commit (subject, digest, touched paths) is stored;
 - `README.md`: current failure boundary, case ownership, and required
@@ -245,7 +245,7 @@ Every case commit must satisfy all of these conditions; `case-check` and
 `develop-check` prove the structural ones:
 
 - exactly one commit in `develop` carries its `Fork-Case: <slug>` trailer, and
-  its schema-2 manifest is valid;
+  its schema-3 manifest is valid;
 - it touches only product paths, never a control path;
 - its diff applies to the upstream base on its own, after its declared
   dependencies, and is neither already present nor ambiguous there; runners
@@ -316,7 +316,7 @@ gate assignment stale; a failing complement module makes the leg mapping
 incomplete. Remove or narrow stale state and reassess new failure state before
 the quarantine commit or full patched matrix is accepted.
 
-`case-new CASE=<slug>` only creates the case directory with a schema-2
+`case-new CASE=<slug>` only creates the case directory with a schema-3
 manifest template and the README skeleton required by the case documentation
 standard. The agent completes those files, implements the product change and
 its regression tests, and creates the case commit with the trailer. A case
@@ -424,7 +424,7 @@ a new case commit). Runners always test committed `HEAD`.
 
 | Target | Proves |
 | --- | --- |
-| `case-check CASE=<slug>` | Manifest schema 2 is valid; exactly one commit carries the trailer; it touches only product paths; its diff applies to the upstream base after its declared dependency closure and is neither already present nor ambiguous; reverting it from `HEAD` is conflict-free. It reports dependent cases; `case-drop` refuses them. |
+| `case-check CASE=<slug>` | Manifest schema 3 is valid; exactly one commit carries the trailer; it touches only product paths; its diff applies to the upstream base after its declared dependency closure and is neither already present nor ambiguous; reverting it from `HEAD` is conflict-free. It reports dependent cases; `case-drop` refuses them. |
 | `stack-check STACK=develop` | Every case commit resolves in order on the upstream base, and base plus all case diffs reproduces exactly the product tree of `HEAD`. |
 | `develop-check` | Clean tree; every fork commit is a valid control or case commit; no merges and no pending fixups; case directories and case commits correspond one to one; dependencies precede their consumers; every `case-check`, `stack-check` and `ci-layout-check`. |
 

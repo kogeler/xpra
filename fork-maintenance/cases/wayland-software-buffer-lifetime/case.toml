@@ -1,8 +1,12 @@
-schema = 2
+schema = 3
 slug = "wayland-software-buffer-lifetime"
 kind = "production"
 title = "Notify destruction of Wayland software output buffers"
 dependencies = []
+
+[upstream]
+promotion = "forbidden"
+reason = "The defect belongs to wlroots, which fixed it in 0.19.3: Xpra needs no workaround"
 
 [tests]
 list = [

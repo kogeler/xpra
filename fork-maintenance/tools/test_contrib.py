@@ -3493,11 +3493,14 @@ class CycleCleanupTest(unittest.TestCase):
             contrib.secure_tree_fingerprint(tree)
 
 
-CASE_MANIFEST = """schema = 2
+CASE_MANIFEST = """schema = 3
 slug = "{slug}"
 kind = "production"
 title = "Case {slug}"
 dependencies = {dependencies}
+
+[upstream]
+promotion = "allowed"
 
 [tests]
 list = ["full"]
@@ -3582,6 +3585,19 @@ class CaseCommitTest(unittest.TestCase):
         self.assertEqual(mapping.cases[0].paths, ("xpra/a.py",))
         self.assertEqual(len(mapping.control), 2)
         self.assertEqual([row[0] for row in contrib.case_rows(self.repo)], ["one"])
+
+    def test_a_forbidden_case_and_what_needs_it_cannot_be_offered(self) -> None:
+        self.add_case("one", self.edit("xpra/a.py", "line 5\n", "line five\n"))
+        self.add_case("two", {"xpra/b.py": "two\n"}, dependencies='["one"]')
+        contrib.case_promotable(self.repo, "two")
+        contrib.check_promotions(("one", "two"))
+        manifest = "fork-maintenance/cases/one/case.toml"
+        self.write(self.edit(manifest, '"allowed"', '"forbidden"\nreason = "declined"'))
+        for slug in ("one", "two"):
+            with self.subTest(slug=slug), self.assertRaisesRegex(contrib.ContribError, "case one must not.*declined"):
+                contrib.case_promotable(self.repo, slug)
+        with self.assertRaisesRegex(contrib.ContribError, "two may be offered upstream but needs one"):
+            contrib.check_promotions(("one", "two"))
 
     def test_invalid_commits_are_rejected(self) -> None:
         self.add_case("one", self.edit("xpra/a.py", "line 5\n", "line five\n"))
@@ -3764,7 +3780,7 @@ class CaseCommitTest(unittest.TestCase):
     def test_case_new_creates_a_schema_two_directory(self) -> None:
         created = contrib.scaffold_case(self.repo, "brand-new")
         manifest = (created / "case.toml").read_text(encoding="utf-8")
-        self.assertIn("schema = 2", manifest)
+        self.assertIn("schema = 3", manifest)
         self.assertNotIn("patch_sha256", manifest)
         readme = (created / "README.md").read_text(encoding="utf-8")
         self.assertIn("Code: the `Fork-Case: brand-new` commit on `develop`", readme)
@@ -3775,12 +3791,12 @@ class CaseCommitTest(unittest.TestCase):
 class RepositoryStateTest(unittest.TestCase):
     """The tracked control plane of this repository follows the commit model."""
 
-    def test_no_case_stores_a_patch_and_manifests_use_schema_two(self) -> None:
+    def test_no_case_stores_a_patch_and_manifests_use_schema_three(self) -> None:
         self.assertEqual(sorted(contrib.CASES_ROOT.glob("*/fix.patch")), [])
         for manifest in sorted(contrib.CASES_ROOT.glob("*/case.toml")):
             with self.subTest(case=manifest.parent.name):
                 data = contrib.read_toml(manifest)
-                self.assertEqual(data["schema"], 2)
+                self.assertEqual(data["schema"], 3)
                 self.assertFalse({"patch_sha256", "paths", "commit_subject", "draft"} & set(data))
         stack = contrib.read_toml(contrib.STACKS_ROOT / "develop.toml")
         self.assertEqual(stack["schema"], 2)

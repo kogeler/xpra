@@ -1,8 +1,11 @@
-schema = 2
+schema = 3
 slug = "wayland-window-unmap"
 kind = "production"
 title = "Stop sending the Wayland windows which a client does not show"
 dependencies = []
+
+[upstream]
+promotion = "allowed"
 
 [tests]
 list = [

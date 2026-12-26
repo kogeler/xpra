@@ -1,8 +1,11 @@
-schema = 2
+schema = 3
 slug = "early-window-video-decoders"
 kind = "production"
 title = "Give the first windows their video decoders"
 dependencies = []
+
+[upstream]
+promotion = "allowed"
 
 [tests]
 list = [
