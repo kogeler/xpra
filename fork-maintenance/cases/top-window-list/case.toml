@@ -1,0 +1,19 @@
+schema = 3
+slug = "top-window-list"
+kind = "production"
+title = "Show the windows in xpra top"
+dependencies = []
+
+[upstream]
+promotion = "allowed"
+
+[tests]
+list = [
+  "unit.client.command_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = []

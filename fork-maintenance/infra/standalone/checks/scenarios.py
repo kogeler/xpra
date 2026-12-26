@@ -273,7 +273,7 @@ def default_client(lab: Lab, machine: Machine) -> None:
     """A client with the default options starts its splash screen and its OpenGL probe with itself."""
     machine.background("xvfb.log", "Xvfb :50 -screen 0 1280x800x24 -nolisten tcp +extension GLX")
     wait_for("Xvfb", lambda: machine.sh(f"{CLIENT_DISPLAY} xdpyinfo > /dev/null 2>&1 && echo ok", check=False))
-    machine.background("client.log", "xpra attach :100 -d exec", f"{CLIENT_DISPLAY} OPENED_BY=client")
+    machine.background("client.log", "xpra attach :100 -d exec", f"{CLIENT_DISPLAY} OPENED_BY=client PATH=/home/lab/browser:$PATH")
     lab.attempt("a client with default options shows the window", lambda: client_window(machine, "check-fixture"), 25)
     lab.attempt("the splash screen of the client starts", lambda: machine.pid(PROGRAM + "splash")
                 or "splash" in machine.log("client.log") and "'splash' subprocess" not in machine.log("client.log"), 3)
@@ -296,7 +296,7 @@ def self_start(lab: Lab) -> None:
               "> ~/browser/xdg-open && chmod +x ~/browser/xdg-open && printf '#!/bin/sh\\nwhile [ ! -e /tmp/open-link ]; do "
               "sleep 0.2; done\\nexec xdg-open https://example.invalid/ > /tmp/xdg-open.log 2>&1\\n' > ~/open-link && chmod +x ~/open-link")
     # the user starts the file by its path, no directory of PATH has it:
-    out = server.sh("PATH=/home/lab/browser:/usr/bin:/bin LD_LIBRARY_PATH=/user/libs timeout 30 ~/bin/xpra start :100 "
+    out = server.sh("PATH=/home/lab/browser:/usr/local/bin:/usr/sbin:/usr/bin:/bin LD_LIBRARY_PATH=/user/libs timeout 30 ~/bin/xpra start :100 "
                     "--start=/home/lab/open-link --start='sh -c \"env > /tmp/application.env; "
                     "exec check-fixture > /tmp/fixture.txt\"' 2>&1; echo exit=$?", check=False)
     lab.report("the server starts as a daemon", out.endswith("exit=0"), out[-300:])
@@ -315,8 +315,12 @@ def self_start(lab: Lab) -> None:
             good = "exit=0" in out[-12:] and not bad
             lab.report(f"xpra {command}", good, "" if good else (bad[0] if bad else out[-400:]))
         default_client(lab, server)
-        out = server.sh("TERM=xterm timeout 10 script -qec 'timeout -s INT 3 xpra top :100' /dev/null 2>&1 | tr -d '\\000'", check=False)
-        lab.report("xpra top draws", "Traceback" not in out and "rror" not in out and len(out) > 200, out[-300:])
+        # the user watches a terminal of 40 lines, then presses control and C:
+        out = server.sh("TERM=xterm timeout 12 script -qec 'stty rows 40 cols 150; timeout --foreground -s INT 4 xpra top :100' "
+                        "/dev/null 2>&1 | tr -d '\\000'", check=False)
+        lab.save("top.txt", out)
+        text = re.sub(r"\x1b(\[[0-9;?]*[a-zA-Z]|[()].|.)", " ", out)
+        lab.report("xpra top shows the window", "Traceback" not in text and "1 windows:" in text and "400x300 at" in text, text[-300:])
         out = server.sh(ready + "timeout 40 xpra upgrade :100 2>&1; echo exit=$?", check=False)
         lab.report("xpra upgrade", out.endswith("exit=0") and "Traceback" not in out, out[-400:])
         lab.attempt("the upgraded server answers", lambda: "exit=0" in server.sh(

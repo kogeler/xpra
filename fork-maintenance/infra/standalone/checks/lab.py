@@ -19,8 +19,9 @@ SOCKETS = ["--socket-dir=/tmp/xs", "--socket-dirs=/tmp/xs"]
 EXTENSION = re.compile(r"\.(cpython-314-x86_64-linux-gnu|abi3)\.so$")
 # what the build must not leave in the environment of the programs which it starts:
 # (XORG_CONFIG_PREFIX is read by xpra only, which adds it to the path of its own xorg.conf)
-# (xpra itself puts the directory of its xdg-open in front of PATH, to open links on the client)
-BUILD_VARIABLES = re.compile(r"^(?!XORG_CONFIG_PREFIX=|PATH=/home/lab/\.cache/xpra/[^:]*/libexec/xpra:(?!.*\.cache/xpra))"
+# (`_` is the last command of the shell which sourced /etc/profile;
+#  xpra itself puts the directory of its xdg-open in front of PATH, to open links on the client)
+BUILD_VARIABLES = re.compile(r"^(?!XORG_CONFIG_PREFIX=|_=|PATH=/home/lab/\.cache/xpra/[^:]*/libexec/xpra:(?!.*\.cache/xpra))"
                              r".*\.cache/xpra|^SCIE|^LD_LIBRARY_PATH=|^PYTHON")
 CACHE = "/home/lab/.cache/xpra/"
 # xpra sets its own title, which starts with the path of its script:
