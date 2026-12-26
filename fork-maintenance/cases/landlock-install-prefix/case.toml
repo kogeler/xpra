@@ -1,0 +1,19 @@
+schema = 3
+slug = "landlock-install-prefix"
+kind = "production"
+title = "Read the configuration of the install prefix under strict landlock"
+dependencies = []
+
+[upstream]
+promotion = "allowed"
+
+[tests]
+list = [
+  "unit.platformtests.posix_security_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = []

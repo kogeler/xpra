@@ -273,7 +273,7 @@ def default_client(lab: Lab, machine: Machine) -> None:
     """A client with the default options starts its splash screen and its OpenGL probe with itself."""
     machine.background("xvfb.log", "Xvfb :50 -screen 0 1280x800x24 -nolisten tcp +extension GLX")
     wait_for("Xvfb", lambda: machine.sh(f"{CLIENT_DISPLAY} xdpyinfo > /dev/null 2>&1 && echo ok", check=False))
-    machine.background("client.log", "xpra attach :100 -d exec", CLIENT_DISPLAY)
+    machine.background("client.log", "xpra attach :100 -d exec", f"{CLIENT_DISPLAY} OPENED_BY=client")
     lab.attempt("a client with default options shows the window", lambda: client_window(machine, "check-fixture"), 25)
     lab.attempt("the splash screen of the client starts", lambda: machine.pid(PROGRAM + "splash")
                 or "splash" in machine.log("client.log") and "'splash' subprocess" not in machine.log("client.log"), 3)
@@ -281,6 +281,9 @@ def default_client(lab: Lab, machine: Machine) -> None:
     bad = FAILED_START.search(text)
     lab.report("client log: nothing failed to start", not bad, bad[0] if bad else "")
     lab.report("the OpenGL probe of the client ran", "failed to execute OpenGL probe" not in text)
+    machine.sh("touch /tmp/open-link")
+    opened = lab.attempt("an application opens a link", lambda: machine.sh("cat /tmp/opened.txt", check=False), 15)
+    lab.report("an application opens a link through Xpra", opened == "client https://example.invalid/", opened)
     machine.sh(f"{CLIENT_DISPLAY} timeout 20 xpra detach :100", check=False)
 
 
@@ -288,7 +291,13 @@ def self_start(lab: Lab) -> None:
     """Every place where Xpra starts itself or one of its own scripts."""
     server = lab.machine("server", "server-tools")
     ready = "export XPRA_SOCKET_DIR=/run/user/1001/xpra; "
-    out = server.sh("LD_LIBRARY_PATH=/user/libs timeout 30 xpra start :100 --start='sh -c \"env > /tmp/application.env; "
+    # a browser of the system, which tells on which side it was started:
+    server.sh("mkdir -p ~/browser && printf '#!/bin/sh\\necho \"${OPENED_BY:-application} $1\" > /tmp/opened.txt\\n' "
+              "> ~/browser/xdg-open && chmod +x ~/browser/xdg-open && printf '#!/bin/sh\\nwhile [ ! -e /tmp/open-link ]; do "
+              "sleep 0.2; done\\nexec xdg-open https://example.invalid/ > /tmp/xdg-open.log 2>&1\\n' > ~/open-link && chmod +x ~/open-link")
+    # the user starts the file by its path, no directory of PATH has it:
+    out = server.sh("PATH=/home/lab/browser:/usr/bin:/bin LD_LIBRARY_PATH=/user/libs timeout 30 ~/bin/xpra start :100 "
+                    "--start=/home/lab/open-link --start='sh -c \"env > /tmp/application.env; "
                     "exec check-fixture > /tmp/fixture.txt\"' 2>&1; echo exit=$?", check=False)
     lab.report("the server starts as a daemon", out.endswith("exit=0"), out[-300:])
     alive = lab.attempt("the daemon answers", lambda: "exit=0" in server.sh(
