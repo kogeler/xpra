@@ -441,6 +441,11 @@ proposal before the push, never after it. The
 [pre-push gate](fork-maintenance/docs/runbooks/publish-develop.md#no-known-defect-is-left-behind)
 checks this.
 
+When the operator decides that such a defect is not fixed now, the decision
+and its evidence are recorded in the list of
+[deferred findings](fork-maintenance/docs/backlog.md). The list is not a way
+around this rule: only the operator's decision puts an entry there.
+
 The one exception is an upstream test which is red on the clean source: the
 quarantine is its whole resolution.
 
