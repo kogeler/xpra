@@ -77,6 +77,10 @@ connection to the check which the receiver uses. On the clean source it
 reports the unsupported type. The idle timeout is only covered by the
 scenarios: the connection of this test has no complete configuration.
 
+The upstream test container has the `aioquic` of Ubuntu, which is older than Xpra
+accepts, and skips the QUIC modules. The scenario `unit` of the standalone checks runs
+them, with the versions which a user gets.
+
 ## Durable live or package boundary
 
 `quic` and `quic-opengl` of the standalone checks: a real client and server on two

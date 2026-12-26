@@ -45,7 +45,14 @@ The active case commits, in stack order, are:
 17. `wayland-window-states`;
 18. `early-window-video-decoders`;
 19. `wayland-client-layout-lists`;
-20. `window-encoder-registry-rebuild`.
+20. `window-encoder-registry-rebuild`;
+21. `python-own-interpreter`;
+22. `libexec-install-prefix`;
+23. `landlock-install-prefix`;
+24. `quic-info-floats`;
+25. `quic-logger-growth`;
+26. `top-curses-seccomp`;
+27. `top-window-list`.
 
 The quarantine duty case is currently active: it skips two tests of the
 upstream `unit.auth.auth_email_test` module in all three legs (see
