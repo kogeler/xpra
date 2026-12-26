@@ -3420,6 +3420,8 @@ class ReleaseTests(unittest.TestCase):
                 )
                 for index in range(1, 6)
             ]
+            # its deletion stopped after the tag was gone
+            owned[0]["draft"] = True
             foreign = {
                 "body": "manual release",
                 "draft": False,
@@ -3450,7 +3452,12 @@ class ReleaseTests(unittest.TestCase):
                 commands.append(argv)
                 target = argv[-1]
                 if "/git/refs/tags/" in target:
-                    tags.pop(target.rsplit("/", 1)[-1], None)
+                    tag = target.rsplit("/", 1)[-1]
+                    tags.pop(tag, None)
+                    # GitHub turns the release of a deleted tag into a draft
+                    for release in remote.values():
+                        if release["tag_name"] == tag:
+                            release["draft"] = True
                 elif "/releases/" in target:
                     remote.pop(int(target.rsplit("/", 1)[-1]), None)
                 else:
@@ -3497,6 +3504,74 @@ class ReleaseTests(unittest.TestCase):
                         ]
                     )
                     self.assertLess(tag_delete, release_delete)
+
+    def test_interrupted_deletion_requires_an_exact_expired_draft(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            expired, oldest = (
+                self.owned_published_release(
+                    root,
+                    index=index,
+                    published_at=f"2026-08-{20 + index:02d}T12:00:00Z",
+                )
+                for index in (1, 2)
+            )
+            expired["draft"] = True
+            older_than = job.validate_published_deb_release(oldest)
+            for label, change, tag, count in (
+                ("exact", {}, None, 1),
+                ("published", {"draft": False}, None, 0),
+                ("never published", {"published_at": None}, None, 0),
+                ("not expired", {"published_at": "2026-08-23T12:00:00Z"}, None, 0),
+                ("changed title", {"name": "tampered"}, None, 0),
+                ("changed assets", {"assets": []}, None, 0),
+                ("manual", {"body": "manual release"}, None, 0),
+                ("tag present", {}, "1" * 40, 0),
+            ):
+                with (
+                    self.subTest(label),
+                    patch.object(job, "tag_commit", return_value=tag),
+                ):
+                    found = job.interrupted_deb_deletions(
+                        ({**expired, **change},),
+                        older_than=older_than,
+                    )
+                    self.assertEqual(len(found), count)
+
+    def test_retention_refuses_a_release_changed_during_its_deletion(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            current = self.owned_published_release(
+                Path(raw), index=1, published_at="2026-08-21T12:00:00Z"
+            )
+            release = job.validate_published_deb_release(current)
+            draft = {**current, "draft": True}
+            commit = str(current["target_commitish"])
+            for label, observed, tags, message, deletions in (
+                ("draft with its tag", (draft,), (commit,), "does not match", 0),
+                (
+                    "changed with its tag",
+                    (current, {**draft, "name": "tampered"}),
+                    (commit, None),
+                    "does not match",
+                    1,
+                ),
+                (
+                    "published again",
+                    (current, {**draft, "published_at": "2026-08-22T12:00:00Z"}),
+                    (commit, None),
+                    "changed after tag deletion",
+                    1,
+                ),
+            ):
+                with (
+                    self.subTest(label),
+                    patch.object(job, "gh_optional_json", side_effect=observed),
+                    patch.object(job, "tag_commit", side_effect=tags),
+                    patch.object(job, "command", return_value=completed([])) as command_mock,
+                    self.assertRaisesRegex(job.JobError, message),
+                ):
+                    job.delete_published_deb_release(release)
+                self.assertEqual(command_mock.call_count, deletions)
 
     def test_retention_fails_closed_before_deleting_changed_owned_release(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
