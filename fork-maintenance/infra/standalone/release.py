@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 kogeler
-"""Build both executables on the hosted runner, check them, and publish one release.
+"""Build and check one executable on a hosted runner, or publish those of all runners as one release.
 
 The order makes an interrupted run harmless: a draft is filled and compared
 first, and only a complete one becomes public. Every release of this program
@@ -181,35 +181,56 @@ def run_job(command: str, name: str, *arguments: str) -> None:
     subprocess.run([*program, "remove", name], check=True)
 
 
-def build_and_check(prefix: str) -> list[str]:
+def build_name(distro: str) -> str:
+    """The build of one job of the workflow; the workflow hands it over under this name."""
+    return f"release-{distro}"
+
+
+def build_and_check(distro: str) -> None:
     sys.path.insert(0, str(job.CHECKS))
     import scenarios
 
+    name = build_name(distro)
+    run_job("start", name, "--distro", distro)
+    run_job("check", f"{name}-check", "--build", name, "--only", ",".join(n for n in scenarios.SCENARIOS if n not in HARDWARE))
+
+
+def received_builds(source: dict[str, Any]) -> list[str]:
+    """The builds of all distributions, which other jobs of this workflow run have made from the same commit."""
     names = []
-    selected = ",".join(name for name in scenarios.SCENARIOS if name not in HARDWARE)
     for distro in sorted(job.load_config()["distro"]):
-        name = f"{prefix}-{distro}"
-        run_job("start", name, "--distro", distro)
-        run_job("check", f"{name}-check", "--build", name, "--only", selected)
+        name = build_name(distro)
+        directory = job.RESULT_ROOT / name
+        if not directory.is_dir():
+            raise ReleaseError(f"there is no build for {distro}")
+        for path in directory.iterdir():
+            path.chmod(0o600)  # the transfer does not keep the private modes
+        build = job.load_build(name)[0]["build"]
+        expected = {"distro": distro, "executable": job.executable_name(source["version"], distro),
+                    **{key: source[key] for key in ("commit", "base_commit", "product_tree_sha256", "version")}}
+        if wrong := sorted(key for key, value in expected.items() if build.get(key) != value):
+            raise ReleaseError(f"{name} is not the build of this commit: {wrong}")
         names.append(name)
-        # the images of one distribution fill most of the disk of the runner
-        subprocess.run(["podman", "image", "prune", "--all", "--force"], check=True)
     return names
 
 
 def main() -> int:
-    argparse.ArgumentParser(description=__doc__).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("step", choices=("build", "publish"))
+    step = parser.parse_args().step
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise ReleaseError("only the hosted workflow publishes")
-    run_id, attempt = os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"]
     source = job.source_identity()
     if source["commit"] != os.environ["GITHUB_SHA"]:
         raise ReleaseError("the checkout is not the dispatched commit")
     tag, github = TAG_PREFIX + source["version"], GitHub(os.environ["GITHUB_REPOSITORY"])
     if (existing := github.find(tag)) is not None and not existing["draft"]:
         raise ReleaseError(f"{tag} is published already; raise the number of the fork in tools/package_version.py")
-    builds = build_and_check(f"release-{run_id}-{attempt}")
-    assets = collect_assets(builds, job.STATE_ROOT / f"release-{run_id}-{attempt}-{int(time.time())}")
+    if step == "build":
+        build_and_check(os.environ["XPRA_CI_DISTRO"])
+        return 0
+    run_id, attempt = os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"]
+    assets = collect_assets(received_builds(source), job.STATE_ROOT / f"release-{run_id}-{attempt}-{int(time.time())}")
     publish(github, tag=tag, commit=source["commit"], title=f"Xpra {source['version']}",
             notes=release_notes(source["version"], source), assets=assets, run_id=run_id)
     print(f"published {tag}; removed {', '.join(enforce_retention(github, tag)) or 'no older release'}")

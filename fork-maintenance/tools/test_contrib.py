@@ -991,7 +991,7 @@ class CiPrepareTest(unittest.TestCase):
         makefile = (contrib.AUTOMATION_ROOT / "Makefile").read_text(encoding="utf-8")
         self.assertNotIn("merge-base", makefile)
         recipe = makefile.split("ci-upstream-tests:\n", 1)[1].split(
-            "\nci-standalone-release:", 1
+            "\nci-standalone-build:", 1
         )[0]
         self.assertEqual(recipe.count("$(CONTRIB) ci-prepare"), 1)
         self.assertIn("sed -n 's/^source_commit=//p'", recipe)
@@ -1247,8 +1247,9 @@ class CiLayoutTest(unittest.TestCase):
             (contrib.MASTER_SYNC_WORKFLOW, contrib.master_sync_workflow_semantics()),
         ):
             workflow = list(semantics)
-            uses = f"        uses: actions/checkout@{contrib.CHECKOUT_ACTION_SHA}"
-            workflow[workflow.index(uses)] += f"  # {contrib.CHECKOUT_ACTION_VERSION}"
+            for name, (sha, version) in contrib.APPROVED_ACTIONS.items():
+                uses = f"        uses: {name}@{sha}"
+                workflow = [f"{line}  # {version}" if line == uses else line for line in workflow]
             (self.repo / path).write_text(
                 "\n".join(workflow) + "\n",
                 encoding="utf-8",
@@ -1297,6 +1298,17 @@ class CiLayoutTest(unittest.TestCase):
         )
         with self.assertRaisesRegex(contrib.ContribError, "full SHA"):
             contrib.ci_layout_check(self.repo, self.base)
+
+    def test_rejects_unreviewed_actions_in_any_job(self) -> None:
+        workflow = self.repo / contrib.RELEASE_WORKFLOW
+        original = workflow.read_text(encoding="utf-8")
+        download = f"actions/download-artifact@{contrib.DOWNLOAD_ACTION_SHA}"
+        for changed in ("actions/download-artifact@v8", "someone/download@" + "1" * 40, download[:-1] + "0"):
+            with self.subTest(changed=changed):
+                self.assertNotEqual(changed, download)
+                workflow.write_text(original.replace(download, changed), encoding="utf-8")
+                with self.assertRaisesRegex(contrib.ContribError, "full SHA"):
+                    contrib.ci_layout_check(self.repo, self.base)
 
     def test_rejects_an_incomplete_ci_matrix(self) -> None:
         workflow = self.repo / contrib.ACTIVE_FORK_WORKFLOW

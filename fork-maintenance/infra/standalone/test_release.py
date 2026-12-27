@@ -9,6 +9,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import release
 
@@ -136,6 +137,53 @@ class PublishTest(unittest.TestCase):
                      good["body"].replace(release.OWNER, "other"), release.MARKER + "{ -->"):
             with self.subTest(body=body):
                 self.assertEqual(release.read_marker({**good, "body": body}), {})
+
+
+class ReceivedBuildsTest(unittest.TestCase):
+    """The publication takes the files of other jobs, so it trusts only what fits to its own commit."""
+    SOURCE = {"commit": COMMIT, "base_commit": "b" * 40, "product_tree_sha256": "a" * 64, "version": "8.0-r1-1"}
+
+    def setUp(self) -> None:
+        self.results = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(release.job, "RESULT_ROOT", self.results))
+        self.distros = sorted(release.job.load_config()["distro"])
+        for distro in self.distros:
+            self.receive(distro)
+
+    def receive(self, name: str, **changed: str) -> Path:
+        """A build as the transfer leaves it, readable for everybody."""
+        directory = self.results / f"release-{name}"
+        directory.mkdir(exist_ok=True)
+        build = {**self.SOURCE, "distro": name, "executable": f"xpra-8.0-r1-1-{name}-amd64", **changed}
+        (directory / build["executable"]).write_text(name, encoding="utf-8")
+        (directory / "manifest.json").write_text("{}", encoding="utf-8")
+        (directory / "status.json").write_text(json.dumps({
+            "kind": "build", "ok": True, "build": build, "sha256": hashlib.sha256(name.encode()).hexdigest(),
+            "manifest_sha256": hashlib.sha256(b"{}").hexdigest()}), encoding="utf-8")
+        for path in directory.iterdir():
+            path.chmod(0o644)
+        return directory
+
+    def test_the_builds_of_all_distributions_are_taken(self) -> None:
+        self.assertEqual(release.received_builds(self.SOURCE), [f"release-{distro}" for distro in self.distros])
+
+    def test_a_missing_build_stops_the_publication(self) -> None:
+        (self.results / f"release-{self.distros[0]}").rename(self.results / "other")
+        with self.assertRaisesRegex(release.ReleaseError, f"no build for {self.distros[0]}"):
+            release.received_builds(self.SOURCE)
+
+    def test_a_build_of_something_else_is_refused(self) -> None:
+        for key, value in (("commit", "d" * 40), ("product_tree_sha256", "d" * 64), ("distro", self.distros[1])):
+            with self.subTest(key=key):
+                self.receive(self.distros[0], **{key: value})
+                with self.assertRaisesRegex(release.ReleaseError, key):
+                    release.received_builds(self.SOURCE)
+
+    def test_a_changed_file_is_refused(self) -> None:
+        directory = self.receive(self.distros[0])
+        (directory / f"xpra-8.0-r1-1-{self.distros[0]}-amd64").write_text("other", encoding="utf-8")
+        with self.assertRaisesRegex(release.job.JobError, "changed"):
+            release.received_builds(self.SOURCE)
 
 
 if __name__ == "__main__":

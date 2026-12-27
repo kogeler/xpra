@@ -128,15 +128,17 @@ wrong.
 ## Publish
 
 Publishing needs a command of the operator. The manual workflow
-`standalone-release.yml` runs `make -C fork-maintenance ci-standalone-release`,
-which works only there:
+`standalone-release.yml` does everything, and its Make targets work only there:
 
-1. build and check both executables, without the GPU scenarios;
-2. create a draft release with the tag `standalone-<version>` at the dispatched
+1. build and check each executable in a job of its own, both at the same time and
+   without the GPU scenarios (`ci-standalone-build`);
+2. after both have passed, take their results, compare them with the recorded
+   digests and the dispatched commit (`ci-standalone-release`, as all that follows);
+3. create a draft release with the tag `standalone-<version>` at the dispatched
    commit: both executables, their manifests, `standalone.md` and `SHA256SUMS`;
-3. compare names, sizes and digests on GitHub with the local files;
-4. publish the draft, and compare once more;
-5. keep the three newest releases of this program and delete older ones.
+4. compare names, sizes and digests on GitHub with the local files;
+5. publish the draft, and compare once more;
+6. keep the three newest releases of this program and delete older ones.
 
 The text of each release carries a marker with its tag, commit and run. Nothing
 without that marker is changed or deleted, so older DEB releases and manual ones
