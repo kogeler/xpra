@@ -613,6 +613,11 @@ the whole verdict from the retained artifacts.
 | `program-paste` | `xclip` copies 2.3 MB of text on the client, Ctrl+V pastes it into a text editor. | The editor receives the whole text. | `x11-clipboard-incr-size` |
 | `program-layouts` | A user with the layouts `us,ru` types into a text editor. A second client with `de,fr` attaches to the same session, both type. | Every key gives the letter which it has in the layout of its own client, also the first client's after the second one has attached. | `wayland-client-layout-lists` |
 
+The client of `program-fullscreen` attaches when the game has its window. The
+server then takes the size of the client's screen, and SDL 2.32 does not ask for
+fullscreen when this happens while it creates the window; the game ends up in a
+corner of the screen. This is a defect of SDL, which any compositor would show.
+
 `program-minimized`, `program-fullscreen`, `program-states` and `program-paste`
 use the strict RGB transport. The others take their encodings from the `programs` block of
 [`live-cli.yml`](../../live-cli.yml): `pictures` is what `--minimal` selects
