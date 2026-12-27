@@ -60,6 +60,9 @@ def sync() -> None:
     ENVIRONMENT.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     uv("sync", "--locked", "--quiet", "--python", str(Path(sys.executable).resolve()), "--no-python-downloads")
     ENVIRONMENT.chmod(0o700)
+    # uv lets everybody write its lock file, and `artifacts-close` refuses such files:
+    if (lock := ENVIRONMENT / ".lock").exists():
+        lock.chmod(0o600)
     check()
 
 

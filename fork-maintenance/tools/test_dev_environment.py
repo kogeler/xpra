@@ -8,6 +8,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import dev_environment as dev
 
@@ -45,6 +46,16 @@ class DevelopmentEnvironmentTest(unittest.TestCase):
     def test_a_missing_environment_names_the_command(self) -> None:
         with self.assertRaisesRegex(dev.DevelopmentError, "dev-venv"):
             dev.check(self.project, self.project)
+
+    def test_nobody_else_can_write_into_the_environment(self) -> None:
+        def uv(*_arguments: str) -> None:
+            lock = self.environment / ".lock"
+            lock.touch()
+            lock.chmod(0o666)
+
+        with patch.object(dev, "uv", uv), patch.object(dev, "check"), patch.object(dev, "ENVIRONMENT", self.environment):
+            dev.sync()
+        self.assertEqual([path for path in (self.environment, *self.environment.rglob("*")) if path.stat().st_mode & 0o002], [])
 
     def test_tracked_lock(self) -> None:
         packages = dev.locked()
