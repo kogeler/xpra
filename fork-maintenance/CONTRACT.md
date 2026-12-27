@@ -902,27 +902,34 @@ post-sync unequal ref fails the sync itself closed for owner review.
 The release workflow:
 
 - supports only operator `workflow_dispatch` on the selected revision, pins
-  checkout to the reviewed full action SHA with `fetch-depth: 0` and no persisted
-  credentials, and runs on GitHub-hosted Ubuntu 26.04 with a six-hour timeout and
-  job-scoped `contents: write`;
-- invokes exactly `make -C fork-maintenance ci-standalone-release`, which accepts
-  only the hosted event, repository, workflow and checkout SHA of this workflow;
-- builds both executables, runs their checks which need no GPU, and publishes
-  them as the [runbook](docs/runbooks/standalone.md#publish) defines: a complete
+  every action to its reviewed full SHA, checks out with `fetch-depth: 0` and no
+  persisted credentials, and runs on GitHub-hosted Ubuntu 26.04;
+- has one read-only build job for each distribution, which run in parallel with a
+  six-hour timeout and invoke exactly
+  `make -C fork-maintenance ci-standalone-build`: it builds the executable of
+  `XPRA_CI_DISTRO` and runs its checks which need no GPU;
+- has one publishing job with job-scoped `contents: write`, which starts only
+  after all build jobs have passed and invokes exactly
+  `make -C fork-maintenance ci-standalone-release`. It takes the builds as
+  artifacts of the same workflow run, refuses one which is missing, changed or
+  not built from its own commit, and publishes them as the [runbook](docs/runbooks/standalone.md#publish) defines: a complete
   and compared draft first, its own release taken back after a failure, and only
   its own releases beyond the newest three deleted;
+- accepts in both targets only the hosted event, repository, workflow and
+  checkout SHA of this workflow;
 - runs no live, display, render-node, or hardware-codec profile.
 
 No dependency installation, Podman command, case-diff logic, test command,
 dynamic test discovery, fallback, skip policy, or cleanup implementation
-belongs in YAML. The fixed `develop.yml` matrix is only hosted-runner fan-out;
-Make validates its value. Each of its three test jobs derives the
+belongs in YAML. The fixed matrices of `develop.yml` and
+`standalone-release.yml` are only hosted-runner fan-out; Make and Python validate
+their values. Each of the three test jobs of `develop.yml` derives the
 `develop`/checkout-`origin/master` merge base, freezes that already embedded
 commit and the diffs of all case commits without a live remote query, applies
 them (`STACK=develop`) inside the container, and runs exactly its selected
 leg. The jobs run
 independently, and one failure does not cancel the remaining legs. The
-master-sync and release workflows have no test matrix.
+master-sync and release workflows run no upstream tests.
 
 The develop test and standalone build paths never fetch, sync, switch,
 merge, or rebase after `actions/checkout` has populated the checkout. A local

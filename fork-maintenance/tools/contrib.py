@@ -76,6 +76,14 @@ UPSTREAM_WORKFLOW_DIRECTORY = ".github/workflows"
 DISABLED_UPSTREAM_WORKFLOW_DIRECTORY = ".github/upstream-workflows"
 CHECKOUT_ACTION_VERSION = "v7.0.1"
 CHECKOUT_ACTION_SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
+UPLOAD_ACTION_SHA = "cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+DOWNLOAD_ACTION_SHA = "9000827ccba6bdab643e8b6fd33ac0654aef8333"
+# every action which a fork workflow may use, at its reviewed commit:
+APPROVED_ACTIONS = {
+    "actions/checkout": (CHECKOUT_ACTION_SHA, CHECKOUT_ACTION_VERSION),
+    "actions/upload-artifact": (UPLOAD_ACTION_SHA, "v7.0.2"),
+    "actions/download-artifact": (DOWNLOAD_ACTION_SHA, "v8.0.2"),
+}
 ALLOWED_DEVELOP_PATHS = (
     "AGENTS.md",
     ".gitignore",
@@ -590,9 +598,44 @@ def release_workflow_semantics() -> tuple[str, ...]:
         "  workflow_dispatch:",
         "permissions: {}",
         "jobs:",
-        "  release:",
+        "  build:",
+        "    name: Build and check (${{ matrix.distro }})",
         "    runs-on: ubuntu-26.04",
         "    timeout-minutes: 360",
+        "    permissions:",
+        "      contents: read",
+        "    strategy:",
+        "      fail-fast: false",
+        "      matrix:",
+        "        distro:",
+        "          - ubuntu-26.04",
+        "          - debian-13",
+        "    steps:",
+        "      - name: Check out dispatched revision",
+        f"        uses: actions/checkout@{CHECKOUT_ACTION_SHA}",
+        "        with:",
+        "          fetch-depth: 0",
+        "          persist-credentials: false",
+        "      - name: Build and check one executable",
+        "        env:",
+        "          GH_TOKEN: ${{ github.token }}",
+        "          XPRA_CI_DISTRO: ${{ matrix.distro }}",
+        "        run: make -C fork-maintenance ci-standalone-build",
+        "      - name: Hand the executable to the publication",
+        f"        uses: actions/upload-artifact@{UPLOAD_ACTION_SHA}",
+        "        with:",
+        "          name: release-${{ matrix.distro }}",
+        "          path: .artifacts/fork-maintenance/standalone/results/release-${{ matrix.distro }}",
+        "          include-hidden-files: true",
+        "          if-no-files-found: error",
+        "          overwrite: true",
+        "          compression-level: 0",
+        "          retention-days: 7",
+        "  release:",
+        "    name: Publish",
+        "    needs: build",
+        "    runs-on: ubuntu-26.04",
+        "    timeout-minutes: 60",
         "    permissions:",
         "      contents: write",
         "    steps:",
@@ -601,7 +644,12 @@ def release_workflow_semantics() -> tuple[str, ...]:
         "        with:",
         "          fetch-depth: 0",
         "          persist-credentials: false",
-        "      - name: Build, check and publish both executables",
+        "      - name: Take both executables",
+        f"        uses: actions/download-artifact@{DOWNLOAD_ACTION_SHA}",
+        "        with:",
+        "          pattern: release-*",
+        "          path: .artifacts/fork-maintenance/standalone/results",
+        "      - name: Publish both executables",
         "        env:",
         "          GH_TOKEN: ${{ github.token }}",
         "        run: make -C fork-maintenance ci-standalone-release",
@@ -616,15 +664,10 @@ def validate_fork_workflow(
     if path.is_symlink() or not path.is_file():
         fail(f"active fork workflow is missing or unsafe: {path}")
     text = path.read_text(encoding="utf-8")
-    action_lines = re.findall(
-        r"(?m)^\s*uses: actions/checkout@([0-9a-f]{40})\s+#\s+(v[0-9]+\.[0-9]+\.[0-9]+)\s*$",
-        text,
-    )
-    if action_lines != [(CHECKOUT_ACTION_SHA, CHECKOUT_ACTION_VERSION)]:
-        fail(
-            "fork workflow must pin actions/checkout to the reviewed full SHA "
-            f"for {CHECKOUT_ACTION_VERSION}"
-        )
+    actions = re.findall(r"(?m)^[\s-]*uses:\s*([^@\s]+)@?(\S*)(?:\s+#\s*(\S+))?\s*$", text)
+    unpinned = [name for name, sha, version in actions if APPROVED_ACTIONS.get(name) != (sha, version)]
+    if unpinned or not actions:
+        fail(f"fork workflow must pin every action to its reviewed full SHA and name the version: {unpinned}")
     semantic_lines = tuple(
         line.split("  #", 1)[0].rstrip()
         for line in text.splitlines()
@@ -746,7 +789,7 @@ def ci_prepare(repo: Path) -> IsolatedState:
 
 def validate_release_checkout(repo: Path) -> None:
     if os.environ.get("GITHUB_ACTIONS") != "true":
-        fail("ci-standalone-release may run only in GitHub Actions")
+        fail("the standalone release may run only in GitHub Actions")
     expected_environment = {
         "GITHUB_EVENT_NAME": "workflow_dispatch",
         "GITHUB_REPOSITORY": FORK_REPOSITORY,

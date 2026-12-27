@@ -83,7 +83,7 @@ AUTOMATION_SHELL := infra/live/start_hardware_fixture.sh infra/live/start_waylan
 
 .PHONY: help check lint typecheck contributor-tests clean artifact-boundary doctor \
 	dev-venv dev-venv-check dev-venv-upgrade list repo-status repo-sync master-update develop-rebase objects-backfill \
-	patch-start-check isolated-start-check develop-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-standalone-release \
+	patch-start-check isolated-start-check develop-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-standalone-build ci-standalone-release \
 	case-list case-new case-show case-commit case-check case-promotable case-drop develop-squash stack-check \
 	case-name-check stack-name-check selector-check optional-selector-check \
 	cycle-name-check cycle-clean-plan cycle-clean \
@@ -156,8 +156,10 @@ help:
 		'make -C fork-maintenance ci-upstream-tests' \
 		'    With XPRA_CI_TARGET=full|full-cython|full-no-compat, apply stacks/develop' \
 		'    and run that one Ubuntu 26.04 unit-test leg' \
+		'make -C fork-maintenance ci-standalone-build' \
+		'    Hosted manual workflow: build and check the executable of XPRA_CI_DISTRO' \
 		'make -C fork-maintenance ci-standalone-release' \
-		'    Hosted manual workflow: build, check and publish both executables' \
+		'    Hosted manual workflow: publish the executables of all its build jobs' \
 		'make -C fork-maintenance case-check CASE=name' \
 		'    One case commit applies alone on the base and can be removed from develop' \
 		'make -C fork-maintenance case-promotable CASE=name' \
@@ -337,9 +339,13 @@ ci-upstream-tests:
 			SELECTION=stacks/develop PATCH_MODE=patched \
 			SOURCE_REMOTE=origin SOURCE_COMMIT="$$source_commit"
 
+ci-standalone-build:
+	@$(CONTRIB) ci-standalone-prepare
+	@$(PYTHON) $(STANDALONE)/release.py build
+
 ci-standalone-release:
 	@$(CONTRIB) ci-standalone-prepare
-	@$(PYTHON) $(STANDALONE)/release.py
+	@$(PYTHON) $(STANDALONE)/release.py publish
 
 develop-check:
 	@$(CONTRIB) develop-check

@@ -573,12 +573,16 @@ remote fork `master` from `Xpra-org/xpra:master` through `gh repo sync` without
 merge, rebase, or publish `develop`. Agent dispatch requires a separate explicit
 operator request; ordinary case work and refresh do not authorize it.
 
-The release workflow is manual-only. Its six-hour job checks out full history of
-the operator-selected revision without persisting credentials and invokes only
+The release workflow is manual-only. Every job checks out full history of the
+operator-selected revision without persisting credentials. Two parallel build
+jobs, one for Ubuntu 26.04 and one for Debian 13, have read-only permissions and
+a six-hour timeout. Each invokes only
+`make -C fork-maintenance ci-standalone-build`, which builds the committed
+product of that revision as one executable and runs every check which needs no
+GPU on clean systems. The third job starts only after both have passed, takes
+their results as workflow artifacts and invokes only
 `make -C fork-maintenance ci-standalone-release` with job-scoped
-`contents: write`. The target builds the committed product of that revision as
-one executable for Ubuntu 26.04 and one for Debian 13, runs every check which
-needs no GPU on clean systems, and publishes both files with their manifests,
+`contents: write`. It publishes both files with their manifests,
 `SHA256SUMS` and the user document as an ordinary release. The
 [standalone runbook](fork-maintenance/docs/runbooks/standalone.md#publish) is the
 single source for the version, the order of the publication, its rollback and
@@ -857,10 +861,11 @@ supervisor. Every test, live, or standalone run and retry uses a new `RUN`. Only
 standalone upstream-test image build and retry uses a new `IMAGE_RUN`; image
 builds embedded in a live or standalone job belong to that parent `RUN`. No lifecycle
 target creates a systemd unit or invokes `systemctl`.
-The dedicated `ci-upstream-tests` and `ci-standalone-release` targets are the hosted
-exceptions: GitHub Actions owns their foreground job lifecycle and logs, while
-Make/Python still owns every Podman build and run. They are not substitutes for
-named local acceptance evidence.
+The dedicated `ci-upstream-tests`, `ci-standalone-build` and
+`ci-standalone-release` targets are the hosted exceptions: GitHub Actions owns
+their foreground job lifecycle and logs, while Make/Python still owns every
+Podman build and run. They are not substitutes for named local acceptance
+evidence.
 
 Do not restart the functional ladder for a proven non-semantic refresh. This
 exception is limited to an unchanged embedded source and an exact old/new applied diff

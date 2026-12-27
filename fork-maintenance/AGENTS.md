@@ -547,9 +547,10 @@ only perform an exact non-forced fast-forward of fork `master`; it never updates
 local refs or rebases, merges, commits, signs, or publishes `develop`.
 
 The thin `standalone-release.yml` workflow is manual-only, checks out the
-dispatched revision with full history and no persisted credentials, pins
-checkout to the reviewed full SHA, uses a six-hour timeout and job-scoped
-`contents: write`, and invokes only
+dispatched revision with full history and no persisted credentials and pins
+every action to its reviewed full SHA. Its two parallel build jobs are read-only
+and invoke only `make -C fork-maintenance ci-standalone-build`; the publishing
+job needs both, has job-scoped `contents: write` and invokes only
 `make -C fork-maintenance ci-standalone-release`. What that target may create and
 delete is defined in the [runbook](docs/runbooks/standalone.md#publish). Agent
 dispatch requires a separate explicit operator publication request.

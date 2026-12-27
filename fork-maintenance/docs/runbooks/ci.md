@@ -31,16 +31,22 @@ hours or by operator dispatch and calls only
 manual launch are documented in [`master-sync.md`](master-sync.md). It does
 not run tests or change `develop`.
 
-The release workflow is manual-only with a six-hour job timeout. It checks out the
-full history of the branch or tag revision selected by the operator without
-persisting credentials, and calls only:
+The release workflow is manual-only. Every job checks out the full history of the
+branch or tag revision selected by the operator without persisting credentials.
+One read-only job for each distribution, in parallel, calls only:
+
+```bash
+make -C fork-maintenance ci-standalone-build
+```
+
+After both have passed, the publishing job takes their results and calls only:
 
 ```bash
 make -C fork-maintenance ci-standalone-release
 ```
 
-That target builds and checks both executables and publishes them. What it may
-create and delete is defined in the [standalone runbook](standalone.md#publish).
+"Re-run failed jobs" on GitHub keeps the build of a job which has passed. What
+the publication may create and delete is defined in the [standalone runbook](standalone.md#publish).
 
 The hosted develop test entry point does not call `ci-layout-check`. GitHub has
 already selected this workflow, so the publication audit must never prevent the
@@ -155,8 +161,8 @@ image. For ordinary case acceptance use the named `test-start`/`test-wait`
 lifecycle from [`upstream-tests.md`](upstream-tests.md); the CI foreground
 target is not durable local evidence.
 
-Do not invoke `ci-standalone-release` as local reproduction: it publishes, and it
-refuses to run outside of its workflow. Reproduce a build or a check with the
+Do not invoke `ci-standalone-build` or `ci-standalone-release` as local
+reproduction: they refuse to run outside of their workflow. Reproduce a build or a check with the
 named `standalone-start` and `standalone-check` jobs instead.
 
 ## No live tests
