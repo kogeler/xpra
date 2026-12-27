@@ -81,7 +81,10 @@ AUTOMATION_SHELL := infra/live/start_hardware_fixture.sh infra/live/start_waylan
 	infra/standalone/dependencies.sh infra/standalone/fetch.sh infra/standalone/libraries.sh bin/xpra \
 	infra/upstream-tests/entrypoint.sh
 
-.PHONY: help check lint typecheck contributor-tests clean artifact-boundary doctor \
+# the parts of `check`:
+CHECKS := check-static check-contrib check-tools check-standalone check-live check-upstream-runner lint
+
+.PHONY: help check $(CHECKS) typecheck contributor-tests clean artifact-boundary doctor \
 	dev-venv dev-venv-check dev-venv-upgrade list repo-status repo-sync master-update develop-rebase objects-backfill \
 	patch-start-check isolated-start-check develop-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-standalone-build ci-standalone-release \
 	case-list case-new case-show case-commit case-check case-promotable case-drop develop-squash stack-check \
@@ -109,6 +112,8 @@ help:
 	@printf '%s\n' \
 		'make -C fork-maintenance check' \
 		'    Offline static and unit checks for the in-repository automation' \
+		'make -C fork-maintenance check-{static,contrib,tools,standalone,live,upstream-runner}' \
+		'    One part of them; the parts can run at the same time' \
 		'make -C fork-maintenance dev-venv dev-venv-upgrade' \
 		'    The one virtual environment for development, from infra/dev/uv.lock; Xpra never runs from it' \
 		'make -C fork-maintenance repo-sync' \
@@ -209,7 +214,10 @@ help:
 		'make -C fork-maintenance standalone-document' \
 		'    Write the APT packages of distros.toml into docs/standalone.md'
 
-check: dev-venv-check artifact-boundary ci-layout-check
+# The parts do not depend on each other: separate calls can run them at the same time.
+check: dev-venv-check artifact-boundary ci-layout-check $(CHECKS)
+
+check-static:
 	@$(PYTHON) -m py_compile $(AUTOMATION_PYTHON)
 	@bash -n $(AUTOMATION_SHELL)
 	@for manifest in stacks/*.toml; do \
@@ -219,7 +227,10 @@ check: dev-venv-check artifact-boundary ci-layout-check
 			--lab-root "$(AUTOMATION_ROOT)" --selection "stacks/$$slug" validate; \
 	done
 	@$(CONTRIB) case-list >/dev/null
-	@$(PYTHON) tools/test_contrib.py
+
+check-contrib: contributor-tests
+
+check-tools:
 	@$(PYTHON) tools/test_typecheck.py
 	@$(PYTHON) tools/test_artifacts.py
 	@$(PYTHON) tools/test_knowledge.py
@@ -228,12 +239,17 @@ check: dev-venv-check artifact-boundary ci-layout-check
 	@PYTHONPATH="$(AUTOMATION_ROOT)/tools" $(PYTHON) tools/test_container_payload.py
 	@PYTHONPATH="$(AUTOMATION_ROOT)/tools" $(PYTHON) tools/test_podman_policy.py
 	@PYTHONPATH="$(AUTOMATION_ROOT)/tools" $(PYTHON) tools/test_package_version.py
+	@$(PYTHON) tools/test_dev_environment.py
+
+check-standalone:
 	@PYTHONPATH="$(AUTOMATION_ROOT)/tools:$(STANDALONE)" $(PYTHON) infra/standalone/test_standalone.py
 	@PYTHONPATH="$(AUTOMATION_ROOT)/tools:$(STANDALONE)" $(PYTHON) infra/standalone/test_release.py
-	@$(PYTHON) tools/test_dev_environment.py
+
+check-live: dev-venv-check
 	@"$(LIVE_PYTHON)" -m unittest discover -s infra/live -p 'test_*.py'
+
+check-upstream-runner:
 	@$(PYTHON) -m unittest discover -s infra/upstream-tests -p 'test_*.py'
-	@$(RUFF) check tools infra cases
 
 lint: dev-venv-check
 	@$(RUFF) check tools infra cases
