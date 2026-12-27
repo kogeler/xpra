@@ -5,9 +5,11 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -146,15 +148,17 @@ class ReceivedBuildsTest(unittest.TestCase):
     def setUp(self) -> None:
         self.results = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(release.job, "RESULT_ROOT", self.results))
-        self.distros = sorted(release.job.load_config()["distro"])
-        for distro in self.distros:
-            self.receive(distro)
+        config = release.job.load_config()
+        self.systems = [(distro, architecture) for distro in sorted(config["distro"]) for architecture in sorted(config["architecture"])]
+        for distro, architecture in self.systems:
+            self.receive(distro, architecture)
 
-    def receive(self, name: str, **changed: str) -> Path:
+    def receive(self, distro: str, architecture: str, /, **changed: str) -> Path:
         """A build as the transfer leaves it, readable for everybody."""
+        name = f"{distro}-{architecture}"
         directory = self.results / f"release-{name}"
         directory.mkdir(exist_ok=True)
-        build = {**self.SOURCE, "distro": name, "executable": f"xpra-8.0-r1-1-{name}-amd64", **changed}
+        build = {**self.SOURCE, "distro": distro, "architecture": architecture, "executable": f"xpra-8.0-r1-1-{name}", **changed}
         (directory / build["executable"]).write_text(name, encoding="utf-8")
         (directory / "manifest.json").write_text("{}", encoding="utf-8")
         (directory / "status.json").write_text(json.dumps({
@@ -164,26 +168,111 @@ class ReceivedBuildsTest(unittest.TestCase):
             path.chmod(0o644)
         return directory
 
-    def test_the_builds_of_all_distributions_are_taken(self) -> None:
-        self.assertEqual(release.received_builds(self.SOURCE), [f"release-{distro}" for distro in self.distros])
+    def test_the_builds_of_all_systems_are_taken(self) -> None:
+        self.assertEqual(release.received_builds(self.SOURCE), [
+            "release-debian-13-amd64", "release-debian-13-arm64", "release-ubuntu-26.04-amd64", "release-ubuntu-26.04-arm64"])
+
+    def test_the_files_of_a_release(self) -> None:
+        assets = release.collect_assets(release.received_builds(self.SOURCE), self.results / "assets")
+        names = [f"xpra-8.0-r1-1-{distro}-{architecture}" for distro, architecture in self.systems]
+        self.assertEqual([path.name for path in assets],
+                         [name + suffix for name in names for suffix in ("", ".manifest.json")] + ["standalone.md", "SHA256SUMS"])
+        sums = dict(reversed(line.split("  ")) for line in assets[-1].read_text(encoding="utf-8").splitlines())
+        self.assertEqual(sums, {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in assets[:-1]})
 
     def test_a_missing_build_stops_the_publication(self) -> None:
-        (self.results / f"release-{self.distros[0]}").rename(self.results / "other")
-        with self.assertRaisesRegex(release.ReleaseError, f"no build for {self.distros[0]}"):
-            release.received_builds(self.SOURCE)
+        for distro, architecture in self.systems:
+            with self.subTest(distro=distro, architecture=architecture):
+                directory = self.results / f"release-{distro}-{architecture}"
+                directory.rename(self.results / "other")
+                with self.assertRaisesRegex(release.ReleaseError, f"no build for {distro} on {architecture}"):
+                    release.received_builds(self.SOURCE)
+                (self.results / "other").rename(directory)
 
     def test_a_build_of_something_else_is_refused(self) -> None:
-        for key, value in (("commit", "d" * 40), ("product_tree_sha256", "d" * 64), ("distro", self.distros[1])):
+        for key, value in (("commit", "d" * 40), ("product_tree_sha256", "d" * 64), ("distro", "ubuntu-26.04"),
+                           ("architecture", "arm64")):
             with self.subTest(key=key):
-                self.receive(self.distros[0], **{key: value})
+                self.receive(*self.systems[0], **{key: value})
                 with self.assertRaisesRegex(release.ReleaseError, key):
                     release.received_builds(self.SOURCE)
 
     def test_a_changed_file_is_refused(self) -> None:
-        directory = self.receive(self.distros[0])
-        (directory / f"xpra-8.0-r1-1-{self.distros[0]}-amd64").write_text("other", encoding="utf-8")
+        directory = self.receive(*self.systems[0])
+        (directory / f"xpra-8.0-r1-1-{'-'.join(self.systems[0])}").write_text("other", encoding="utf-8")
         with self.assertRaisesRegex(release.job.JobError, "changed"):
             release.received_builds(self.SOURCE)
+
+
+class BuildTest(unittest.TestCase):
+    """What one job of the workflow does, without podman."""
+
+    def setUp(self) -> None:
+        self.results = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(release.job, "RESULT_ROOT", self.results))
+        self.enterContext(patch.object(release.job, "host_architecture", return_value="arm64"))
+        self.enterContext(patch.object(release.job, "load_build", side_effect=lambda name: (
+            {"images": {"installed": "1" * 64, "result": "2" * 64}}, self.results / name)))
+        self.podman = self.enterContext(patch.object(release.job, "command"))
+        self.steps: list[list[str]] = []
+        self.different = False
+        self.enterContext(patch.object(release.subprocess, "run", side_effect=self.step))
+
+    def step(self, argv: list[str], *, check: bool) -> None:
+        self.assertEqual(tuple(argv[:2]), release.PROGRAM)
+        self.steps.append(argv[2:])
+        if argv[2] == "start":
+            (self.results / argv[3]).mkdir()
+        if argv[2] == "compare" and self.different:
+            raise release.subprocess.CalledProcessError(2, argv)
+
+    def test_a_build_is_repeated_from_scratch_before_the_checks(self) -> None:
+        release.build_and_check("debian-13", "arm64")
+        name = "release-debian-13-arm64"
+        self.assertEqual([step[:2] for step in self.steps if step[0] in ("start", "compare", "check")],
+                         [["start", name], ["start", f"{name}-again"], ["compare", name], ["check", f"{name}-check"]])
+        self.assertEqual([step[1] for step in self.steps if "--scratch" in step], [f"{name}-again"])
+        scenarios = self.steps[-3][-1].split(",")
+        self.assertIn("static", scenarios)
+        self.assertFalse(set(scenarios) & set(release.HARDWARE))
+        # only the build of the release is left:
+        self.assertEqual([path.name for path in self.results.iterdir()], [name])
+        self.podman.assert_called_once_with(["podman", "image", "rm", "1" * 64, "2" * 64])
+
+    def test_other_bytes_stop_the_job(self) -> None:
+        self.different = True
+        with self.assertRaises(release.subprocess.CalledProcessError):
+            release.build_and_check("debian-13", "arm64")
+        self.assertNotIn("check", [step[0] for step in self.steps])
+
+    def test_a_runner_of_another_architecture_is_refused(self) -> None:
+        with self.assertRaisesRegex(release.ReleaseError, "for amd64, but its runner is arm64"):
+            release.build_and_check("debian-13", "amd64")
+        self.assertEqual(self.steps, [])
+
+
+class StepTest(unittest.TestCase):
+
+    def test_only_the_publication_changes_github(self) -> None:
+        environment = {"GITHUB_ACTIONS": "true", "GITHUB_SHA": COMMIT, "GITHUB_REPOSITORY": "owner/repository",
+                       "GITHUB_RUN_ID": RUN, "GITHUB_RUN_ATTEMPT": "1"}
+        source = {"commit": COMMIT, "base_commit": "b" * 40, "version": "8.0-r1-1"}
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        asset = directory / "xpra-1"
+        asset.write_text("x", encoding="utf-8")
+        server = FakeGitHub()
+        github = release.GitHub
+        with (patch.dict(release.os.environ, environment), patch.object(release.job, "source_identity", return_value=source),
+              patch.object(release, "received_builds", return_value=[]), patch.object(release, "collect_assets", return_value=[asset]),
+              patch.object(release, "GitHub", lambda repository: github(repository, server)), redirect_stdout(io.StringIO())):
+            for step, releases in (("assemble", []), ("publish", ["standalone-8.0-r1-1"])):
+                with self.subTest(step=step), patch.object(release.sys, "argv", ["release.py", step]):
+                    self.assertEqual(release.main(), 0)
+                    self.assertEqual([entry["tag_name"] for entry in server.releases], releases)
+            for step in ("build", "assemble", "publish"):
+                with (self.subTest(step=step), patch.object(release.sys, "argv", ["release.py", step]),
+                      self.assertRaisesRegex(release.ReleaseError, "published already")):
+                    release.main()
 
 
 if __name__ == "__main__":

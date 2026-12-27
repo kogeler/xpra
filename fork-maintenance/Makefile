@@ -86,7 +86,8 @@ CHECKS := check-static check-contrib check-tools check-standalone check-live che
 
 .PHONY: help check $(CHECKS) typecheck contributor-tests clean artifact-boundary doctor \
 	dev-venv dev-venv-check dev-venv-upgrade list repo-status repo-sync master-update develop-rebase objects-backfill \
-	patch-start-check isolated-start-check develop-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-standalone-build ci-standalone-release \
+	patch-start-check isolated-start-check develop-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-standalone-build ci-standalone-assemble \
+	ci-standalone-release \
 	case-list case-new case-show case-commit case-check case-promotable case-drop develop-squash stack-check \
 	case-name-check stack-name-check selector-check optional-selector-check \
 	cycle-name-check cycle-clean-plan cycle-clean \
@@ -162,7 +163,9 @@ help:
 		'    With XPRA_CI_TARGET=full|full-cython|full-no-compat, apply stacks/develop' \
 		'    and run that one Ubuntu 26.04 unit-test leg' \
 		'make -C fork-maintenance ci-standalone-build' \
-		'    Hosted manual workflow: build and check the executable of XPRA_CI_DISTRO' \
+		'    Hosted manual workflow: build and check the executable of XPRA_CI_DISTRO on XPRA_CI_ARCHITECTURE' \
+		'make -C fork-maintenance ci-standalone-assemble' \
+		'    Hosted manual workflow: make the files of a release of the executables of all its build jobs, without publishing them' \
 		'make -C fork-maintenance ci-standalone-release' \
 		'    Hosted manual workflow: publish the executables of all its build jobs' \
 		'make -C fork-maintenance case-check CASE=name' \
@@ -358,6 +361,10 @@ ci-upstream-tests:
 ci-standalone-build:
 	@$(CONTRIB) ci-standalone-prepare
 	@$(PYTHON) $(STANDALONE)/release.py build
+
+ci-standalone-assemble:
+	@$(CONTRIB) ci-standalone-prepare
+	@$(PYTHON) $(STANDALONE)/release.py assemble
 
 ci-standalone-release:
 	@$(CONTRIB) ci-standalone-prepare

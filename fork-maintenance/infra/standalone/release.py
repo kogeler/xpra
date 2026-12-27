@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 kogeler
-"""Build and check one executable on a hosted runner, or publish those of all runners as one release.
+"""Build and check one executable on a hosted runner, or assemble those of all runners and publish them as one release.
 
 The order makes an interrupted run harmless: a draft is filled and compared
 first, and only a complete one becomes public. Every release of this program
@@ -162,64 +162,83 @@ def collect_assets(builds: list[str], destination: Path) -> list[Path]:
 
 
 def release_notes(version: str, source: dict[str, Any]) -> str:
-    return f"""Xpra {version} as one executable file for Ubuntu 26.04 and Debian 13, amd64.
+    return f"""Xpra {version} as one executable file for Ubuntu 26.04 and Debian 13, on amd64 and arm64.
 
-Download the file for your system, make it executable and start it: there is nothing to install.
+Download the file for your system and architecture, make it executable and start it: there is nothing to install.
 `standalone.md` has the APT packages and examples, `SHA256SUMS` the checksums.
 
 Source: commit {source['commit']}, based on upstream {source['base_commit']}."""
 
 
+PROGRAM = (sys.executable, str(job.RUNNER_ROOT / "job.py"))
+
+
 def run_job(command: str, name: str, *arguments: str) -> None:
-    program = [sys.executable, str(job.RUNNER_ROOT / "job.py")]
-    subprocess.run([*program, command, name, *arguments], check=True)
+    subprocess.run([*PROGRAM, command, name, *arguments], check=True)
     try:
-        subprocess.run([*program, "wait", name], check=True)
+        subprocess.run([*PROGRAM, "wait", name], check=True)
     except subprocess.CalledProcessError as error:
-        subprocess.run([*program, "logs", name], check=False)
+        subprocess.run([*PROGRAM, "logs", name], check=False)
         raise ReleaseError(f"{name} failed") from error
-    subprocess.run([*program, "remove", name], check=True)
+    subprocess.run([*PROGRAM, "remove", name], check=True)
 
 
-def build_name(distro: str) -> str:
+def build_name(distro: str, architecture: str) -> str:
     """The build of one job of the workflow; the workflow hands it over under this name."""
-    return f"release-{distro}"
+    return f"release-{distro}-{architecture}"
 
 
-def build_and_check(distro: str) -> None:
+def prove_reproducible(name: str, distro: str) -> None:
+    """A second build from scratch has the same bytes. It leaves nothing behind: the disk of a runner is small."""
+    again = f"{name}-again"
+    run_job("start", again, "--distro", distro, "--scratch")
+    subprocess.run([*PROGRAM, "compare", name, again], check=True)
+    payload, directory = job.load_build(again)
+    job.command(["podman", "image", "rm", *payload["images"].values()])
+    shutil.rmtree(directory)
+
+
+def build_and_check(distro: str, architecture: str) -> None:
     sys.path.insert(0, str(job.CHECKS))
     import scenarios
 
-    name = build_name(distro)
+    if architecture != job.host_architecture():
+        raise ReleaseError(f"this job is for {architecture}, but its runner is {job.host_architecture()}")
+    name = build_name(distro, architecture)
     run_job("start", name, "--distro", distro)
+    prove_reproducible(name, distro)
     run_job("check", f"{name}-check", "--build", name, "--only", ",".join(n for n in scenarios.SCENARIOS if n not in HARDWARE))
 
 
+def received_build(source: dict[str, Any], distro: str, architecture: str) -> str:
+    """One build, which another job of this workflow run has made from the same commit."""
+    name = build_name(distro, architecture)
+    directory = job.RESULT_ROOT / name
+    if not directory.is_dir():
+        raise ReleaseError(f"there is no build for {distro} on {architecture}")
+    for path in directory.iterdir():
+        path.chmod(0o600)  # the transfer does not keep the private modes
+    build = job.load_build(name)[0]["build"]
+    expected = {"distro": distro, "architecture": architecture,
+                "executable": job.executable_name(source["version"], distro, architecture),
+                **{key: source[key] for key in ("commit", "base_commit", "product_tree_sha256", "version")}}
+    if wrong := sorted(key for key, value in expected.items() if build.get(key) != value):
+        raise ReleaseError(f"{name} is not the build of this commit: {wrong}")
+    return name
+
+
 def received_builds(source: dict[str, Any]) -> list[str]:
-    """The builds of all distributions, which other jobs of this workflow run have made from the same commit."""
-    names = []
-    for distro in sorted(job.load_config()["distro"]):
-        name = build_name(distro)
-        directory = job.RESULT_ROOT / name
-        if not directory.is_dir():
-            raise ReleaseError(f"there is no build for {distro}")
-        for path in directory.iterdir():
-            path.chmod(0o600)  # the transfer does not keep the private modes
-        build = job.load_build(name)[0]["build"]
-        expected = {"distro": distro, "executable": job.executable_name(source["version"], distro),
-                    **{key: source[key] for key in ("commit", "base_commit", "product_tree_sha256", "version")}}
-        if wrong := sorted(key for key, value in expected.items() if build.get(key) != value):
-            raise ReleaseError(f"{name} is not the build of this commit: {wrong}")
-        names.append(name)
-    return names
+    config = job.load_config()
+    return [received_build(source, distro, architecture)
+            for distro in sorted(config["distro"]) for architecture in sorted(config["architecture"])]
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("step", choices=("build", "publish"))
+    parser.add_argument("step", choices=("build", "assemble", "publish"))
     step = parser.parse_args().step
     if os.environ.get("GITHUB_ACTIONS") != "true":
-        raise ReleaseError("only the hosted workflow publishes")
+        raise ReleaseError("only a hosted workflow makes a release")
     source = job.source_identity()
     if source["commit"] != os.environ["GITHUB_SHA"]:
         raise ReleaseError("the checkout is not the dispatched commit")
@@ -227,10 +246,14 @@ def main() -> int:
     if (existing := github.find(tag)) is not None and not existing["draft"]:
         raise ReleaseError(f"{tag} is published already; raise the number of the fork in tools/package_version.py")
     if step == "build":
-        build_and_check(os.environ["XPRA_CI_DISTRO"])
+        build_and_check(os.environ["XPRA_CI_DISTRO"], os.environ["XPRA_CI_ARCHITECTURE"])
         return 0
     run_id, attempt = os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"]
     assets = collect_assets(received_builds(source), job.STATE_ROOT / f"release-{run_id}-{attempt}-{int(time.time())}")
+    for path in assets:
+        print(f"{path.stat().st_size:>11} {path.name}")
+    if step == "assemble":
+        return 0
     publish(github, tag=tag, commit=source["commit"], title=f"Xpra {source['version']}",
             notes=release_notes(source["version"], source), assets=assets, run_id=run_id)
     print(f"published {tag}; removed {', '.join(enforce_retention(github, tag)) or 'no older release'}")

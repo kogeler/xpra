@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 from importlib import metadata
@@ -27,9 +28,11 @@ PYTHON = PREFIX / "python"
 SITE = PYTHON / "lib/python3.14/site-packages"
 INTERPRETER = PYTHON / "bin/python3.14"
 WLROOTS = "libwlroots-0.19.so"
+SCIE_JUMP = Path("/opt/scie-jump")
+PT_LOAD = 1
 # the only shared objects which are not extension modules; the last two belong to Python:
 BUNDLED_LIBRARIES = (WLROOTS, "libpython3.14.so.1.0", "libncursesw.so.6")
-EXTENSION = re.compile(r"\.(cpython-314-x86_64-linux-gnu|abi3)\.so$")
+EXTENSION = re.compile(r"\.(cpython-314-(x86_64|aarch64)-linux-gnu|abi3)\.so$")
 SHEBANG = re.compile(rb"#!\s*(/usr/bin/(env\s+)?|/opt/python/bin/)python3[^\n]*\n")
 # the packages of the `build` group of pyproject.toml and what only they need:
 BUILD_ONLY = {"cython", "meson", "meson-python", "ninja", "patchelf", "pip", "pybind11", "pyproject-metadata",
@@ -171,13 +174,30 @@ def is_elf(path: Path) -> bool:
         return stream.read(4) == b"\x7fELF"
 
 
+def alignments(path: Path) -> set[int]:
+    """The alignment of the segments which the kernel maps, from the program headers of a 64-bit file."""
+    data = path.read_bytes()
+    offset, = struct.unpack_from("<Q", data, 32)
+    size, count = struct.unpack_from("<HH", data, 54)
+    headers = [struct.unpack_from("<IIQQQQQQ", data, offset + size * index) for index in range(count)]
+    return {header[-1] for header in headers if header[0] == PT_LOAD}
+
+
+def check_page_size(page: int) -> None:
+    """A kernel with larger pages than those which a library was linked for cannot load it."""
+    programs = [*(path for path in regular_files() if is_elf(path)), SCIE_JUMP]
+    bad = [str(path) for path in programs if any(alignment % page for alignment in alignments(path))]
+    if bad:
+        sys.exit(f"not made for pages of {page} bytes: {bad}")
+
+
 def needed(path: Path) -> list[str]:
     return re.findall(r"\(NEEDED\).*\[(.+)\]", out("readelf", "-d", str(path)))
 
 
 def system_libraries() -> dict[str, dict]:
     """The APT packages which own the libraries directly needed by the build."""
-    cache = dict(re.findall(r"^\s+(\S+) \(libc6,x86-64[^)]*\) => (\S+)$", out("/sbin/ldconfig", "-p"), re.M))
+    cache = dict(re.findall(r"^\s+(\S+) \(libc6,(?:x86-64|AArch64)[^)]*\) => (\S+)$", out("/sbin/ldconfig", "-p"), re.M))
     elf = [path for path in regular_files() if is_elf(path)]
     inside = {path.name for path in elf}
     foreign = sorted(str(p.relative_to(PREFIX)) for p in elf
@@ -256,7 +276,7 @@ def pack(executable: str) -> None:
         }}},
     }}}
     (work / "lift.json").write_text(json.dumps(lift))
-    subprocess.run(["/opt/scie-jump", "lift.json"], cwd=work, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([str(SCIE_JUMP), "lift.json"], cwd=work, check=True, stdout=subprocess.DEVNULL)
     shutil.move(work / executable, OUTPUT / executable)
 
 
@@ -269,6 +289,7 @@ def main() -> None:
     add_html5()
     add_licenses()
     normalize_modes()
+    check_page_size(int(os.environ["PAGE_SIZE"]))
     manifest = describe()
     compile_python()
     check_paths()

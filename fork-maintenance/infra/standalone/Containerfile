@@ -26,8 +26,9 @@ ENV PATH=/opt/python/bin:/opt/uv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/u
 # setuptools takes CFLAGS instead of the flags of this python, not in addition to them,
 # so they are complete: those of the Debian packages, and the ones which python needs.
 FROM toolchain AS dependencies
+ARG ARCHITECTURE_CFLAGS
 ENV SOURCE_DATE_EPOCH=1798243200 PYTHONHASHSEED=0 \
-    CFLAGS="-O2 -g0 -DNDEBUG -fno-strict-overflow -fstack-protector-strong -fstack-clash-protection -fcf-protection -Wformat -Werror=format-security -D_FORTIFY_SOURCE=2" \
+    CFLAGS="-O2 -g0 -DNDEBUG -fno-strict-overflow -fstack-protector-strong -fstack-clash-protection ${ARCHITECTURE_CFLAGS} -Wformat -Werror=format-security -D_FORTIFY_SOURCE=2" \
     CC=gcc CXX=g++ AR=ar RANLIB=ranlib LDSHARED="gcc -shared" LDCXXSHARED="g++ -shared" \
     PKG_CONFIG_PATH=/opt/python/lib/pkgconfig:/opt/wlroots/lib/pkgconfig
 COPY pyproject.toml uv.lock dependencies.sh /build/
@@ -47,7 +48,8 @@ COPY libraries.sh /build/
 RUN sh /build/libraries.sh
 
 FROM libraries AS compiled
-ENV XPRA_WLROOTS_PKG_CONFIG=wlroots-0.19 XPRA_BUILD_OPTIONS="--without-nvidia --without-docs"
+ARG ARCHITECTURE_BUILD_OPTIONS
+ENV XPRA_WLROOTS_PKG_CONFIG=wlroots-0.19 XPRA_BUILD_OPTIONS="--without-nvidia --without-docs ${ARCHITECTURE_BUILD_OPTIONS}"
 ADD source.tar /src/xpra/
 # the source identity of the upstream base: the final stage writes the exact one
 RUN cd /src/xpra && python3 setup.py build_ext ${XPRA_BUILD_OPTIONS} -j "$(nproc)" > /build/build_ext.log 2>&1 \
@@ -65,4 +67,5 @@ ARG BUILD_ID
 LABEL io.xpra.fork-maintenance.standalone-build=${BUILD_ID}
 COPY build.json /build/
 COPY bundle/ /build/bundle/
+ARG PAGE_SIZE
 RUN python3 /build/bundle/bundle.py

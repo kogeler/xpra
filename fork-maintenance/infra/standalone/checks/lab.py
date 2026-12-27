@@ -16,7 +16,7 @@ import podman_policy
 LABEL = "io.xpra.fork-maintenance"
 OWNER = "xpra-standalone"
 SOCKETS = ["--socket-dir=/tmp/xs", "--socket-dirs=/tmp/xs"]
-EXTENSION = re.compile(r"\.(cpython-314-x86_64-linux-gnu|abi3)\.so$")
+EXTENSION = re.compile(r"\.(cpython-314-(x86_64|aarch64)-linux-gnu|abi3)\.so$")
 # what the build must not leave in the environment of the programs which it starts:
 # (XORG_CONFIG_PREFIX is read by xpra only, which adds it to the path of its own xorg.conf)
 # (`_` is the last command of the shell which sourced /etc/profile;
@@ -111,7 +111,7 @@ class Lab:
 
     def __init__(self, run: str, scenario: str, build: dict[str, Any], executable: Path, output: Path,
                  images: dict[str, str], unit_modules: tuple[str, ...] = (),
-                 runtime: Sequence[dict[str, Any]] = ()) -> None:
+                 runtime: Sequence[dict[str, Any]] = (), without_modules: tuple[str, ...] = ()) -> None:
         self.run = run
         self.scenario = scenario
         self.build = build
@@ -120,6 +120,7 @@ class Lab:
         self.images = images
         self.unit_modules = unit_modules
         self.runtime = runtime
+        self.without_modules = without_modules
         self.results: list[dict[str, Any]] = []
         self.machines: list[Machine] = []
         self.network = ""

@@ -4,10 +4,34 @@
 # from the runtime lists.
 schema = 1
 
+# An executable is built and checked on a host of its own architecture. The
+# names are those of APT, `machine` is what the kernel calls it, `page_size` is
+# the largest one of its kernels: every library must fit to it.
+[architecture.amd64]
+machine = "x86_64"
+page_size = 4096
+cflags = "-fcf-protection"
+
+# No hardware video: the distributions have no libvpl for arm64, and there is
+# no computer to test VA-API on. The checks prove that it is left out.
+[architecture.arm64]
+machine = "aarch64"
+page_size = 65536
+cflags = "-mbranch-protection=standard"
+build_options = "--without-libva --without-vpl"
+without_modules = ["xpra.codecs.libva", "xpra.codecs.vpl"]
+without_tests = ["unit.codecs.libva_display_test"]
+
 [python]
+version = "3.14.11"
+
+[python.amd64]
 url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
 sha256 = "af8720bd1e0d71d84f3da6cbf0d8ac93fc1bc381e868f173c880a3f134bd0b19"
-version = "3.14.11"
+
+[python.arm64]
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
+sha256 = "0d5e1d3b73331d78d11d2d8653f20fb6efb1ac2fac62845cd7fdd87dc2da2758"
 
 # 0.20 needs newer libdrm, libwayland and libxkbcommon than Debian 13 has;
 # 0.19.2 and older free shm buffers which are still in use.
@@ -18,9 +42,15 @@ version = "0.19.3"
 
 # makes one executable of the build, which unpacks itself once into the cache of the user
 [scie_jump]
+version = "1.13.1"
+
+[scie_jump.amd64]
 url = "https://github.com/a-scie/jump/releases/download/v1.13.1/scie-jump-linux-x86_64"
 sha256 = "9a6fa13caf100758105baab33be4d66df6bac68a1b0572a964254779b65a3e80"
-version = "1.13.1"
+
+[scie_jump.arm64]
+url = "https://github.com/a-scie/jump/releases/download/v1.13.1/scie-jump-linux-aarch64"
+sha256 = "b262f1e26fb2b6dc6cefc04a326d5d089f7def21cebc4cb412837af97c534135"
 
 [html5]
 url = "https://codeload.github.com/Xpra-org/xpra-html5/tar.gz/1bb74934f4ab7ea5ce79f15d72f1191b9159b0a1"
@@ -35,7 +65,7 @@ packages = [
   "libgirepository-2.0-dev", "libgl-dev", "libgles-dev", "libglib2.0-dev", "libgstreamer1.0-dev",
   "libgstreamer-plugins-bad1.0-dev", "libgtk-3-dev", "libjpeg-dev", "liblz4-dev", "libopenh264-dev",
   "libopenjph-dev", "libpam0g-dev", "libpipewire-0.3-dev", "libpixman-1-dev", "libproc2-dev",
-  "libqrencode-dev", "libseccomp-dev", "libsystemd-dev", "libturbojpeg-dev", "libva-dev", "libvpl-dev",
+  "libqrencode-dev", "libseccomp-dev", "libsystemd-dev", "libturbojpeg-dev",
   "libvpx-dev", "libwayland-bin", "libwayland-dev", "libwebp-dev", "libx11-dev", "libx264-dev",
   "libxcomposite-dev", "libxdamage-dev", "libxfixes-dev", "libxkbcommon-dev", "libxkbfile-dev",
   "libxpresent-dev", "libxres-dev", "libxtst-dev", "libxxhash-dev", "libyuv-dev", "libzstd-dev",
@@ -43,7 +73,9 @@ packages = [
   # the default X server command is chosen while the configuration files are built:
   "xserver-xorg-core", "xserver-xorg-video-dummy",
 ]
+only = { amd64 = ["libva-dev", "libvpl-dev"] }
 
+# The digest of an image is that of its index, which has every architecture.
 [distro."ubuntu-26.04"]
 id = "ubuntu"
 version = "26.04"
@@ -55,7 +87,7 @@ gst_python = { url = "https://gstreamer.freedesktop.org/src/gst-python/gst-pytho
 [distro."debian-13"]
 id = "debian"
 version = "13"
-image = "docker.io/library/debian@sha256:110eb7328fd5fe79e6ffe98b9049db1d444f645f6978f5b3575aefdf998d4dea"
+image = "docker.io/library/debian@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c"
 apt_snapshot = "20261226T000000Z"
 gst_python = { url = "https://gstreamer.freedesktop.org/src/gst-python/gst-python-1.26.2.tar.xz", sha256 = "757ae964c16a542d60708bcb8a67c56c5be83785c0d1c534b9b9366bf676746e", version = "1.26.2" }
 
@@ -63,7 +95,8 @@ gst_python = { url = "https://gstreamer.freedesktop.org/src/gst-python/gst-pytho
 # without it; `without` says what an optional one is for. `brings_python` marks
 # packages which depend on the Python of the system: they stay out of the clean
 # systems of the checks, which prove that Xpra does not need it. `probe` fails
-# without the packages and passes with them.
+# without the packages and passes with them. `architectures` limits an entry
+# to what the build for these architectures can use.
 [[runtime]]
 purpose = "TLS certificates"
 roles = ["server", "client"]
@@ -124,6 +157,7 @@ probe = "python: import xpra.wayland.server.compositor"
 purpose = "Hardware video"
 roles = ["server", "client"]
 packages = ["libva-drm2", "libvpl2", "mesa-va-drivers"]
+architectures = ["amd64"]
 without = "video is encoded and decoded by the CPU"
 probe = "python: import xpra.codecs.libva.encoder, xpra.codecs.libva.decoder, xpra.codecs.vpl.encoder, glob; assert glob.glob('/usr/lib/x86_64-linux-gnu/dri/*_drv_video.so')"
 
