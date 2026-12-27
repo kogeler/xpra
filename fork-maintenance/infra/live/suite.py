@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 kogeler
-"""Run the entire production live suite through the existing named job lifecycle."""
+"""Run the entire production live suite through the existing named job lifecycle, or the part which needs no GPU."""
 
 from __future__ import annotations
 
@@ -19,7 +19,15 @@ import log_audit
 import programs
 import runtime_audit
 import shutdown_fixture
-from profiles import DEFAULT_NETWORK_PROFILE, DETACH_CHURN_CYCLES, LIVE_PROFILE_REQUIRED_GATES, LIVE_SELECTION
+from profiles import (
+    DEFAULT_NETWORK_PROFILE,
+    DETACH_CHURN_CYCLES,
+    EXCHANGED_GATES,
+    LIVE_PROFILE_REQUIRED_GATES,
+    LIVE_SELECTION,
+    NO_RENDER_NODE,
+    WITHOUT_GPU_GATES,
+)
 
 
 PEER_LOGS = ("server.stdout", "server.stderr", "client.stdout", "client.stderr")
@@ -109,7 +117,10 @@ def check_peer_logs(run: str, report_digest: str) -> None:
 
 def unexplained_diagnostics(run: str, report_digest: str) -> list[str]:
     """The errors and warnings of one collected run which no explanation covers."""
-    return [f"{run}/{found}" for found in log_audit.unexplained(peer_logs(run, report_digest))]
+    table = log_audit.EXPLAINED
+    if job.load_private_json(job.result_path(run))["invocation"]["render_node"] == NO_RENDER_NODE:
+        table += log_audit.WITHOUT_RENDER_NODE
+    return [f"{run}/{found}" for found in log_audit.unexplained(peer_logs(run, report_digest), table)]
 
 
 def validate_member(run: str, record: dict[str, object]) -> str:
@@ -125,19 +136,28 @@ def validate_member(run: str, record: dict[str, object]) -> str:
 
 
 EXCHANGED_GATE = "live-debian-server"
-EXCHANGED_PROFILE = ("opengl", "application-exit", "h264", "adaptive-alpha", "default")
+Profile = tuple[str, str, str, str, str]
+Members = list[tuple[str, Profile]]
 
 
 def exchanged(run: str) -> bool:
     """This member has its server on Debian 13 and its client on Ubuntu 26.04."""
-    return run.endswith(f"-{EXCHANGED_GATE}")
+    return run.endswith(tuple(f"-{name}" for name in EXCHANGED_GATES))
 
 
-def gate(run: str, profile: tuple[str, str, str, str, str]) -> str:
+def gate(run: str, profile: Profile) -> str:
     return EXCHANGED_GATE if exchanged(run) else LIVE_PROFILE_REQUIRED_GATES[profile]
 
 
-def members(prefix: str) -> list[tuple[str, tuple[str, str, str, str, str]]]:
+def without_gpu_members(prefix: str, only: str = "") -> Members:
+    """What can run on a computer without a GPU: never the complete suite."""
+    job.validate_name(prefix)
+    if only and only not in WITHOUT_GPU_GATES:
+        raise job.JobError(f"{only} does not run without a GPU; choose one of {', '.join(WITHOUT_GPU_GATES)}")
+    return [(f"{prefix}-{name}", profile) for name, profile in WITHOUT_GPU_GATES.items() if only in ("", name)]
+
+
+def members(prefix: str) -> Members:
     job.validate_name(prefix)
     # Exercise the shared clipboard/draw queue first, then the other profiles.
     profiles = sorted(
@@ -145,7 +165,7 @@ def members(prefix: str) -> list[tuple[str, tuple[str, str, str, str, str]]]:
         key=lambda profile: (profile[0] not in {"clipboard", "subsurface"}, profile),
     )
     result = [(f"{prefix}-{LIVE_PROFILE_REQUIRED_GATES[profile]}", profile) for profile in profiles]
-    result.insert(2, (f"{prefix}-{EXCHANGED_GATE}", EXCHANGED_PROFILE))
+    result.insert(2, (f"{prefix}-{EXCHANGED_GATE}", EXCHANGED_GATES[EXCHANGED_GATE]))
     return result
 
 
@@ -189,6 +209,30 @@ def retained_record(run: str) -> dict[str, object]:
     return record
 
 
+def bound_member(run: str, profile: Profile, expected_inputs: tuple[str, str, str]) -> tuple[dict[str, object], str]:
+    """The record and the report digest of one passed member, which ran this profile on the current candidate."""
+    record = retained_record(run)
+    observed = tuple(record[key] for key in (
+        "application", "lifecycle", "encoding", "h264_client_policy", "alpha_scenarios",
+    ))
+    if observed != profile:
+        raise job.JobError(f"wrong live suite profile: {run}")
+    digest = validate_member(run, record)
+    provenance = record["input_provenance"]
+    identity = (
+        provenance["source_commit"], provenance["server_selection_sha256"],
+        provenance["harness_sha256"],
+    )
+    if identity != expected_inputs:
+        raise job.JobError(f"live suite member does not bind the current candidate: {run}")
+    packages = provenance["packages"]
+    if (packages["server"]["distro"], packages["client"]["distro"]) != (
+        ("debian-13", "ubuntu-26.04") if exchanged(run) else ("ubuntu-26.04", "debian-13")
+    ):
+        raise job.JobError(f"live suite member has the wrong executables: {run}")
+    return record, digest
+
+
 def check(prefix: str) -> dict[str, object]:
     """Revalidate all eleven retained named results, not a caller-supplied subset."""
     expected_inputs = current_inputs()
@@ -197,26 +241,14 @@ def check(prefix: str) -> dict[str, object]:
     executables: dict[bool, tuple[str, str]] = {}
     results: dict[str, str] = {}
     for run, profile in members(prefix):
-        record = retained_record(run)
-        observed = tuple(record[key] for key in (
-            "application", "lifecycle", "encoding", "h264_client_policy", "alpha_scenarios",
-        ))
-        if observed != profile:
-            raise job.JobError(f"wrong live suite profile: {run}")
-        digest = validate_member(run, record)
-        provenance = record["input_provenance"]
-        identity = (
-            provenance["source_commit"], provenance["server_selection_sha256"],
-            provenance["harness_sha256"],
-        )
-        if identity != expected_inputs:
-            raise job.JobError(f"live suite member does not bind the current candidate: {run}")
+        record, digest = bound_member(run, profile, expected_inputs)
+        if record["render_node"] == NO_RENDER_NODE:
+            raise job.JobError(f"the complete live suite needs a GPU: {run}")
         # Application fixtures differ; source, queue, context and physical profile must not.
+        provenance = record["input_provenance"]
         packages = provenance["packages"]
         pair = packages["server"]["archive_sha256"], packages["client"]["archive_sha256"]
-        if (packages["server"]["distro"], packages["client"]["distro"]) != (
-            ("debian-13", "ubuntu-26.04") if exchanged(run) else ("ubuntu-26.04", "debian-13")
-        ) or executables.setdefault(exchanged(run), pair) != pair:
+        if executables.setdefault(exchanged(run), pair) != pair:
             raise job.JobError(f"live suite member has the wrong executables: {run}")
         shared = tuple(provenance[key] for key in (
             "source_archive_sha256", "source_workflow_sha256", "server_selection_resolution_sha256",
@@ -262,9 +294,8 @@ def continuation(prefix: str, first: str | None) -> list[tuple[str, tuple[str, s
     return runs[gates.index(first):]
 
 
-def run_all(args: argparse.Namespace) -> int:
-    expected = current_inputs()
-    runs = continuation(args.run, args.from_gate)
+def run_members(runs: Members, args: argparse.Namespace, expected: tuple[str, str, str]) -> tuple[int, int]:
+    """Run these one after another; return the first error code, and the number of unexplained diagnostics."""
     for run, _profile in runs:
         for path in (
             job.record_path(run), job.freeze_record_path(run), job.freeze_prelaunch_path(run),
@@ -301,7 +332,7 @@ def run_all(args: argparse.Namespace) -> int:
             result = subprocess.run(invocation, check=False)
             if result.returncode:
                 print(f"live suite stopped at {run}; inspect its named logs before retrying", file=sys.stderr)
-                return result.returncode
+                return result.returncode, unexplained
         # A rendering/paste pass cannot conceal a late startup or conversion
         # warning. Stop before launching another physical profile.
         digest = validate_member(run, retained_record(run))
@@ -310,6 +341,35 @@ def run_all(args: argparse.Namespace) -> int:
         for text in unexplained_diagnostics(run, digest):
             print(f"unexplained diagnostic: {text}", flush=True)
             unexplained += 1
+    return 0, unexplained
+
+
+def run_without_gpu(args: argparse.Namespace) -> int:
+    """Run the gates which need no GPU, or one of them; each one is checked like a member of the complete suite."""
+    expected = current_inputs()
+    runs = without_gpu_members(args.run, args.gate)
+    args.render_node = NO_RENDER_NODE
+    code, unexplained = run_members(runs, args, expected)
+    if code or unexplained:
+        return code or 1
+    reports = {}
+    for run, profile in runs:
+        record, reports[run] = bound_member(run, profile, expected)
+        if record["render_node"] != NO_RENDER_NODE:
+            raise job.JobError(f"this member had a GPU: {run}")
+    print(json.dumps({"schema": 1, "result": "passed", "gpu": False, "source_commit": expected[0],
+                      "selection_sha256": expected[1], "harness_sha256": expected[2], "reports": reports},
+                     indent=2, sort_keys=True))
+    return 0
+
+
+def run_all(args: argparse.Namespace) -> int:
+    if args.render_node == NO_RENDER_NODE:
+        raise job.JobError("the complete live suite needs a GPU; `make live-without-gpu` runs the gates which do not")
+    expected = current_inputs()
+    code, unexplained = run_members(continuation(args.run, args.from_gate), args, expected)
+    if code:
+        return code
     if args.from_gate:
         # the profiles before the gate ran under another prefix, or on another candidate:
         print(
@@ -325,7 +385,7 @@ def run_all(args: argparse.Namespace) -> int:
 def main() -> int:
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("run", "check"))
+    parser.add_argument("action", choices=("run", "check", "without-gpu"))
     parser.add_argument("run", help="fresh prefix for the named jobs")
     parser.add_argument("--network-profile", default=DEFAULT_NETWORK_PROFILE)
     parser.add_argument("--render-node")
@@ -334,8 +394,13 @@ def main() -> int:
         "--from", dest="from_gate",
         help="continue with this gate and the ones after it (run only, never acceptance)",
     )
+    parser.add_argument("--gate", default="", help="only this gate (without-gpu only)")
     args = parser.parse_args()
     try:
+        if args.action == "without-gpu":
+            return run_without_gpu(args)
+        if args.gate:
+            raise job.JobError("the complete live suite has no single gate")
         if args.action == "run":
             return run_all(args)
         if args.from_gate:

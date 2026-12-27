@@ -22,6 +22,12 @@ until xpra info wayland-0 --socket-dir=/tmp/server-runtime/xpra-sockets 2>/dev/n
     sleep 0.5
 done
 
+# In a run without a render node Zed draws with the software Vulkan driver of
+# Mesa. It asks first, in a dialog above the window which the test looks at:
+if [ ! -e /dev/dri ]; then
+    export ZED_ALLOW_EMULATED_GPU=1
+fi
+
 exec env \
     HOME=/tmp/zed-home \
     XDG_CACHE_HOME=/tmp/zed-cache \

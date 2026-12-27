@@ -121,8 +121,15 @@ SCENARIOS = {
         *COMMON_CHECKS, "typed_alone", "second_client_typed", "first_client_still_types",
     )),
 }
+# on a computer without a GPU the program draws into ordinary memory, and everything else stays the same:
+WITHOUT_GPU = {"gpu_buffer_used": "memory_buffer_used"}
 if set(SCENARIOS) != set(PROGRAM_SCENARIOS):
     raise RuntimeError("the program scenarios and their transports differ")
+
+
+def check_names(name: str, *, gpu: bool = True) -> tuple[str, ...]:
+    names = SCENARIOS[name].checks
+    return names if gpu else tuple(WITHOUT_GPU.get(check, check) for check in names)
 
 
 def saves_updates(name: str) -> bool:
@@ -259,7 +266,7 @@ def client_draws(log: bytes, bounds: Any, wid: int) -> int:
     return sum(int(match["wid"]) == wid for match in CLIENT_DRAW_RE.finditer(log[bounds[0]:bounds[1]]))
 
 
-def evaluate(name: str, directory: Path, wid: int) -> dict[str, Any]:
+def evaluate(name: str, directory: Path, wid: int, *, gpu: bool = True) -> dict[str, Any]:
     """Recompute the whole verdict of one scenario from its artifacts."""
     scenario = SCENARIOS[name]
     events = load_events(directory / EVENTS_ARTIFACT)
@@ -341,8 +348,10 @@ def evaluate(name: str, directory: Path, wid: int) -> dict[str, Any]:
         evidence["surface_size"] = list(size) if size else None
     elif scenario.program == "game":
         counts = [event["count"] for event in events if event["event"] == "count"]
+        on_the_gpu = f"new surface image for window {wid}: DMABufImageWrapper(" in server_log
+        images = f"new surface image for window {wid}: " in server_log
         checks.update({
-            "gpu_buffer_used": f"new surface image for window {wid}: DMABufImageWrapper(" in server_log,
+            **({"gpu_buffer_used": on_the_gpu} if gpu else {"memory_buffer_used": images and not on_the_gpu}),
             "first_picture_exact": same_picture(game_picture(0), picture("0")),
             "each_update_exact": counts == list(range(1, GAME_UPDATES + 1))
             and all(same_picture(game_picture(count), picture(str(count))) for count in counts),
@@ -378,7 +387,7 @@ def evaluate(name: str, directory: Path, wid: int) -> dict[str, Any]:
             "each_thin_line_shown": len(paused) == 1 and lines == list(range(1, THIN_LINES + 1))
             and same_lower_part(gtk_picture("player", paused[0]["frame"], THIN_LINES), picture("lines")),
         })
-    if tuple(checks) != scenario.checks:
+    if tuple(checks) != check_names(name, gpu=gpu):
         raise ValueError("program checks are inconsistent")
     evidence["checks"] = checks
     return evidence

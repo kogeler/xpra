@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import importlib.metadata
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +20,9 @@ import tomllib
 MAINTENANCE_ROOT = Path(__file__).resolve().parent.parent
 PROJECT = MAINTENANCE_ROOT / "infra" / "dev"
 ENVIRONMENT = MAINTENANCE_ROOT.parent / ".artifacts" / "fork-maintenance" / "dev-venv"
+# for a hosted runner without uv, from the pin of the standalone build:
+UV_ENVIRONMENT = ENVIRONMENT.with_name("uv-venv")
+UV_REQUIREMENTS = MAINTENANCE_ROOT / "infra" / "standalone" / "uv-requirements.txt"
 
 
 class DevelopmentError(RuntimeError):
@@ -47,6 +51,17 @@ def check(environment: Path = ENVIRONMENT, project: Path = PROJECT) -> None:
                                 "run: make -C fork-maintenance dev-venv")
 
 
+def install_uv() -> None:
+    """Install the pinned uv below .artifacts, unless this computer has one."""
+    if shutil.which("uv"):
+        return
+    UV_ENVIRONMENT.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    subprocess.run([sys.executable, "-m", "venv", "--clear", str(UV_ENVIRONMENT)], check=True)
+    subprocess.run([str(UV_ENVIRONMENT / "bin/python"), "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
+                    "--require-hashes", "--only-binary", ":all:", "-r", str(UV_REQUIREMENTS)], check=True)
+    os.environ["PATH"] = f"{UV_ENVIRONMENT / 'bin'}:{os.environ['PATH']}"
+
+
 def uv(*arguments: str) -> None:
     environment = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(ENVIRONMENT)}
     environment.pop("VIRTUAL_ENV", None)
@@ -69,8 +84,12 @@ def sync() -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("sync", "upgrade", "check"))
-    command = parser.parse_args().command
+    parser.add_argument("--install-uv", action="store_true", help="install the pinned uv first if this computer has none")
+    args = parser.parse_args()
+    command = args.command
     try:
+        if args.install_uv:
+            install_uv()
         if command == "upgrade":
             uv("lock", "--upgrade")
         if command == "check":

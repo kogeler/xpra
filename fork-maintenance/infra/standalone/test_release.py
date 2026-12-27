@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import tarfile
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -180,6 +181,34 @@ class ReceivedBuildsTest(unittest.TestCase):
         sums = dict(reversed(line.split("  ")) for line in assets[-1].read_text(encoding="utf-8").splitlines())
         self.assertEqual(sums, {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in assets[:-1]})
 
+    def test_a_live_test_takes_both_builds_of_its_own_architecture(self) -> None:
+        with (patch.object(release.job, "host_architecture", return_value="arm64"),
+              patch.object(release.subprocess, "run") as run):
+            release.run_live(self.SOURCE, "arm64", "live-wayland-programs")
+            command = run.call_args.args[0]
+            self.assertLessEqual({"live-without-gpu", "GATE=live-wayland-programs", "STACK=develop",
+                                  "STANDALONE_SERVER_RUN=release-ubuntu-26.04-arm64",
+                                  "STANDALONE_CLIENT_RUN=release-debian-13-arm64"}, set(command))
+            self.assertTrue(run.call_args.kwargs["check"])
+            # another commit with the same product is good enough, another product is not:
+            run.reset_mock()
+            release.run_live({**self.SOURCE, "commit": "d" * 40}, "arm64", "live-wayland-programs")
+            run.assert_called_once()
+            run.reset_mock()
+            with self.assertRaisesRegex(release.ReleaseError, "product_tree_sha256"):
+                release.run_live({**self.SOURCE, "product_tree_sha256": "d" * 64}, "arm64", "live-wayland-programs")
+            with self.assertRaisesRegex(release.ReleaseError, "for amd64, but its runner is arm64"):
+                release.run_live(self.SOURCE, "amd64", "live-wayland-programs")
+            with patch.object(release, "zed_directory", return_value=Path("/zed")) as zed:
+                release.run_live(self.SOURCE, "arm64", "live-rgb")
+                self.assertIn("ZED_DIRECTORY=/zed", run.call_args.args[0])
+                zed.assert_called_once_with("arm64")
+            run.reset_mock()
+            (self.results / "release-debian-13-arm64").rename(self.results / "other")
+            with self.assertRaisesRegex(release.ReleaseError, "no build for debian-13 on arm64"):
+                release.run_live(self.SOURCE, "arm64", "live-wayland-programs")
+            run.assert_not_called()
+
     def test_a_missing_build_stops_the_publication(self) -> None:
         for distro, architecture in self.systems:
             with self.subTest(distro=distro, architecture=architecture):
@@ -204,6 +233,43 @@ class ReceivedBuildsTest(unittest.TestCase):
             release.received_builds(self.SOURCE)
 
 
+class ZedTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(release.job, "STATE_ROOT", self.root / "state"))
+        self.archive = io.BytesIO()
+        with tarfile.open(fileobj=self.archive, mode="w:gz") as stream:
+            member = tarfile.TarInfo("zed.app/libexec/zed-editor")
+            member.size, member.mode = 4, 0o755
+            stream.addfile(member, io.BytesIO(b"\x7fELF"))
+        self.enterContext(patch.object(release, "ZED", self.root / "zed.toml"))
+        self.pin(hashlib.sha256(self.archive.getvalue()).hexdigest())
+        self.enterContext(patch.object(release.subprocess, "run", side_effect=self.download))
+
+    def pin(self, digest: str) -> None:
+        release.ZED.write_text(f'version = "1"\n[arm64]\nurl = "https://example.invalid/zed"\nsha256 = "{digest}"\n', encoding="utf-8")
+
+    def download(self, argv: list[str], *, check: bool) -> None:
+        self.assertEqual((argv[0], argv[-1], check), ("curl", "https://example.invalid/zed", True))
+        Path(argv[argv.index("-o") + 1]).write_bytes(self.archive.getvalue())
+
+    def test_the_editor_is_downloaded_and_can_be_started(self) -> None:
+        directory = release.zed_directory("arm64")
+        self.assertTrue(release.os.access(directory / "libexec/zed-editor", release.os.X_OK))
+        self.assertEqual([path.name for path in directory.parent.iterdir()], ["zed.app"])
+
+    def test_another_file_is_refused(self) -> None:
+        self.pin("0" * 64)
+        with self.assertRaisesRegex(release.ReleaseError, "not the pinned one"):
+            release.zed_directory("arm64")
+
+    def test_the_tracked_pin(self) -> None:
+        config = release.tomllib.loads((release.job.MAINTENANCE_ROOT / "infra/live/zed.toml").read_text(encoding="utf-8"))
+        self.assertRegex(config["arm64"]["sha256"], "^[0-9a-f]{64}$")
+        self.assertIn(f"/v{config['version']}/", config["arm64"]["url"])
+
+
 class BuildTest(unittest.TestCase):
     """What one job of the workflow does, without podman."""
 
@@ -211,8 +277,10 @@ class BuildTest(unittest.TestCase):
         self.results = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(release.job, "RESULT_ROOT", self.results))
         self.enterContext(patch.object(release.job, "host_architecture", return_value="arm64"))
+        self.images = {"release-debian-13-arm64": {"installed": "1" * 64, "result": "2" * 64},
+                       "release-debian-13-arm64-again": {"installed": "3" * 64, "result": "4" * 64}}
         self.enterContext(patch.object(release.job, "load_build", side_effect=lambda name: (
-            {"images": {"installed": "1" * 64, "result": "2" * 64}}, self.results / name)))
+            {"images": self.images[name]}, self.results / name)))
         self.podman = self.enterContext(patch.object(release.job, "command"))
         self.steps: list[list[str]] = []
         self.different = False
@@ -237,7 +305,12 @@ class BuildTest(unittest.TestCase):
         self.assertFalse(set(scenarios) & set(release.HARDWARE))
         # only the build of the release is left:
         self.assertEqual([path.name for path in self.results.iterdir()], [name])
-        self.podman.assert_called_once_with(["podman", "image", "rm", "1" * 64, "2" * 64])
+        self.podman.assert_called_once_with(["podman", "image", "rm", "3" * 64, "4" * 64])
+
+    def test_an_image_which_both_builds_use_stays(self) -> None:
+        self.images["release-debian-13-arm64-again"]["installed"] = "1" * 64
+        release.build_and_check("debian-13", "arm64")
+        self.podman.assert_called_once_with(["podman", "image", "rm", "4" * 64])
 
     def test_other_bytes_stop_the_job(self) -> None:
         self.different = True
@@ -269,6 +342,11 @@ class StepTest(unittest.TestCase):
                 with self.subTest(step=step), patch.object(release.sys, "argv", ["release.py", step]):
                     self.assertEqual(release.main(), 0)
                     self.assertEqual([entry["tag_name"] for entry in server.releases], releases)
+            with (patch.object(release.sys, "argv", ["release.py", "live"]), patch.object(release, "run_live") as live,
+                  patch.dict(release.os.environ, {"XPRA_CI_ARCHITECTURE": "arm64", "XPRA_CI_LIVE_GATE": "live-rgb"})):
+                # no token: it does not ask GitHub, not even whether the version is published already
+                self.assertEqual(release.main(), 0)
+                live.assert_called_once_with(source, "arm64", "live-rgb")
             for step in ("build", "assemble", "publish"):
                 with (self.subTest(step=step), patch.object(release.sys, "argv", ["release.py", step]),
                       self.assertRaisesRegex(release.ReleaseError, "published already")):

@@ -63,7 +63,7 @@ make -C fork-maintenance stack-check STACK=develop
 `doctor` reports optional hardware/input-path availability; it does not turn
 those paths into global prerequisites for unrelated profiles. The selected live
 run itself fails closed unless its render node is a readable/writable character
-device and, for Zed, its chosen application input can be frozen and executed.
+device, or `RENDER_NODE=none` was given for a [gate which needs no GPU](#the-gates-which-need-no-gpu), and, for Zed, its chosen application input can be frozen and executed.
 
 Both live containers run as UID/GID 1001 in
 `--userns=keep-id:uid=1001,gid=1001,size=2048`. The explicit bound was verified
@@ -333,6 +333,37 @@ A changed case commit invalidates the whole live suite. Unchanged exact-input
 evidence may be reread; the old clean-client/case-only architecture never
 qualifies.
 
+### The gates which need no GPU
+
+Only H.264 needs one. Every other gate also runs on a computer without a GPU,
+and that is how the release tests the arm64 executables, on servers of GitHub:
+
+```bash
+make -C fork-maintenance live-without-gpu STACK=develop RUN=<fresh-prefix>
+make -C fork-maintenance live-without-gpu STACK=develop RUN=<fresh-prefix> GATE=live-xpra-detach
+```
+
+`WITHOUT_GPU_GATES` in `infra/live/profiles.py` is the only list of them:
+`live-rgb`, `live-xpra-detach`, `live-xpra-transport-loss`,
+`live-wayland-keyboard`, `live-x11-clipboard`, `live-wayland-subsurface`,
+`live-wayland-programs` and `live-debian-server-programs`. The last one is
+`live-wayland-programs` with the systems exchanged, because `live-debian-server`
+encodes H.264: without it no Debian executable would be a server there.
+
+The target starts each member with `RENDER_NODE=none`. The containers get no
+render node, and every member is collected, recomputed and audited like one of
+the complete suite. Three things differ, and only in such a run:
+
+- Zed must draw with the software Vulkan driver of Mesa instead of RADV;
+- the picture of `program-gpu` must come from memory instead of a GPU buffer;
+- `WITHOUT_RENDER_NODE` of `infra/live/log_audit.py` explains what the server
+  and its libraries say about the missing render node.
+
+A missing render node without `RENDER_NODE=none` stays an error, and the H.264
+gates refuse to start with it. On this computer the target only prepares a
+release: it is never acceptance, `live-all` refuses `RENDER_NODE=none` and
+`live-suite-check` refuses such members.
+
 ## Client keymap synchronization with a native-Wayland server
 
 Run the required keyboard profile on the full stack; do not substitute `live-rgb`, whose Zed
@@ -576,7 +607,7 @@ the whole verdict from the retained artifacts.
 | `program-minimized` | An animated window is minimized on the client for three seconds and then restored. | No update of it is sent while it is minimized, the application keeps drawing, updates resume, and the last picture is exact. | `wayland-window-unmap` |
 | `program-fullscreen` | A 640x480 game runs fullscreen: SDL scales its surface to the client's screen with a viewport. Two keys repaint one box. | The surface has the size of the client window, and the first picture and each repainted box appear at their scaled position. | `wayland-window-states`, `scaled-rgb-updates`, `wayland-damage-window-coordinates` |
 | `program-states` | A window which starts maximized is maximized, made fullscreen, minimized and restored, alternately with its own buttons and with the client's window manager. | After every step the client window has the expected state, the program knows the state and the size of that window, and after every restore its picture moves again. | `wayland-window-states`, `wayland-window-unmap` |
-| `program-gpu` | The same game in a window, with the encodings which `--minimal` selects: rgb, png and jpeg. | The window's GPU buffer reaches the client exactly, before and after each update. | `png-rgbx-pixels` |
+| `program-gpu` | The same game in a window, with the encodings which `--minimal` selects: rgb, png and jpeg. | The window's GPU buffer ([without a GPU](#the-gates-which-need-no-gpu) its memory buffer) reaches the client exactly, before and after each update. | `png-rgbx-pixels` |
 | `program-attach` | The client attaches, with its default video decoders, to a window which is already playing. The program then pauses. | The window was there before the codecs were loaded, video was used and no frame was rejected, the client shows at least a third of the frames which the program draws, and the last picture is exact. | `early-window-video-decoders` |
 | `program-video` | A player shows video, pauses, then draws ten lines which are one pixel wide. | Video was used, and every line is on the client. | `thin-updates-after-video` |
 | `program-paste` | `xclip` copies 2.3 MB of text on the client, Ctrl+V pastes it into a text editor. | The editor receives the whole text. | `x11-clipboard-incr-size` |

@@ -4451,6 +4451,39 @@ class LiveRunnerCleanupTest(unittest.TestCase):
                     )
                     self.assertTrue(all(checks.values()), checks)
 
+    def test_a_capture_from_memory_counts_only_without_a_gpu(self) -> None:
+        """What the server logs when Zed draws with the software Vulkan driver."""
+        rows = [
+            "Surface(1 : empty project) source buffer format=0x34325258 (b'shm')",
+            "Surface(1 : empty project).capture_pixels: 0,0 1536x1095 (6727680 bytes)",
+            "Surface(1 : empty project)._emit(surface-image, (1, ImageWrapper(BGRX:(0, 0, 1536, 1095, 32):PACKED))) callbacks=[]",
+            "commit wid 1 mapped=True, size=(1536, 1095), rects=((0, 0, 1536, 1095),), subsurfaces=[]",
+        ]
+        candidates = {
+            "complete": (rows, True),
+            # the format is logged once, every later picture has it too:
+            "later-picture": ([rows[0], *(row.replace("1536", "64") for row in rows[1:]), *rows[1:]], True),
+            "alpha-source": ([rows[0].replace("0x34325258", "0x34325241"), *rows[1:]], False),
+            "alpha-picture": ([row.replace("BGRX", "BGRA") for row in rows], False),
+            "unknown-source": (rows[1:], False),
+            "source-gone": ([rows[0], "Surface(1 : empty project) source buffer format unavailable", *rows[1:]], False),
+            "gpu-source": ([rows[0].replace("shm", "dmabuf"), *rows[1:]], False),
+            "bad-bytecount": ([row.replace("6727680", "6727679") for row in rows], False),
+            "missing-read": ([rows[0], *rows[2:]], False),
+            "wrong-window": ([row.replace("Surface(1 ", "Surface(9 ").replace("(1, Image", "(9, Image").replace("wid 1 ", "wid 9 ") for row in rows], False),
+        }
+        for legacy in (False, True):
+            candidates[f"gpu-route-{legacy}"] = (self.primary_native_capture_rows(legacy=legacy), False)
+        with tempfile.TemporaryDirectory() as raw:
+            directory = Path(raw)
+            for name, (lines, passed) in candidates.items():
+                with self.subTest(name=name):
+                    (directory / "server.stderr").write_text("\n".join(lines) + "\n", encoding="utf-8")
+                    logs, packets = live_run.inspect_logs(directory), self.primary_native_capture_packets()
+                    self.assertEqual(all(live_run.wayland_capture_checks(logs, packets, gpu=False).values()), passed)
+                    if not name.startswith("gpu-route"):
+                        self.assertFalse(all(live_run.wayland_capture_checks(logs, packets).values()))
+
     def test_primary_native_capture_rejects_unowned_incomplete_or_invalid_route(self) -> None:
         base = self.primary_native_capture_rows(legacy=True)
         candidates = {
@@ -10077,6 +10110,33 @@ class LiveTransportProfileTest(unittest.TestCase):
         self.assertNotIn("wayland_ack_configure", checks)
         checks["graphics_frames_changed"] = False
         self.assertFalse(all(checks.values()))
+
+    def test_zed_draws_with_the_driver_which_the_run_expects(self) -> None:
+        gpu = {"gpu_mappings": ["/usr/lib/libvulkan_radeon.so"], "render_nodes": ["/dev/dri/renderD128"]}
+        software = {"gpu_mappings": ["/usr/lib/libvulkan_lvp.so"], "render_nodes": []}
+        for evidence, node, passed in (
+                (gpu, Path("/dev/dri/renderD128"), True), (software, None, True),
+                (software, Path("/dev/dri/renderD128"), False), (gpu, None, False),
+                ({**software, "render_nodes": ["/dev/dri/renderD129"]}, None, False),
+                ({"gpu_mappings": [], "render_nodes": []}, None, False),
+        ):
+            with self.subTest(evidence=evidence, node=node):
+                self.assertEqual(all(live_run.zed_graphics_checks(evidence, node).values()), passed)
+
+    def test_only_an_explicit_decision_runs_without_a_render_node(self) -> None:
+        self.assertIsNone(live_run.render_node_argument("none"))
+        self.assertEqual(live_run.render_node_name(None), "none")
+        self.assertEqual(live_run.render_node_options(None), [])
+        live_run.require_render_node(None, "rgb")
+        with self.assertRaisesRegex(live_run.LabFailure, "H.264"):
+            live_run.require_render_node(None, "h264")
+        with tempfile.TemporaryDirectory() as raw:
+            for path in (Path(raw) / "renderD128", Path(raw)):
+                with self.subTest(path=path), self.assertRaisesRegex(live_run.LabFailure, "unavailable"):
+                    live_run.require_render_node(live_run.render_node_argument(str(path)), "rgb")
+        node = Path("/dev/dri/renderD128")
+        self.assertEqual(live_run.render_node_name(node), str(node))
+        self.assertIn(f"{node}:{node}", live_run.render_node_options(node))
 
     def test_opengl_application_requires_live_hardware_context_and_driver(self) -> None:
         activity = {

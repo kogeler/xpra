@@ -38,6 +38,7 @@ NETWORK_PROFILE ?= $(shell $(LIVE_CONFIG) default-profile)
 RENDER_NODE ?=
 ZED_DIRECTORY ?=
 FROM ?=
+GATE ?=
 STANDALONE_SERVER_RUN ?=
 STANDALONE_CLIENT_RUN ?=
 DISTRO ?=
@@ -61,6 +62,7 @@ export XPRA_FORK_NETWORK_PROFILE := $(NETWORK_PROFILE)
 export XPRA_FORK_RENDER_NODE := $(RENDER_NODE)
 export XPRA_FORK_ZED_DIRECTORY := $(ZED_DIRECTORY)
 export XPRA_FORK_LIVE_FROM := $(FROM)
+export XPRA_FORK_LIVE_GATE := $(GATE)
 export XPRA_FORK_STANDALONE_SERVER_RUN := $(STANDALONE_SERVER_RUN)
 export XPRA_FORK_STANDALONE_CLIENT_RUN := $(STANDALONE_CLIENT_RUN)
 export XPRA_FORK_SELECTOR := $(SELECTOR)
@@ -86,7 +88,7 @@ CHECKS := check-static check-contrib check-tools check-standalone check-live che
 
 .PHONY: help check $(CHECKS) typecheck contributor-tests clean artifact-boundary doctor \
 	dev-venv dev-venv-check dev-venv-upgrade list repo-status repo-sync master-update develop-rebase objects-backfill \
-	patch-start-check isolated-start-check develop-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-standalone-build ci-standalone-assemble \
+	patch-start-check isolated-start-check develop-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-standalone-build ci-live-test ci-standalone-assemble \
 	ci-standalone-release \
 	case-list case-new case-show case-commit case-check case-promotable case-drop develop-squash stack-check \
 	case-name-check stack-name-check selector-check optional-selector-check \
@@ -101,7 +103,7 @@ CHECKS := check-static check-contrib check-tools check-standalone check-live che
 	test-quarantine test-quarantine-cython \
 	test-quarantine-no-compat test-wayland test-libyuv \
 	test-full test-full-cython test-full-no-compat \
-	live-all live-suite-check live-log-audit live-profile-list live-start live-status live-logs live-wait live-collect live-remove live-abort \
+	live-all live-without-gpu live-suite-check live-log-audit live-profile-list live-start live-status live-logs live-wait live-collect live-remove live-abort \
 	live-rgb live-h264 live-xpra-detach live-xpra-transport-loss live-xpra-hardware \
 	live-xpra-opengl-hardware live-debian-server live-wayland-keyboard live-x11-clipboard \
 	live-wayland-subsurface live-wayland-programs live-stack-policy-check \
@@ -164,6 +166,8 @@ help:
 		'    and run that one Ubuntu 26.04 unit-test leg' \
 		'make -C fork-maintenance ci-standalone-build' \
 		'    Hosted manual workflow: build and check the executable of XPRA_CI_DISTRO on XPRA_CI_ARCHITECTURE' \
+		'make -C fork-maintenance ci-live-test' \
+		'    Hosted manual workflow: the live test XPRA_CI_LIVE_GATE, without a GPU, with both builds for XPRA_CI_ARCHITECTURE' \
 		'make -C fork-maintenance ci-standalone-assemble' \
 		'    Hosted manual workflow: make the files of a release of the executables of all its build jobs, without publishing them' \
 		'make -C fork-maintenance ci-standalone-release' \
@@ -190,6 +194,8 @@ help:
 		'make -C fork-maintenance live-all STACK=develop RUN=unique-prefix' \
 		'make -C fork-maintenance live-all STACK=develop RUN=unique-prefix FROM=live-h264' \
 		'    After a fix, continue with the failed gate and the ones after it (never acceptance)' \
+		'make -C fork-maintenance live-without-gpu STACK=develop RUN=unique-prefix [GATE=live-rgb]' \
+		'    The profiles which need no GPU, on this computer without its GPU, or one of them (never acceptance)' \
 		'make -C fork-maintenance live-suite-check STACK=develop RUN=unique-prefix' \
 		'    Every patch validation requires all eleven profiles with all patches on both endpoints' \
 		'make -C fork-maintenance live-log-audit RUN=unique-name' \
@@ -362,6 +368,11 @@ ci-standalone-build:
 	@$(CONTRIB) ci-standalone-prepare
 	@$(PYTHON) $(STANDALONE)/release.py build
 
+ci-live-test:
+	@$(CONTRIB) ci-live-prepare
+	@$(PYTHON) tools/dev_environment.py sync --install-uv
+	@$(PYTHON) $(STANDALONE)/release.py live
+
 ci-standalone-assemble:
 	@$(CONTRIB) ci-standalone-prepare
 	@$(PYTHON) $(STANDALONE)/release.py assemble
@@ -515,6 +526,12 @@ live-all: live-stack-policy-check isolated-start-check selector-check run-name-c
 	if [[ -n "$${XPRA_FORK_RENDER_NODE}" ]]; then set -- "$$@" --render-node "$${XPRA_FORK_RENDER_NODE}"; fi; \
 	if [[ -n "$${XPRA_FORK_ZED_DIRECTORY}" ]]; then set -- "$$@" --zed-directory "$${XPRA_FORK_ZED_DIRECTORY}"; fi; \
 	if [[ -n "$${XPRA_FORK_LIVE_FROM}" ]]; then set -- "$$@" --from "$${XPRA_FORK_LIVE_FROM}"; fi; \
+	"$$@"
+
+live-without-gpu: live-stack-policy-check isolated-start-check selector-check run-name-check dev-venv-check
+	@set -- $(LIVE_SUITE) without-gpu "$${XPRA_FORK_RUN}" --gate "$${XPRA_FORK_LIVE_GATE}" \
+		--network-profile "$${XPRA_FORK_NETWORK_PROFILE}"; \
+	if [[ -n "$${XPRA_FORK_ZED_DIRECTORY}" ]]; then set -- "$$@" --zed-directory "$${XPRA_FORK_ZED_DIRECTORY}"; fi; \
 	"$$@"
 
 live-suite-check: live-stack-policy-check run-name-check dev-venv-check

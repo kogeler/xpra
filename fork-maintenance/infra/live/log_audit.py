@@ -49,7 +49,22 @@ SECOND_DISPLAY = r"(ssh-detach-churn-\d+/client\.churn-\d+|program-layouts/clien
 # only the processes which podman starts keep the group of the render node, the user manager does not
 USER_SERVICE = r"ssh-detach-persistent-\d+/server\.stderr"
 NO_GPU = r"ssh-group-[a-z-]+-\d+/server\.stderr"
+ANY_SERVER = r".*/server\.stderr"
+
+
+def no_gpu_reports(source: str, reason: str) -> tuple[Explained, ...]:
+    """What a server and its libraries say when there is no render node."""
+    return (
+        Explained(r"Warning: no DRM render node found for wayland GPU renderer", source, reason),
+        Explained(r"\[ERROR\] \[render/wlr_renderer\.c:\d+\] drmGetDevices2 failed: No such file or directory", source, reason),
+        Explained(r"Error querying drm devices: -2", source, reason),
+    )
+
+
+# for a run with RENDER_NODE=none, and for no other one:
+WITHOUT_RENDER_NODE = no_gpu_reports(ANY_SERVER, "the run was started without a render node on purpose")
 EXPLAINED = (
+    *no_gpu_reports(NO_GPU, "the runner gives these containers no render node"),
     Explained(
         r"Warning: cannot disable 'mmap' feature", GUI_CLIENT,
         "--minimal turns the feature off after the command line parser has imported the module",
@@ -96,18 +111,6 @@ EXPLAINED = (
     Explained(
         r"\[ERROR\] \[render/wlr_renderer\.c:\d+\] Failed to open '/dev/dri/[^']+': Permission denied", USER_SERVICE,
         "wlroots' own report of the refused render node",
-    ),
-    Explained(
-        r"Warning: no DRM render node found for wayland GPU renderer", NO_GPU,
-        "the runner gives these containers no render node",
-    ),
-    Explained(
-        r"\[ERROR\] \[render/wlr_renderer\.c:\d+\] drmGetDevices2 failed: No such file or directory", NO_GPU,
-        "wlroots' own report of the missing render node",
-    ),
-    Explained(
-        r"Error querying drm devices: -2", NO_GPU,
-        "the runner gives these containers no render node",
     ),
     Explained(
         r"Error releasing the dbus notification forwarder:", r"ssh-group-(together|bus-first)-\d+/server\.stderr",
@@ -180,14 +183,14 @@ def messages(content: bytes) -> Iterator[tuple[int, str]]:
         yield line, match[match.lastgroup].decode("utf-8", errors="replace").rstrip()
 
 
-def unexplained(logs: Iterable[tuple[str, str, bytes]]) -> list[Diagnostic]:
+def unexplained(logs: Iterable[tuple[str, str, bytes]], table: Iterable[Explained] = EXPLAINED) -> list[Diagnostic]:
     """The diagnostics without an explanation, one entry for each text and kind of log."""
     found: dict[tuple[str, str], Diagnostic] = {}
     for scenario, filename, content in logs:
         source = f"{scenario}/{filename}"
         seen = set()
         for line, message in messages(content):
-            if is_explained(message, source):
+            if is_explained(message, source, table):
                 continue
             key = (masked(filename), masked(message))
             entry = found.setdefault(key, Diagnostic(key[1], source, line))
