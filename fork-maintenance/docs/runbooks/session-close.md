@@ -21,8 +21,31 @@ the final handoff**, the agent closes the session. Afterwards the whole
 
 Raw output never outlives its session. Anything a future agent needs must be
 distilled into the session record; everything else is discarded, including
-reusable caches. Podman images and volumes are engine objects outside this
-tree and are unaffected.
+reusable caches.
+
+## Two kinds of garbage, two owners
+
+| What | Who removes it |
+| --- | --- |
+| Everything below `.artifacts/` | `artifacts-close`, which knows this tree |
+| Everything else which the agent made during the session: files in the scratchpad of its harness, in `/tmp` and in the home directory, containers, networks and images which it built outside of the named jobs | **the agent itself**; no target can know what it made |
+
+A session is not closed until both are done. The operator does not have to ask
+for it.
+
+- **When.** In the turn which delivers the final result, before the final report:
+  after the last check, push or release. If only a decision of the operator is
+  missing, the report names what is kept for it, its size and why; it is deleted
+  in the turn which brings the answer. A note such as "do not close, the plan is
+  in there" ends together with its reason.
+- **Keep a list.** Write each place and image outside `.artifacts/` into the
+  ledger when it is created. Large output, such as unpacked builds, belongs into
+  `work/<session>/scratch`, not into `/tmp`, which may be memory.
+- **Delete only your own.** `/tmp` and Podman are shared with other sessions and
+  projects. Delete by exact path or name from the list, never by a pattern, an age
+  or `podman ... prune`. What you cannot attribute stays and is named in the report.
+- **Prove it.** Look at the places again, and report what was deleted, how much was
+  freed and what stays.
 
 ## Session identity and working area
 
@@ -123,8 +146,8 @@ Prerequisites, all through their owning targets:
 2. fold every accepted product change into its case commit (no dirty product
    path, no pending `fixup!` commit), and finish any pending `cycle-clean` or
    `artifacts-clean` transaction with its original command;
-3. move any scratch created outside `.artifacts/fork-maintenance/` into
-   `work/<session>/`;
+3. delete everything which the agent itself made outside
+   `.artifacts/fork-maintenance/` ([rule](#two-kinds-of-garbage-two-owners));
 4. write the session record and regenerate the registry.
 
 Then review and execute the exact plan:
