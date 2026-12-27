@@ -8,6 +8,9 @@ upstream reference, and `develop` is that upstream base plus control commits
 exactly one case commit per fork case. The model is specified in
 [`docs/runbooks/case-commits.md`](docs/runbooks/case-commits.md).
 
+To download and use the builds of this fork, read
+[Xpra as one executable file](docs/standalone.md).
+
 ## Process authority
 
 Our workflows are defined only by the fork-owned root [`AGENTS.md`](../AGENTS.md)

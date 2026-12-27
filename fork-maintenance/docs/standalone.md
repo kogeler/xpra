@@ -9,7 +9,18 @@ libraries of the system come from APT.
 | `xpra-<version>-ubuntu-26.04-amd64` | Ubuntu 26.04 |
 | `xpra-<version>-debian-13-amd64` | Debian 13 |
 
-## Start
+1. [Download](#download) the file for your system.
+2. Install the [APT packages](#apt-packages) for a server or a client. The required ones are
+   enough for a session; each table says what an optional one adds.
+3. [Start](#use) it.
+
+[How it works](#how-it-works) explains what is inside and what it does on your disk.
+
+## Download
+
+Take the newest release `standalone-<version>` from
+<https://github.com/kogeler/xpra/releases>: the file for your system and
+`SHA256SUMS`. In the directory of the download:
 
 ```bash
 sha256sum --check --ignore-missing SHA256SUMS
@@ -20,15 +31,8 @@ chmod +x ~/bin/xpra
 ```
 
 The name and the place of the file do not matter; `~/bin` is only an example.
-Root is needed for the APT packages below and for nothing else.
-
-The first start unpacks the program into `~/.cache/xpra/` (about 270 MB) and
-takes about two seconds. Later ones run from there. The cache holds one
-version: after an update the first start removes the old one, as soon as no
-session uses it. You can delete the cache while no Xpra runs.
-
-If the home directory is mounted without the permission to run programs
-(`noexec`, the error is `Failed to exec`), put the cache elsewhere: `SCIE_BASE=/some/directory ~/bin/xpra ...`.
+The examples below write `xpra` for it. To update, replace the file; to remove
+Xpra, delete the file and `~/.cache/xpra/`.
 
 ## APT packages
 
@@ -261,6 +265,25 @@ sudo usermod -aG lpadmin USER
 ```
 
 Then use `--printing=yes` on both sides.
+
+## How it works
+
+- **Inside** (80 MB): Python with all its packages, Xpra with the changes of
+  this fork, wlroots for the Wayland server, and the HTML5 client. The Python of
+  the system is not used and not changed.
+- **From the system**: GTK, the X server, codecs, sound and the graphics
+  drivers. The drivers have to match your GPU, and the versions of the libraries
+  differ between distributions, so there is one file for each of them.
+- **The first start** unpacks the program into `~/.cache/xpra/` (about 270 MB)
+  and takes about two seconds. Later ones run from there.
+- **One version in the cache**: after an update the first start removes the old
+  one, as soon as no session uses it. A running session keeps its version until
+  it ends. You can delete the cache while no Xpra runs.
+- **No root and no fixed paths**: root is needed for the APT packages and, if
+  you want it, for [printing](#printing-on-the-printers-of-the-client).
+- **`noexec`**: if the home directory is mounted without the permission to run
+  programs (the error is `Failed to exec`), put the cache elsewhere:
+  `SCIE_BASE=/some/directory ~/bin/xpra ...`.
 
 ## Settings
 
