@@ -68,8 +68,9 @@ prefix of its runs. Follow the
   caches and scratch are discarded. Case commits made during the task are
   case storage, not session output, and stay on `develop`;
 - in the same turn, delete what you made outside of `.artifacts/` yourself:
-  scratchpad, `/tmp`, own containers and images. No target can know it, and the
-  operator does not have to ask
+  scratchpad, `/tmp`, own containers, and the old Podman images of this project
+  which no run will use again, but nothing of other projects. No target can know
+  it, and the operator does not have to ask
   ([rule](fork-maintenance/docs/runbooks/session-close.md#two-kinds-of-garbage-two-owners)).
 
 A paused, unfinished task keeps its session state and closes when it finishes.

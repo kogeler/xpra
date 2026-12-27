@@ -47,6 +47,29 @@ for it.
 - **Prove it.** Look at the places again, and report what was deleted, how much was
   freed and what stays.
 
+### Old Podman images
+
+Every change of the inputs makes new images, and the ones before are never used
+again. The named jobs remove their containers, but not their images. The agent
+deletes the old images of this project when it closes the session.
+
+- **Ours** is an image with a label `io.xpra.fork-maintenance.*`, or an own probe
+  whose name stands in the ledger. A similar name proves nothing: `remote-xpra-*`
+  belongs to another project. An image without a name is ours only if its history
+  has that label or files of this directory. What remains unclear stays.
+- **Keep** what the next run can use: the newest upstream-test image, the
+  `xpra-standalone*` tags, the live images of the last complete suite, and the
+  nameless layers of the last builds. Volumes, `ccache` included, and images from
+  registries are never a part of this.
+- **Delete** the rest: older tags, and images of tools which are gone.
+- **Carefully.** Make sure that no container, a stopped one included, and no job
+  record uses the image. Save the list of all images, remove one with
+  `podman image rm <full-id>`, and compare the list: only this image and its own
+  nameless layers may be missing. Then remove the others by their IDs, and compare
+  again. Never use `--force`, `--all`, `prune`, or a name pattern.
+  If Podman answers that a container uses the image, leave it and name it in the
+  report: interrupted builds of all projects leave such containers behind.
+
 ## Session identity and working area
 
 Choose one lowercase session ID before starting, for example
