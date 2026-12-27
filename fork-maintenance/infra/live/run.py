@@ -13777,15 +13777,14 @@ def finalize_wayland_subsurface_evidence(
     return finalized
 
 
-def wait_for_playing_program(server: str, directory: Path) -> None:
-    """Let the window appear and play before the client attaches to it."""
-    def playing() -> bool:
+def wait_for_program(server: str, directory: Path, description: str, reached: Callable[[dict[str, Any]], bool]) -> None:
+    """Let the program get this far before the client attaches."""
+    def recorded() -> bool:
         if not container_artifact_exists(server, programs.EVENTS_ARTIFACT):
             return False
         pull_container_artifacts(server, directory, (programs.EVENTS_ARTIFACT,))
-        return any(event["event"] == "frames" and event["frame"] > 0
-                   for event in programs.load_events(directory / programs.EVENTS_ARTIFACT))
-    wait_for("playing program", playing)
+        return any(map(reached, programs.load_events(directory / programs.EVENTS_ARTIFACT)))
+    wait_for(description, recorded)
 
 
 def exercise_typing(
@@ -16363,7 +16362,11 @@ def run_scenario(
                 args.application,
             )
         if scenario.name == "program-attach":
-            wait_for_playing_program(server, directory)
+            wait_for_program(server, directory, "playing program",
+                             lambda event: event["event"] == "frames" and event["frame"] > 0)
+        elif scenario.name == "program-fullscreen":
+            # SDL does not ask for fullscreen if the screen changes its size while it creates the window:
+            wait_for_program(server, directory, "fullscreen program", lambda event: event["event"] == "ready")
 
         client_encoding_options = program_cli_options("client", scenario.name) if args.application == "programs" else (
             transport_encoding_options(
