@@ -31,15 +31,25 @@ hours or by operator dispatch and calls only
 manual launch are documented in [`master-sync.md`](master-sync.md). It does
 not run tests or change `develop`.
 
-The release workflow is manual-only. Every job checks out the full history of the
-branch or tag revision selected by the operator without persisting credentials.
-One read-only job for each distribution, in parallel, calls only:
+The release workflow is manual-only and runs from `develop`. Every job checks out
+the full history of the dispatched revision without persisting credentials. One
+read-only job for each distribution and architecture, in parallel, on
+`ubuntu-26.04` or `ubuntu-26.04-arm`, calls only:
 
 ```bash
 make -C fork-maintenance ci-standalone-build
 ```
 
-After both have passed, the publishing job takes their results and calls only:
+After these have passed, one read-only job for each
+[live test which needs no GPU](live-tests.md#the-gates-which-need-no-gpu) takes
+both arm64 executables and calls only:
+
+```bash
+make -C fork-maintenance ci-live-test
+```
+
+It gets no token of GitHub. After all of them have passed, the publishing job
+takes the four builds and calls only:
 
 ```bash
 make -C fork-maintenance ci-standalone-release
@@ -161,14 +171,25 @@ image. For ordinary case acceptance use the named `test-start`/`test-wait`
 lifecycle from [`upstream-tests.md`](upstream-tests.md); the CI foreground
 target is not durable local evidence.
 
-Do not invoke `ci-standalone-build` or `ci-standalone-release` as local
-reproduction: they refuse to run outside of their workflow. Reproduce a build or a check with the
-named `standalone-start` and `standalone-check` jobs instead.
+Do not invoke `ci-standalone-build`, `ci-live-test`, `ci-standalone-assemble` or
+`ci-standalone-release` as local reproduction: they refuse to run outside of their
+workflow. Reproduce a build or a check with the named `standalone-start` and
+`standalone-check` jobs, and a live test with `live-without-gpu`.
 
-## No live tests
+## Live tests
 
-Never call `live-start`, `live-rgb`, `live-h264`, or another `live-*` target from
-CI. GitHub-hosted runners do not provide the controlled display session,
-render node, physical GPU, or hardware encoder required by those profiles.
-Complete all case-declared live gates locally and report them separately from
-the hosted unit-test result.
+Only the release runs live tests on GitHub, and only through `ci-live-test`. Its
+matrix must hold exactly `WITHOUT_GPU_GATES` of `infra/live/profiles.py`: every
+gate which can run without a GPU, on arm64, for which there is no other
+computer. `ci-layout-check` compares them. The H.264 gates stay local: a hosted
+runner has no render node, no GPU and no hardware encoder.
+
+They do not replace the complete live suite with a GPU, which every case change
+and every release needs here. Never call another `live-*` target from CI, and
+report the local suite separately from the hosted results.
+
+One complete green run on GitHub, on the final code, is enough. Do not start a
+hosted run again to look for a test which passes only sometimes: that is done
+here, with `live-without-gpu` on as many processors as a hosted runner has,
+three passes of the set in a row. A test which failed on GitHub is still
+explained and fixed; a pass of a later run explains nothing.

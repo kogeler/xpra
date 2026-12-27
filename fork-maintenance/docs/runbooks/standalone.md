@@ -13,6 +13,14 @@ an absolute path is wrong, however convenient.
 into `~/.cache/xpra/<sha256>/`; later ones run from there. The tree holds
 Python, the packages of `uv.lock`, Xpra, wlroots and the HTML5 client.
 
+There is one executable for each distribution and architecture, `amd64` and
+`arm64`. A build is made and checked only on a computer of its own architecture,
+without emulation and without a cross compiler. This computer makes those for
+amd64, servers of GitHub make those for arm64. The build for arm64 has no
+hardware video: `libva` and `vpl` are left out, because the distributions have
+no `libvpl` for arm64 and there is no computer to test it on. The `static`
+scenario proves that they are not inside.
+
 `bundle/sitecustomize.py` runs in every process of that Python. It keeps the
 variables of the launcher away from the programs of the session, and it keeps
 **one version** in the cache: a start removes every other version which no
@@ -28,15 +36,20 @@ unpacked just now.
 | Python packages, and the tools which compile them | `uv.lock`; the reason for an upper bound stands in `pyproject.toml` |
 | Python, wlroots, `scie-jump`, HTML5 client, base images, APT snapshots | `distros.toml` |
 | `uv` | `uv-requirements.txt` |
+| Zed for the live tests on GitHub | `infra/live/zed.toml` |
 | Number of the fork in the version | `tools/package_version.py` |
 
 `distros.toml` also lists the APT packages which a user installs, by purpose
-and role.
+and role, and what differs between the architectures: compiler flags, build
+options, downloads, packages, and the modules and tests which are left out.
+Every library must fit to the largest pages of the kernels of its architecture
+(`page_size`); the build fails when one does not.
 
 Use the newest versions. `make -C fork-maintenance standalone-outdated` names
 what is older than its newest release and what has known vulnerabilities; it
-sends only names and versions of public packages. It fails when an update would
-remove a vulnerability. `make -C fork-maintenance standalone-lock-upgrade`
+sends only names and versions of public packages. It offers a new Python or
+`scie-jump` only when it exists for every architecture, and fails when an update
+would remove a vulnerability. `make -C fork-maintenance standalone-lock-upgrade`
 moves all Python packages at once. Do both at every upstream refresh and before
 every release, then run all checks. Hold a package back only when its new
 version provably breaks Xpra.
@@ -85,9 +98,9 @@ compared every file inside of the executable with the manifest. `remove`
 deletes the runtime of a collected job and keeps the result; `abort` discards
 a job which was not collected.
 
-Equal inputs give equal bytes. Prove it when the inputs or the builder change,
-and before a release: build once more with `SCRATCH=1`, which reuses no layer,
-then
+Equal inputs give equal bytes. The release proves it for every file by building
+it twice. Prove it here when the inputs or the builder change: build once more
+with `SCRATCH=1`, which reuses no layer, then
 
 ```bash
 make -C fork-maintenance standalone-compare BUILD=mybuild-ubuntu RUN=mybuild-ubuntu-again
@@ -102,8 +115,8 @@ make -C fork-maintenance standalone-wait RUN=mycheck-ubuntu
 
 The checks run on clean systems with only the documented packages: no Python of
 the system, an ordinary user, an empty `/opt`. `ONLY=ssh,quic` selects
-scenarios while developing; acceptance needs all of them on both
-distributions.
+scenarios while developing; acceptance needs all of them on both distributions
+here, and the release runs all without a GPU on every file.
 
 | Scenario | What it proves |
 |---|---|
@@ -130,15 +143,24 @@ wrong.
 Publishing needs a command of the operator. The manual workflow
 `standalone-release.yml` does everything, and its Make targets work only there:
 
-1. build and check each executable in a job of its own, both at the same time and
-   without the GPU scenarios (`ci-standalone-build`);
-2. after both have passed, take their results, compare them with the recorded
-   digests and the dispatched commit (`ci-standalone-release`, as all that follows);
-3. create a draft release with the tag `standalone-<version>` at the dispatched
-   commit: both executables, their manifests, `standalone.md` and `SHA256SUMS`;
-4. compare names, sizes and digests on GitHub with the local files;
-5. publish the draft, and compare once more;
-6. keep the three newest releases of this program and delete older ones.
+1. build the four executables, each in a job of its own on a runner of its
+   architecture, all at the same time; build each a second time from scratch and
+   compare the bytes; run every scenario which needs no GPU
+   (`ci-standalone-build`);
+2. run every [live test which needs no GPU](live-tests.md#the-gates-which-need-no-gpu)
+   with both arm64 executables, each in a job of its own (`ci-live-test`);
+3. after all of these have passed, take the four builds, compare them with the
+   recorded digests and the dispatched commit (`ci-standalone-release`, as all
+   that follows);
+4. create a draft release with the tag `standalone-<version>` at the dispatched
+   commit: the four executables, their manifests, `standalone.md` and `SHA256SUMS`;
+5. compare names, sizes and digests on GitHub with the local files;
+6. publish the draft, and compare once more;
+7. keep the three newest releases of this program and delete older ones.
+
+It runs only from `develop`, because the live tests do. One failed job stops the
+release of all files, also of those for amd64: their live tests, which need a
+GPU, run here before the release.
 
 The text of each release carries a marker with its tag, commit and run. Nothing
 without that marker is changed or deleted, so older DEB releases and manual ones
@@ -147,7 +169,11 @@ version is published once: an existing release or tag is never replaced, except 
 draft which an earlier attempt of the same workflow run left behind. Executables
 are not signed.
 
+`ci-standalone-assemble` makes the same directory of release files and stops
+there: it proves a change of the release without publishing anything.
+
 Before asking for a release: raise the number of the fork if needed, run
-`standalone-outdated`, prove that both builds are reproducible, and finish the
-[acceptance](validation.md) with the GPU scenarios and the live suite. Afterwards
-download both files on clean systems and follow [`docs/standalone.md`](../standalone.md).
+`standalone-outdated`, and finish the [acceptance](validation.md) of the amd64
+executables here, with the GPU scenarios and the live suite. Afterwards download
+the amd64 files on clean systems and follow [`docs/standalone.md`](../standalone.md);
+the arm64 files cannot be started here, the release itself has tested them.

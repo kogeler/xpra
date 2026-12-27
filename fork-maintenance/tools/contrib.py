@@ -591,6 +591,14 @@ def master_sync_workflow_semantics() -> tuple[str, ...]:
     )
 
 
+def without_gpu_gates() -> tuple[str, ...]:
+    """The live tests which a hosted runner can run, from the only list of them."""
+    sys.path.insert(0, str(AUTOMATION_ROOT / "infra" / "live"))
+    from profiles import WITHOUT_GPU_GATES
+
+    return tuple(WITHOUT_GPU_GATES)
+
+
 def release_workflow_semantics() -> tuple[str, ...]:
     return (
         "name: Standalone release",
@@ -599,8 +607,8 @@ def release_workflow_semantics() -> tuple[str, ...]:
         "permissions: {}",
         "jobs:",
         "  build:",
-        "    name: Build and check (${{ matrix.distro }})",
-        "    runs-on: ubuntu-26.04",
+        "    name: Build and check (${{ matrix.distro }}, ${{ matrix.architecture }})",
+        "    runs-on: ${{ matrix.runner }}",
         "    timeout-minutes: 360",
         "    permissions:",
         "      contents: read",
@@ -610,6 +618,14 @@ def release_workflow_semantics() -> tuple[str, ...]:
         "        distro:",
         "          - ubuntu-26.04",
         "          - debian-13",
+        "        architecture:",
+        "          - amd64",
+        "          - arm64",
+        "        include:",
+        "          - architecture: amd64",
+        "            runner: ubuntu-26.04",
+        "          - architecture: arm64",
+        "            runner: ubuntu-26.04-arm",
         "    steps:",
         "      - name: Check out dispatched revision",
         f"        uses: actions/checkout@{CHECKOUT_ACTION_SHA}",
@@ -620,20 +636,74 @@ def release_workflow_semantics() -> tuple[str, ...]:
         "        env:",
         "          GH_TOKEN: ${{ github.token }}",
         "          XPRA_CI_DISTRO: ${{ matrix.distro }}",
+        "          XPRA_CI_ARCHITECTURE: ${{ matrix.architecture }}",
         "        run: make -C fork-maintenance ci-standalone-build",
-        "      - name: Hand the executable to the publication",
+        "      - name: Hand the executable to the next jobs",
         f"        uses: actions/upload-artifact@{UPLOAD_ACTION_SHA}",
         "        with:",
-        "          name: release-${{ matrix.distro }}",
-        "          path: .artifacts/fork-maintenance/standalone/results/release-${{ matrix.distro }}",
+        "          name: release-${{ matrix.distro }}-${{ matrix.architecture }}",
+        "          path: .artifacts/fork-maintenance/standalone/results/release-${{ matrix.distro }}-${{ matrix.architecture }}",
         "          include-hidden-files: true",
         "          if-no-files-found: error",
         "          overwrite: true",
         "          compression-level: 0",
         "          retention-days: 7",
+        "      - name: Keep the results of a failed check",
+        "        if: failure()",
+        f"        uses: actions/upload-artifact@{UPLOAD_ACTION_SHA}",
+        "        with:",
+        "          name: failed-${{ matrix.distro }}-${{ matrix.architecture }}",
+        "          path: .artifacts/fork-maintenance/standalone/results/*-check",
+        "          include-hidden-files: true",
+        "          if-no-files-found: ignore",
+        "          overwrite: true",
+        "          retention-days: 7",
+        "  live:",
+        "    name: Live test (${{ matrix.gate }}, arm64)",
+        "    needs: build",
+        "    runs-on: ubuntu-26.04-arm",
+        "    timeout-minutes: 120",
+        "    permissions:",
+        "      contents: read",
+        "    strategy:",
+        "      fail-fast: false",
+        "      matrix:",
+        "        gate:",
+        *(f"          - {gate}" for gate in without_gpu_gates()),
+        "    steps:",
+        "      - name: Check out dispatched revision",
+        f"        uses: actions/checkout@{CHECKOUT_ACTION_SHA}",
+        "        with:",
+        "          fetch-depth: 0",
+        "          persist-credentials: false",
+        "      - name: Take both executables",
+        f"        uses: actions/download-artifact@{DOWNLOAD_ACTION_SHA}",
+        "        with:",
+        "          pattern: release-*-arm64",
+        "          path: .artifacts/fork-maintenance/standalone/results",
+        "      - name: Run one live test without a GPU",
+        "        env:",
+        "          XPRA_CI_ARCHITECTURE: arm64",
+        "          XPRA_CI_LIVE_GATE: ${{ matrix.gate }}",
+        "        run: make -C fork-maintenance ci-live-test",
+        "      - name: Keep the results of a failed test",
+        "        if: failure()",
+        f"        uses: actions/upload-artifact@{UPLOAD_ACTION_SHA}",
+        "        with:",
+        "          name: failed-${{ matrix.gate }}",
+        "          path: |",
+        "            .artifacts/fork-maintenance/jobs/live",
+        "            .artifacts/fork-maintenance/live-results",
+        "            !.artifacts/fork-maintenance/live-results/*/inputs",
+        "          include-hidden-files: true",
+        "          if-no-files-found: ignore",
+        "          overwrite: true",
+        "          retention-days: 7",
         "  release:",
         "    name: Publish",
-        "    needs: build",
+        "    needs:",
+        "      - build",
+        "      - live",
         "    runs-on: ubuntu-26.04",
         "    timeout-minutes: 60",
         "    permissions:",
@@ -644,12 +714,12 @@ def release_workflow_semantics() -> tuple[str, ...]:
         "        with:",
         "          fetch-depth: 0",
         "          persist-credentials: false",
-        "      - name: Take both executables",
+        "      - name: Take all executables",
         f"        uses: actions/download-artifact@{DOWNLOAD_ACTION_SHA}",
         "        with:",
         "          pattern: release-*",
         "          path: .artifacts/fork-maintenance/standalone/results",
-        "      - name: Publish both executables",
+        "      - name: Publish all executables",
         "        env:",
         "          GH_TOKEN: ${{ github.token }}",
         "        run: make -C fork-maintenance ci-standalone-release",
@@ -798,13 +868,10 @@ def validate_release_checkout(repo: Path, *, token: bool = True) -> None:
         actual = os.environ.get(name, "")
         if actual != expected:
             fail(f"standalone release has unexpected {name}: {actual!r}")
+    # the live tests run on this branch only:
     github_ref = os.environ.get("GITHUB_REF", "")
-    checked_ref = git(repo, "check-ref-format", github_ref, check=False)
-    if (
-        not github_ref.startswith(("refs/heads/", "refs/tags/"))
-        or checked_ref.returncode
-    ):
-        fail(f"standalone release requires a valid branch or tag ref: {github_ref!r}")
+    if github_ref != f"refs/heads/{INTEGRATION_BRANCH}":
+        fail(f"standalone release requires the branch {INTEGRATION_BRANCH}: {github_ref!r}")
     workflow_ref = os.environ.get("GITHUB_WORKFLOW_REF", "")
     expected_workflow_ref = f"{FORK_REPOSITORY}/{RELEASE_WORKFLOW}@{github_ref}"
     if workflow_ref != expected_workflow_ref:

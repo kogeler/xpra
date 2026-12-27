@@ -1,13 +1,16 @@
 # Xpra As One Executable File
 
-Xpra for amd64 with X11, Wayland and hardware video, in one file. There is
-nothing to install: download it, make it executable, start it. Only the
-libraries of the system come from APT.
+Xpra with X11 and Wayland, in one file. There is nothing to install: download
+it, make it executable, start it. Only the libraries of the system come from APT.
 
-| File | System |
-|---|---|
-| `xpra-<version>-ubuntu-26.04-amd64` | Ubuntu 26.04 |
-| `xpra-<version>-debian-13-amd64` | Debian 13 |
+| File | System | Computer | Video |
+|---|---|---|---|
+| `xpra-<version>-ubuntu-26.04-amd64` | Ubuntu 26.04 | Intel and AMD | GPU or CPU |
+| `xpra-<version>-debian-13-amd64` | Debian 13 | Intel and AMD | GPU or CPU |
+| `xpra-<version>-ubuntu-26.04-arm64` | Ubuntu 26.04 | 64-bit ARM | CPU |
+| `xpra-<version>-debian-13-arm64` | Debian 13 | 64-bit ARM | CPU |
+
+`dpkg --print-architecture` tells whether a computer is `amd64` or `arm64`.
 
 1. [Download](#download) the file for your system.
 2. Install the [APT packages](#apt-packages) for a server or a client. The required ones are
@@ -25,7 +28,7 @@ Take the newest release `standalone-<version>` from
 ```bash
 sha256sum --check --ignore-missing SHA256SUMS
 mkdir -p ~/bin
-cp xpra-*-amd64 ~/bin/xpra
+cp xpra-*-"$(dpkg --print-architecture)" ~/bin/xpra
 chmod +x ~/bin/xpra
 ~/bin/xpra --version
 ```
@@ -243,3 +246,7 @@ sudo usermod -aG lpadmin USER
 Hardware video was checked on AMD only. Intel uses the same interface with
 another driver and was not checked. NVIDIA is not supported: the CPU processes
 the video.
+
+The arm64 files were checked on servers of GitHub, which have no GPU and no
+screen. They fit to kernels with pages of 4, 16 and 64 KiB, but were started
+only on one with 4 KiB.
