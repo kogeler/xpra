@@ -33,6 +33,8 @@ def process_identity() -> dict[str, object]:
     if len(fields) < 20:
         raise RuntimeError("cannot read the interaction fixture start time")
     cmdline = (proc / "cmdline").read_bytes()
+    # a process title is filled up with NUL bytes:
+    cmdline = cmdline and cmdline.rstrip(b"\0") + b"\0"
     argv = [os.fsdecode(value) for value in cmdline.split(b"\0") if value]
     if not cmdline or not argv:
         raise RuntimeError("cannot read the interaction fixture command line")

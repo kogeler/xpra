@@ -51,8 +51,6 @@ INTEGRATION_BRANCH = "develop"
 ACTIVE_STACK = "develop"
 UPSTREAM_TEST_OWNER = "xpra-fork-maintenance-upstream-tests"
 LIVE_JOB_OWNER = "xpra-fork-maintenance-live-job"
-DEB_PACKAGE_OWNER = "xpra-deb-packages"
-DEB_SELECTION_OWNER = "xpra-deb-selection-cache"
 STANDALONE_OWNER = "xpra-standalone"
 CYCLE_CLEAN_OWNER = "xpra-fork-cycle-cleanup"
 
@@ -70,9 +68,9 @@ RUNNER_PATCH_MODES = frozenset({"clean", "tests-only", "patched"})
 TEST_QUARANTINE_SLUG = "upstream-test-quarantine"
 ACTIVE_FORK_WORKFLOW = ".github/workflows/develop.yml"
 MASTER_SYNC_WORKFLOW = ".github/workflows/master-sync.yml"
-DEB_RELEASE_WORKFLOW = ".github/workflows/deb-packages.yml"
+RELEASE_WORKFLOW = ".github/workflows/standalone-release.yml"
 ACTIVE_FORK_WORKFLOWS = tuple(
-    sorted((ACTIVE_FORK_WORKFLOW, DEB_RELEASE_WORKFLOW, MASTER_SYNC_WORKFLOW))
+    sorted((ACTIVE_FORK_WORKFLOW, MASTER_SYNC_WORKFLOW, RELEASE_WORKFLOW))
 )
 UPSTREAM_WORKFLOW_DIRECTORY = ".github/workflows"
 DISABLED_UPSTREAM_WORKFLOW_DIRECTORY = ".github/upstream-workflows"
@@ -585,9 +583,9 @@ def master_sync_workflow_semantics() -> tuple[str, ...]:
     )
 
 
-def deb_release_workflow_semantics() -> tuple[str, ...]:
+def release_workflow_semantics() -> tuple[str, ...]:
     return (
-        "name: DEB packages",
+        "name: Standalone release",
         "on:",
         "  workflow_dispatch:",
         "permissions: {}",
@@ -603,10 +601,10 @@ def deb_release_workflow_semantics() -> tuple[str, ...]:
         "        with:",
         "          fetch-depth: 0",
         "          persist-credentials: false",
-        "      - name: Build patched packages and publish release",
+        "      - name: Build, check and publish both executables",
         "        env:",
         "          GH_TOKEN: ${{ github.token }}",
-        "        run: make -C fork-maintenance ci-deb-release",
+        "        run: make -C fork-maintenance ci-standalone-release",
     )
 
 
@@ -677,9 +675,9 @@ def ci_layout_check(repo: Path, base: str) -> dict[str, Any]:
         "master sync",
     )
     validate_fork_workflow(
-        repo / DEB_RELEASE_WORKFLOW,
-        deb_release_workflow_semantics(),
-        "DEB release",
+        repo / RELEASE_WORKFLOW,
+        release_workflow_semantics(),
+        "standalone release",
     )
 
     disabled_root = repo / DISABLED_UPSTREAM_WORKFLOW_DIRECTORY
@@ -746,9 +744,9 @@ def ci_prepare(repo: Path) -> IsolatedState:
     return ci_start_check(repo)
 
 
-def validate_deb_release_checkout(repo: Path) -> None:
+def validate_release_checkout(repo: Path) -> None:
     if os.environ.get("GITHUB_ACTIONS") != "true":
-        fail("ci-deb-release may run only in GitHub Actions")
+        fail("ci-standalone-release may run only in GitHub Actions")
     expected_environment = {
         "GITHUB_EVENT_NAME": "workflow_dispatch",
         "GITHUB_REPOSITORY": FORK_REPOSITORY,
@@ -756,33 +754,33 @@ def validate_deb_release_checkout(repo: Path) -> None:
     for name, expected in expected_environment.items():
         actual = os.environ.get(name, "")
         if actual != expected:
-            fail(f"DEB release has unexpected {name}: {actual!r}")
+            fail(f"standalone release has unexpected {name}: {actual!r}")
     github_ref = os.environ.get("GITHUB_REF", "")
     checked_ref = git(repo, "check-ref-format", github_ref, check=False)
     if (
         not github_ref.startswith(("refs/heads/", "refs/tags/"))
         or checked_ref.returncode
     ):
-        fail(f"DEB release requires a valid branch or tag ref: {github_ref!r}")
+        fail(f"standalone release requires a valid branch or tag ref: {github_ref!r}")
     workflow_ref = os.environ.get("GITHUB_WORKFLOW_REF", "")
-    expected_workflow_ref = f"{FORK_REPOSITORY}/{DEB_RELEASE_WORKFLOW}@{github_ref}"
+    expected_workflow_ref = f"{FORK_REPOSITORY}/{RELEASE_WORKFLOW}@{github_ref}"
     if workflow_ref != expected_workflow_ref:
-        fail(f"DEB release has unexpected GITHUB_WORKFLOW_REF: {workflow_ref!r}")
+        fail(f"standalone release has unexpected GITHUB_WORKFLOW_REF: {workflow_ref!r}")
     expected_sha = os.environ.get("GITHUB_SHA", "")
     if not GIT_SHA_RE.fullmatch(expected_sha) or rev_parse(repo, "HEAD") != expected_sha:
-        fail("DEB release checkout does not match GITHUB_SHA")
+        fail("standalone release checkout does not match GITHUB_SHA")
     verify_repo(repo, ())
     require_clean(repo)
     if not os.environ.get("GH_TOKEN", "").strip():
-        fail("DEB release requires the job-scoped GH_TOKEN")
+        fail("standalone release requires the job-scoped GH_TOKEN")
     if shutil.which("gh") is None:
-        fail("DEB release requires GitHub CLI")
+        fail("standalone release requires GitHub CLI")
     if shutil.which("podman") is None:
-        fail("DEB release requires Podman")
+        fail("standalone release requires Podman")
 
 
-def ci_deb_prepare(repo: Path) -> CheckoutSourceState:
-    validate_deb_release_checkout(repo)
+def ci_standalone_prepare(repo: Path) -> CheckoutSourceState:
+    validate_release_checkout(repo)
     return checkout_source_check(repo)
 
 
@@ -999,7 +997,7 @@ def checkout_source_check(repo: Path) -> CheckoutSourceState:
     ]
     if unexpected_dirty:
         fail(
-            "DEB source discovery uses committed HEAD; commit or discard these product "
+            "source discovery uses committed HEAD; commit or discard these product "
             f"changes first: {unexpected_dirty}"
         )
 
@@ -1071,7 +1069,7 @@ def checkout_source_check(repo: Path) -> CheckoutSourceState:
         or rev_parse(repo, master_ref) != master_commit
         or porcelain(repo) != status
     ):
-        fail("HEAD, selected master ref, or worktree changed while locating DEB source")
+        fail("HEAD, selected master ref, or worktree changed while locating the source")
     return CheckoutSourceState(
         head=head,
         source_commit=source_commit,
@@ -1533,7 +1531,6 @@ def cleanup_lock_paths(repo: Path) -> tuple[Path, ...]:
         root / "upstream-tests" / "logs" / ".lifecycle.lock",
         root / "upstream-tests" / "image-builds" / ".image-cache.lock",
         root / "jobs" / "live" / ".lifecycle.lock",
-        root / "deb-packages" / "locks" / "terminal.lock",
         root / "standalone" / ".lifecycle.lock",
     )
 
@@ -2602,751 +2599,6 @@ def live_result_targets(root: Path, cycle: str) -> tuple[list[CleanupTarget], se
     return targets, names
 
 
-def deb_selection_tree_sha256(root: Path) -> str:
-    """Reproduce the immutable DEB selection-cache tree identity."""
-    require_owned_directory(root, "DEB selection cache tree")
-    if stat.S_IMODE(root.lstat().st_mode) != 0o700:
-        fail(f"DEB selection cache tree mode is not exactly 0700: {root}")
-    entries: list[tuple[Path, os.stat_result]] = []
-    pending = [root]
-    while pending:
-        directory = pending.pop()
-        child_directories: list[Path] = []
-        for child in sorted(directory.iterdir(), key=lambda item: os.fsencode(item.name)):
-            try:
-                details = child.lstat()
-            except OSError as error:
-                fail(f"cannot inspect DEB selection cache entry {child}: {error}")
-            if details.st_uid != os.getuid():
-                fail(f"DEB selection cache entry has the wrong owner: {child}")
-            if stat.S_ISDIR(details.st_mode):
-                if stat.S_IMODE(details.st_mode) != 0o700:
-                    fail(f"DEB selection cache directory mode is not 0700: {child}")
-                child_directories.append(child)
-            elif stat.S_ISREG(details.st_mode):
-                if stat.S_IMODE(details.st_mode) != 0o600 or details.st_nlink != 1:
-                    fail(f"DEB selection cache file is not exactly private: {child}")
-            else:
-                fail(f"unsupported DEB selection cache entry: {child}")
-            entries.append((child, details))
-        pending.extend(reversed(child_directories))
-
-    digest = hashlib.sha256(b"xpra-deb-selection-tree-v1\0")
-    for path, details in sorted(
-        entries,
-        key=lambda item: item[0].relative_to(root).as_posix(),
-    ):
-        relative = path.relative_to(root).as_posix()
-        kind = b"directory" if stat.S_ISDIR(details.st_mode) else b"file"
-        digest.update(relative.encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(kind)
-        digest.update(b"\0")
-        digest.update(f"{stat.S_IMODE(details.st_mode):04o}".encode("ascii"))
-        digest.update(b"\0")
-        if kind == b"file":
-            digest.update(str(details.st_size).encode("ascii"))
-            digest.update(b"\0")
-            digest.update(bytes.fromhex(sha256_file(path)))
-        digest.update(b"\0")
-    return digest.hexdigest()
-
-
-def deb_selection_semantic_digest(snapshot: Path) -> str:
-    result = run(
-        (
-            sys.executable,
-            str(SELECTION_TOOL),
-            "--lab-root",
-            str(snapshot),
-            "--selection",
-            f"stacks/{ACTIVE_STACK}",
-            "digest",
-        ),
-        check=False,
-    )
-    digest = result.stdout.strip()
-    if result.returncode or not SHA256_RE.fullmatch(digest):
-        fail(f"cannot validate retained DEB selection cache: {snapshot}")
-    return digest
-
-
-def validate_deb_retained_state(package_root: Path) -> tuple[str, ...]:
-    """Validate retained DEB locks/caches and report incomplete publications."""
-    blockers: list[str] = []
-    locks = package_root / "locks"
-    if locks.exists() or locks.is_symlink():
-        require_owned_directory(locks, "DEB lock root")
-        for entry in locks.iterdir():
-            if entry.name not in {"images", "terminal.lock"}:
-                fail(f"DEB lock root contains an unrecognized entry: {entry}")
-            if entry.name == "images":
-                require_owned_directory(entry, "DEB image-build lock root")
-                for image_lock in entry.iterdir():
-                    if re.fullmatch(
-                        r"(?:ubuntu-26\.04|debian-13)-[0-9a-f]{64}\.lock",
-                        image_lock.name,
-                    ) is None:
-                        fail(
-                            "DEB image-build lock root contains an unrecognized "
-                            f"entry: {image_lock}"
-                        )
-                    info = require_cleanup_file(
-                        image_lock,
-                        "DEB image-build lock",
-                    )
-                    if stat.S_IMODE(info.st_mode) != 0o600:
-                        fail(
-                            "DEB image-build lock mode is not exactly 0600: "
-                            f"{image_lock}"
-                        )
-                continue
-            info = require_cleanup_file(entry, "DEB terminal-operation lock")
-            if stat.S_IMODE(info.st_mode) != 0o600:
-                fail(f"DEB terminal-operation lock mode is not exactly 0600: {entry}")
-
-    sources = package_root / "sources"
-    if sources.exists() or sources.is_symlink():
-        require_owned_directory(sources, "DEB source-cache root")
-        source_lock = sources / ".source-snapshot.lock"
-        source_partial = sources / ".source-snapshot.partial"
-        source_marker = sources / ".source-snapshot.partial.owner.json"
-        allowed_hidden = {source_lock, source_partial, source_marker}
-        for entry in sources.iterdir():
-            if entry.name.startswith(".") and entry not in allowed_hidden:
-                fail(f"DEB source-cache root contains an unrecognized entry: {entry}")
-        if source_lock.exists() or source_lock.is_symlink():
-            info = require_cleanup_file(source_lock, "DEB source-cache lock")
-            if stat.S_IMODE(info.st_mode) != 0o600:
-                fail(f"DEB source-cache lock mode is not exactly 0600: {source_lock}")
-        if source_marker.exists() or source_marker.is_symlink():
-            require_cleanup_file(source_marker, "DEB source-cache partial marker")
-            blockers.append(f"deb-source-runtime:{source_marker}")
-        if source_partial.exists() or source_partial.is_symlink():
-            require_owned_directory(source_partial, "DEB source-cache partial")
-            blockers.append(f"deb-source-runtime:{source_partial}")
-
-        cache_name = re.compile(r"([0-9a-f]{40})-([0-9a-f]{64})")
-        legacy_name = re.compile(
-            r"[0-9a-f]{40}-(?:checkout|develop)\.(?:bundle|json)"
-        )
-        for cache in sorted(sources.iterdir(), key=lambda item: item.name):
-            if cache in allowed_hidden:
-                continue
-            if legacy_name.fullmatch(cache.name):
-                require_cleanup_file(cache, "retained legacy DEB source cache")
-                continue
-            match = cache_name.fullmatch(cache.name)
-            if match is None:
-                fail(f"DEB source-cache root contains an unowned entry: {cache}")
-            require_owned_directory(cache, "DEB source cache")
-            if stat.S_IMODE(cache.lstat().st_mode) != 0o700:
-                fail(f"DEB source cache mode is not exactly 0700: {cache}")
-            entries = {entry.name: entry for entry in cache.iterdir()}
-            if set(entries) != {"source.bundle", "source.json"}:
-                fail(f"DEB source cache has an unexpected entry set: {cache}")
-            bundle = entries["source.bundle"]
-            state_path = entries["source.json"]
-            for entry in (bundle, state_path):
-                info = require_cleanup_file(entry, "DEB source-cache file")
-                if stat.S_IMODE(info.st_mode) != 0o600:
-                    fail(f"DEB source-cache file mode is not exactly 0600: {entry}")
-            state = load_cleanup_json(state_path, "DEB source-cache metadata")
-            expected_keys = {
-                "checkout_commit",
-                "owner",
-                "schema",
-                "snapshot_sha256",
-                "source_bundle",
-                "source_commit",
-                "source_ref",
-                "source_ref_commit",
-                "workflow_sha256",
-            }
-            checkout_commit, snapshot_sha256 = match.groups()
-            identity = {
-                key: state.get(key)
-                for key in (
-                    "checkout_commit",
-                    "source_commit",
-                    "source_ref",
-                    "source_ref_commit",
-                    "workflow_sha256",
-                )
-            }
-            calculated_snapshot = sha256_bytes(
-                json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
-            )
-            source_ref = state.get("source_ref")
-            if (
-                set(state) != expected_keys
-                or state.get("owner") != "xpra-deb-checkout-source"
-                or state.get("schema") != 1
-                or state.get("checkout_commit") != checkout_commit
-                or state.get("snapshot_sha256") != snapshot_sha256
-                or calculated_snapshot != snapshot_sha256
-                or state.get("source_bundle") != str(bundle)
-                or not GIT_SHA_RE.fullmatch(str(state.get("source_commit", "")))
-                or not GIT_SHA_RE.fullmatch(str(state.get("source_ref_commit", "")))
-                or not SHA256_RE.fullmatch(str(state.get("workflow_sha256", "")))
-                or not isinstance(source_ref, str)
-                or not source_ref.startswith(("refs/heads/", "refs/remotes/"))
-                or source_ref.rsplit("/", 1)[-1] != BASE_BRANCH
-            ):
-                fail(f"retained DEB source cache provenance is inconsistent: {cache}")
-
-    selections = package_root / "selections"
-    if not selections.exists() and not selections.is_symlink():
-        return tuple(blockers)
-    require_owned_directory(selections, "DEB selection-cache root")
-    retained_lock = selections / ".selection-cache.lock"
-    partial = selections / ".selection-cache.partial"
-    marker = selections / ".selection-cache.partial.owner.json"
-    allowed_hidden = {retained_lock, partial, marker}
-    for entry in selections.iterdir():
-        if entry.name.startswith(".") and entry not in allowed_hidden:
-            fail(f"DEB selection-cache root contains an unrecognized entry: {entry}")
-    if retained_lock.exists() or retained_lock.is_symlink():
-        info = require_cleanup_file(retained_lock, "DEB selection-cache lock")
-        if stat.S_IMODE(info.st_mode) != 0o600:
-            fail(f"DEB selection-cache lock mode is not exactly 0600: {retained_lock}")
-    if marker.exists() or marker.is_symlink():
-        require_cleanup_file(marker, "DEB selection-cache partial marker")
-        blockers.append(f"deb-selection-runtime:{marker}")
-    if partial.exists() or partial.is_symlink():
-        require_owned_directory(partial, "DEB selection-cache partial")
-        blockers.append(f"deb-selection-runtime:{partial}")
-
-    cache_name = re.compile(r"([0-9a-f]{64})-([0-9a-f]{64})")
-    active_selection_sha256 = deb_selection_semantic_digest(AUTOMATION_ROOT)
-    for cache in sorted(selections.iterdir(), key=lambda item: item.name):
-        if cache in allowed_hidden:
-            continue
-        match = cache_name.fullmatch(cache.name)
-        if match is None:
-            fail(f"DEB selection-cache root contains an unowned entry: {cache}")
-        require_owned_directory(cache, "DEB selection cache")
-        if stat.S_IMODE(cache.lstat().st_mode) != 0o700:
-            fail(f"DEB selection cache mode is not exactly 0700: {cache}")
-        entries = {entry.name: entry for entry in cache.iterdir()}
-        if set(entries) != {"lab", "selection.json"}:
-            fail(f"DEB selection cache has an unexpected entry set: {cache}")
-        state_path = entries["selection.json"]
-        info = require_cleanup_file(state_path, "DEB selection-cache metadata")
-        if stat.S_IMODE(info.st_mode) != 0o600:
-            fail(f"DEB selection-cache metadata mode is not exactly 0600: {state_path}")
-        state = load_cleanup_json(state_path, "DEB selection-cache metadata")
-        expected_keys = {
-            "owner",
-            "schema",
-            "selection",
-            "selection_sha256",
-            "snapshot_tree_sha256",
-        }
-        selection_sha256, cache_sha256 = match.groups()
-        snapshot = entries["lab"]
-        if (
-            set(state) != expected_keys
-            or state.get("owner") != DEB_SELECTION_OWNER
-            or state.get("schema") != 1
-            or state.get("selection") != f"stacks/{ACTIVE_STACK}"
-            or state.get("selection_sha256") != selection_sha256
-            or sha256_file(state_path) != cache_sha256
-            or state.get("snapshot_tree_sha256")
-            != deb_selection_tree_sha256(snapshot)
-        ):
-            fail(f"retained DEB selection cache provenance is inconsistent: {cache}")
-        # Historical immutable snapshots may use manifest vocabulary which a
-        # later resolver no longer accepts.  Their private tree and complete
-        # content-addressed metadata remain mandatory above.  Replay semantic
-        # validation only for a cache which could represent the active queue.
-        if (
-            selection_sha256 == active_selection_sha256
-            and deb_selection_semantic_digest(snapshot) != selection_sha256
-        ):
-            fail(f"retained DEB selection cache provenance is inconsistent: {cache}")
-    return tuple(blockers)
-
-
-def validate_deb_status(
-    status: dict[str, Any],
-    package_root: Path,
-    name: str,
-    expected_output: Path,
-) -> tuple[dict[str, str], str]:
-    """Validate a finalized local DEB result against the current status schema."""
-    required_status = {
-        "arguments",
-        "container",
-        "exit_code",
-        "finished_at",
-        "log_sha256",
-        "manifest",
-        "name",
-        "output",
-        "output_sha256",
-        "owner",
-        "process_pid",
-        "runner_sha256",
-        "schema",
-        "validation_error",
-        "validation_ok",
-    }
-    missing_status = sorted(required_status.difference(status))
-    if missing_status:
-        fail(f"collected DEB result {name} is missing current-schema fields: {missing_status}")
-    if set(status) != required_status:
-        fail(f"collected DEB result is not the current owned schema: {name}")
-    if (
-        status["schema"] != 2
-        or status["owner"] != DEB_PACKAGE_OWNER
-        or status["name"] != name
-        or not isinstance(status["validation_ok"], bool)
-        or not isinstance(status["exit_code"], int)
-        or isinstance(status["exit_code"], bool)
-        or not isinstance(status["process_pid"], int)
-        or isinstance(status["process_pid"], bool)
-        or status["process_pid"] < 1
-        or not isinstance(status["finished_at"], str)
-        or not status["finished_at"]
-        or not isinstance(status["validation_error"], str)
-        or not isinstance(status["output"], str)
-        or not isinstance(status["output_sha256"], str)
-        or not isinstance(status["log_sha256"], str)
-        or not SHA256_RE.fullmatch(status["log_sha256"])
-        or not isinstance(status["runner_sha256"], str)
-        or not SHA256_RE.fullmatch(status["runner_sha256"])
-    ):
-        fail(f"collected DEB result identity is inconsistent: {name}")
-
-    arguments_value = status["arguments"]
-    expected_argument_keys = {
-        "build_id",
-        "checkout_commit",
-        "container_name",
-        "container_state",
-        "distro",
-        "output",
-        "output_partial",
-        "selection",
-        "selection_cache_sha256",
-        "selection_sha256",
-        "selection_snapshot",
-        "selection_state",
-        "source",
-        "source_bundle",
-        "source_ref",
-        "source_ref_commit",
-        "source_state",
-        "workflow_sha256",
-    }
-    if (
-        not isinstance(arguments_value, dict)
-        or set(arguments_value) != expected_argument_keys
-        or any(not isinstance(value, str) for value in arguments_value.values())
-    ):
-        fail(f"collected DEB arguments are not the current owned schema: {name}")
-    arguments = {str(key): str(value) for key, value in arguments_value.items()}
-    distro = arguments["distro"]
-    run_root = package_root / "runs" / name
-    source_root = package_root / "sources"
-    source_bundle = Path(arguments["source_bundle"])
-    source_state = Path(arguments["source_state"])
-    selection_root = package_root / "selections"
-    selection_cache = selection_root / (
-        f"{arguments['selection_sha256']}-{arguments['selection_cache_sha256']}"
-    )
-    selection_snapshot = Path(arguments["selection_snapshot"])
-    selection_state = Path(arguments["selection_state"])
-    expected_partial = expected_output.with_name(f".{expected_output.name}.partial")
-    if (
-        distro not in {"ubuntu-26.04", "debian-13"}
-        or arguments["selection"] != f"stacks/{ACTIVE_STACK}"
-        or arguments["container_name"] != f"xpra-deb-{name}"
-        or arguments["container_state"] != str(run_root / "container.json")
-        or selection_snapshot != selection_cache / "lab"
-        or selection_state != selection_cache / "selection.json"
-        or not selection_snapshot.is_absolute()
-        or not selection_state.is_absolute()
-        or not selection_snapshot.is_relative_to(selection_root)
-        or not selection_state.is_relative_to(selection_root)
-        or ".." in selection_snapshot.parts
-        or ".." in selection_state.parts
-        or arguments["output"] != str(expected_output)
-        or arguments["output_partial"] != str(expected_partial)
-        or status["output"] != str(expected_output)
-        or not UUID4_RE.fullmatch(arguments["build_id"])
-        or not GIT_SHA_RE.fullmatch(arguments["checkout_commit"])
-        or not GIT_SHA_RE.fullmatch(arguments["source"])
-        or not GIT_SHA_RE.fullmatch(arguments["source_ref_commit"])
-        or not SHA256_RE.fullmatch(arguments["selection_cache_sha256"])
-        or not SHA256_RE.fullmatch(arguments["selection_sha256"])
-        or not SHA256_RE.fullmatch(arguments["workflow_sha256"])
-        or not arguments["source_ref"].startswith(("refs/heads/", "refs/remotes/"))
-        or arguments["source_ref"].rsplit("/", 1)[-1] != BASE_BRANCH
-        or not source_bundle.is_absolute()
-        or not source_state.is_absolute()
-        or not source_bundle.is_relative_to(source_root)
-        or not source_state.is_relative_to(source_root)
-        or source_bundle.parent != source_state.parent
-        or re.fullmatch(
-            rf"{arguments['checkout_commit']}-[0-9a-f]{{64}}",
-            source_bundle.parent.name,
-        )
-        is None
-        or ".." in source_bundle.parts
-        or ".." in source_state.parts
-        or source_bundle.name != "source.bundle"
-        or source_state.name != "source.json"
-    ):
-        fail(f"collected DEB arguments are inconsistent: {name}")
-
-    container = status["container"]
-    manifest = status["manifest"]
-    if not isinstance(container, dict) or not isinstance(manifest, dict):
-        fail(f"collected DEB provenance is not an object: {name}")
-    expected_container_keys = {
-        "base_image_id",
-        "builder_image_input_sha256",
-        "container_id",
-        "image_id",
-    }
-    immutable_container = {key: container.get(key) for key in expected_container_keys}
-    if container and (
-        set(container) != expected_container_keys
-        or any(
-            not isinstance(value, str) or not SHA256_RE.fullmatch(value)
-            for value in immutable_container.values()
-        )
-    ):
-        fail(f"DEB result has invalid container provenance: {name}")
-    if status["validation_ok"]:
-        if not container:
-            fail(f"successful DEB result has invalid container provenance: {name}")
-        expected_manifest = {
-            "base_image_id": immutable_container["base_image_id"],
-            "builder_image_id": immutable_container["image_id"],
-            "builder_image_input_sha256": immutable_container[
-                "builder_image_input_sha256"
-            ],
-            "checkout_commit": arguments["checkout_commit"],
-            "distro": distro,
-            "selection": arguments["selection"],
-            "selection_cache_sha256": arguments["selection_cache_sha256"],
-            "selection_sha256": arguments["selection_sha256"],
-            "source_commit": arguments["source"],
-            "source_ref": arguments["source_ref"],
-            "source_ref_commit": arguments["source_ref_commit"],
-            "workflow_sha256": arguments["workflow_sha256"],
-        }
-        expected_manifest_keys = {
-            "architecture",
-            "base_image_id",
-            "base_version",
-            "builder_image_id",
-            "builder_image_input_sha256",
-            "checkout_commit",
-            "debian_version",
-            "distro",
-            "packages",
-            "revision",
-            "revision_first_parent_count",
-            "schema",
-            "selection",
-            "selection_cache_sha256",
-            "selection_resolution_sha256",
-            "selection_sha256",
-            "source_commit",
-            "source_ref",
-            "source_ref_commit",
-            "workflow_sha256",
-        }
-        packages = manifest.get("packages")
-        base_version = manifest.get("base_version")
-        debian_version = manifest.get("debian_version")
-        revision = manifest.get("revision")
-        revision_count = manifest.get("revision_first_parent_count")
-        if (
-            status["exit_code"] != 0
-            or status["validation_error"]
-            or not SHA256_RE.fullmatch(status["output_sha256"])
-            or set(manifest) != expected_manifest_keys
-            or manifest.get("schema") != 2
-            or manifest.get("architecture") != "amd64"
-            or any(manifest.get(key) != value for key, value in expected_manifest.items())
-            or not SHA256_RE.fullmatch(str(manifest.get("selection_resolution_sha256", "")))
-            or not isinstance(base_version, str)
-            or re.fullmatch(r"[0-9]+\.[0-9]+", base_version) is None
-            or not isinstance(debian_version, str)
-            or not debian_version.startswith(f"{base_version}-r{revision}-")
-            or not isinstance(revision, int)
-            or isinstance(revision, bool)
-            or not isinstance(revision_count, int)
-            or isinstance(revision_count, bool)
-            or revision_count < 1
-            or revision != revision_count + 5014
-            or not isinstance(packages, list)
-            or not packages
-        ):
-            fail(f"successful DEB result provenance is inconsistent: {name}")
-        package_names: set[str] = set()
-        for package in packages:
-            if not isinstance(package, dict) or set(package) != {
-                "architecture",
-                "name",
-                "package",
-                "sha256",
-                "size",
-                "version",
-            }:
-                fail(f"successful DEB result has invalid package metadata: {name}")
-            package_name = package.get("name")
-            if (
-                not isinstance(package_name, str)
-                or not package_name.startswith("xpra")
-                or not package_name.endswith(".deb")
-                or Path(package_name).name != package_name
-                or package_name in package_names
-                or not isinstance(package.get("package"), str)
-                or not package["package"].startswith("xpra")
-                or package.get("version") != debian_version
-                or package.get("architecture") not in {"all", "amd64"}
-                or not SHA256_RE.fullmatch(str(package.get("sha256", "")))
-                or not isinstance(package.get("size"), int)
-                or isinstance(package.get("size"), bool)
-                or package["size"] < 1
-            ):
-                fail(f"successful DEB result has invalid package metadata: {name}")
-            package_names.add(package_name)
-    elif status["output_sha256"] or manifest:
-        fail(f"failed DEB result retained successful output provenance: {name}")
-    return arguments, distro
-
-
-def validate_deb_remove_transaction(
-    marker: Path,
-    package_root: Path,
-    name: str,
-    status_path: Path,
-    log_path: Path,
-    status: dict[str, Any],
-    expected_output: Path,
-) -> None:
-    transaction = load_cleanup_json(marker, "DEB removal transaction")
-    expected_keys = {
-        "final_log",
-        "final_status",
-        "kind",
-        "log_sha256",
-        "name",
-        "owner",
-        "owner_record",
-        "owner_sha256",
-        "output",
-        "output_sha256",
-        "prelaunch_sha256",
-        "run_device",
-        "run_directory",
-        "run_inode",
-        "schema",
-        "status",
-        "status_sha256",
-        "validation_ok",
-    }
-    run_directory = package_root / "runs" / name
-    identity = {
-        "final_log": str(log_path),
-        "final_status": str(status_path),
-        "kind": "deb-build-remove",
-        "name": name,
-        "output": str(expected_output),
-        "owner": DEB_PACKAGE_OWNER,
-        "run_directory": str(run_directory),
-        "schema": 1,
-    }
-    owner_record = transaction.get("owner_record")
-    embedded_status = transaction.get("status")
-    if (
-        set(transaction) != expected_keys
-        or any(transaction.get(key) != value for key, value in identity.items())
-        or embedded_status != status
-        or transaction.get("validation_ok") is not status["validation_ok"]
-        or transaction.get("output_sha256") != status["output_sha256"]
-        or transaction.get("log_sha256") != sha256_file(log_path)
-        or transaction.get("status_sha256") != sha256_file(status_path)
-        or not isinstance(owner_record, dict)
-    ):
-        fail(f"DEB removal transaction identity is inconsistent: {name}")
-    for key in (
-        "log_sha256",
-        "owner_sha256",
-        "prelaunch_sha256",
-        "status_sha256",
-    ):
-        if not SHA256_RE.fullmatch(str(transaction.get(key, ""))):
-            fail(f"DEB removal transaction has an invalid {key}: {name}")
-    if (
-        transaction["status_sha256"] != sha256_bytes(canonical_json_bytes(status))
-        or transaction["owner_sha256"]
-        != sha256_bytes(canonical_json_bytes(owner_record))
-    ):
-        fail(f"DEB removal transaction digest is inconsistent: {name}")
-    run_device = transaction.get("run_device")
-    run_inode = transaction.get("run_inode")
-    if (
-        not isinstance(run_device, int)
-        or isinstance(run_device, bool)
-        or run_device < 0
-        or not isinstance(run_inode, int)
-        or isinstance(run_inode, bool)
-        or run_inode < 1
-    ):
-        fail(f"DEB removal transaction runtime identity is invalid: {name}")
-
-    expected_record_keys = {
-        "arguments",
-        "kind",
-        "name",
-        "owner",
-        "process",
-        "runner_sha256",
-        "schema",
-    }
-    arguments = status["arguments"]
-    process = owner_record.get("process")
-    if (
-        set(owner_record) != expected_record_keys
-        or owner_record.get("arguments") != arguments
-        or owner_record.get("kind") != "deb-build"
-        or owner_record.get("name") != name
-        or owner_record.get("owner") != DEB_PACKAGE_OWNER
-        or owner_record.get("runner_sha256") != status["runner_sha256"]
-        or owner_record.get("schema") != 2
-        or not isinstance(process, dict)
-    ):
-        fail(f"DEB removal transaction owner provenance differs: {name}")
-    expected_process_keys = {
-        "completion",
-        "owner_token",
-        "pid",
-        "process_group",
-        "runtime_log",
-        "start_ticks",
-        "supervisor_sha256",
-    }
-    pid = process.get("pid")
-    if (
-        set(process) != expected_process_keys
-        or process.get("completion") != str(run_directory / "completion.json")
-        or process.get("runtime_log") != str(run_directory / "runtime.log")
-        or pid != status["process_pid"]
-        or process.get("process_group") != pid
-        or not isinstance(process.get("start_ticks"), str)
-        or not str(process["start_ticks"]).isdigit()
-        or not SHA256_RE.fullmatch(str(process.get("owner_token", "")))
-        or not SHA256_RE.fullmatch(str(process.get("supervisor_sha256", "")))
-    ):
-        fail(f"DEB removal transaction process provenance differs: {name}")
-    prelaunch = {
-        "arguments": arguments,
-        "kind": "deb-build-prelaunch",
-        "name": name,
-        "owner": DEB_PACKAGE_OWNER,
-        "runner_sha256": status["runner_sha256"],
-        "schema": 1,
-    }
-    if transaction["prelaunch_sha256"] != sha256_bytes(
-        canonical_json_bytes(prelaunch)
-    ):
-        fail(f"DEB removal transaction prelaunch provenance differs: {name}")
-
-
-def deb_result_targets(root: Path, cycle: str) -> tuple[list[CleanupTarget], set[str]]:
-    package_root = root / "deb-packages"
-    results = package_root / "results"
-    outputs = package_root / "outputs"
-    if not results.exists() and not outputs.exists():
-        return [], set()
-    if results.exists():
-        require_owned_directory(results, "DEB result root")
-    if outputs.exists():
-        require_owned_directory(outputs, "DEB output root")
-    names: set[str] = set()
-    if results.exists():
-        for path in results.iterdir():
-            name = path.name
-            for suffix in (".status.json", ".remove.json", ".log"):
-                if name.endswith(suffix):
-                    name = name[: -len(suffix)]
-                    if cycle_matches(name, cycle):
-                        names.add(name)
-                    break
-            else:
-                if not cycle_matches(path.name.lstrip("."), cycle):
-                    continue
-                fail(f"unrecognized cycle artifact in DEB results: {path}")
-    targets: list[CleanupTarget] = []
-    for name in sorted(names):
-        status_path = results / f"{name}.status.json"
-        remove_path = results / f"{name}.remove.json"
-        log_path = results / f"{name}.log"
-        status = load_cleanup_json(status_path, "collected DEB status")
-        require_cleanup_file(log_path, "collected DEB log")
-        if status.get("log_sha256") != sha256_file(log_path):
-            fail(f"collected DEB log digest does not match: {name}")
-        arguments_value = status.get("arguments")
-        distro_value = arguments_value.get("distro") if isinstance(arguments_value, dict) else ""
-        if distro_value not in {"ubuntu-26.04", "debian-13"}:
-            fail(f"collected DEB distribution is invalid: {name}")
-        distro = str(distro_value)
-        expected_output = outputs / f"{name}-{distro}-debs.tar"
-        _arguments, _distro = validate_deb_status(
-            status,
-            package_root,
-            name,
-            expected_output,
-        )
-        validate_deb_remove_transaction(
-            remove_path,
-            package_root,
-            name,
-            status_path,
-            log_path,
-            status,
-            expected_output,
-        )
-        output = expected_output
-        targets.extend(
-            (
-                CleanupTarget("deb-result", status_path, sha256_file(status_path)),
-                CleanupTarget("deb-result", remove_path, sha256_file(remove_path)),
-                CleanupTarget("deb-result", log_path, sha256_file(log_path)),
-            )
-        )
-        if status["validation_ok"]:
-            manifest = status.get("manifest")
-            if not isinstance(manifest, dict) or manifest.get("distro") != distro:
-                fail(f"collected DEB manifest distribution is inconsistent: {name}")
-            require_cleanup_file(output, "collected DEB output")
-            output_sha256 = status.get("output_sha256")
-            if (
-                not isinstance(output_sha256, str)
-                or not SHA256_RE.fullmatch(output_sha256)
-                or sha256_file(output) != output_sha256
-            ):
-                fail(f"collected DEB output digest does not match: {name}")
-            targets.append(CleanupTarget("deb-result", output, output_sha256))
-        elif output.exists() or output.is_symlink():
-            fail(f"failed DEB result retained an untrusted output: {name}")
-    output_entries = outputs.iterdir() if outputs.exists() else ()
-    for output in output_entries:
-        if cycle_matches(output.name.lstrip("."), cycle) and not any(
-            target.path == output for target in targets
-        ):
-            fail(f"DEB output has no finalized result status: {output}")
-    return targets, names
-
-
 def standalone_runtime_blockers(root: Path, cycle: str) -> list[str]:
     """Standalone jobs which were not removed yet."""
     runs = root / "standalone" / "runs"
@@ -3371,7 +2623,7 @@ def standalone_result_targets(root: Path, cycle: str) -> list[CleanupTarget]:
 
 def runtime_cycle_blockers(cycle: str) -> tuple[str, ...]:
     blockers: list[str] = []
-    for owner in (UPSTREAM_TEST_OWNER, "live", DEB_PACKAGE_OWNER, STANDALONE_OWNER):
+    for owner in (UPSTREAM_TEST_OWNER, "live", STANDALONE_OWNER):
         listed = run(
             (
                 "podman",
@@ -3399,7 +2651,7 @@ def runtime_cycle_blockers(cycle: str) -> tuple[str, ...]:
             run_name = str(labels.get("io.xpra.fork-maintenance.run-id", ""))
             if owner == "live":
                 identity = run_name
-            elif owner in (DEB_PACKAGE_OWNER, STANDALONE_OWNER):
+            elif owner == STANDALONE_OWNER:
                 identity = str(labels.get("io.xpra.fork-maintenance.run-name", ""))
             else:
                 identity = container_name
@@ -3456,10 +2708,6 @@ def cleanup_plan_payload(repo: Path, plan: CleanupPlan) -> dict[str, Any]:
             "upstream-tests/image-builds/.image-cache.lock",
             "upstream-tests/logs/.lifecycle.lock",
             "upstream-tests/sources/",
-            "deb-packages/locks/terminal.lock",
-            "deb-packages/locks/images/",
-            "deb-packages/selections/",
-            "deb-packages/sources/",
             "standalone/.lifecycle.lock",
             "standalone/local/",
             "jobs/live/.lifecycle.lock",
@@ -3511,7 +2759,6 @@ def cleanup_plan_from_payload(repo: Path, payload: object) -> CleanupPlan:
     allowed_kinds = {
         "artifact-file",
         "artifact-tree",
-        "deb-result",
         "live-result",
         "live-result-tree",
         "standalone-result-tree",
@@ -3907,19 +3154,6 @@ def resumed_cleanup_runtime_blockers(
             if path.name.startswith(".")
             and cycle_matches(path.name.lstrip("."), cycle)
         )
-    package_root = root / "deb-packages"
-    if package_root.exists() or package_root.is_symlink():
-        require_owned_directory(package_root, "DEB state root")
-        blockers.extend(validate_deb_retained_state(package_root))
-    deb_runs = package_root / "runs"
-    if deb_runs.exists() or deb_runs.is_symlink():
-        require_owned_directory(deb_runs, "DEB runtime root")
-        blockers.extend(
-            f"deb-runtime:{path}"
-            for path in deb_runs.iterdir()
-            if cycle_matches(path.name.lstrip("."), cycle)
-        )
-
     blockers.extend(standalone_runtime_blockers(root, cycle))
 
     if inspect_runtime:
@@ -4073,17 +3307,6 @@ def _build_cleanup_plan_unlocked(
             ):
                 blockers.append(f"live-runtime:{path}")
 
-    package_root = root / "deb-packages"
-    if package_root.exists() or package_root.is_symlink():
-        require_owned_directory(package_root, "DEB state root")
-        blockers.extend(validate_deb_retained_state(package_root))
-    deb_runs = package_root / "runs"
-    if deb_runs.exists():
-        require_owned_directory(deb_runs, "DEB runtime root")
-        for path in deb_runs.iterdir():
-            if cycle_matches(path.name.lstrip("."), cycle):
-                blockers.append(f"deb-runtime:{path}")
-
     blockers.extend(standalone_runtime_blockers(root, cycle))
 
     if inspect_runtime:
@@ -4099,8 +3322,6 @@ def _build_cleanup_plan_unlocked(
     targets.extend(upstream_targets)
     live_targets, _live_names = live_result_targets(root, cycle)
     targets.extend(live_targets)
-    deb_targets, _deb_names = deb_result_targets(root, cycle)
-    targets.extend(deb_targets)
     targets.extend(standalone_result_targets(root, cycle))
 
     if not targets:
@@ -4533,8 +3754,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="fast-forward fork master from upstream in the dedicated hosted workflow",
     )
     commands.add_parser(
-        "ci-deb-prepare",
-        help="validate the manual DEB release checkout and locate its source boundary",
+        "ci-standalone-prepare",
+        help="validate the checkout of the manual release and locate its source boundary",
     )
     commands.add_parser("develop-check", help="validate every invariant of the develop case commits")
     commands.add_parser("case-list", help="list every case with its develop commit")
@@ -4643,13 +3864,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"upstream_after={state.upstream_after}")
         print(f"updated={str(state.updated).lower()}")
         print("ci_master_sync=passed")
-    elif args.command == "ci-deb-prepare":
-        state = ci_deb_prepare(repo)
+    elif args.command == "ci-standalone-prepare":
+        state = ci_standalone_prepare(repo)
         print(f"head={state.head}")
         print(f"source_commit={state.source_commit}")
         print(f"master_ref={state.master_ref}")
         print(f"master_commit={state.master_commit}")
-        print("ci_deb_prepare=passed")
+        print("ci_standalone_prepare=passed")
     elif args.command == "develop-check":
         resolution = develop_check(repo)
         print_resolution(resolution)

@@ -1,6 +1,0 @@
-*
-!Containerfile
-!builder.py
-!package_version.py
-!container_payload.py
-!selection.py

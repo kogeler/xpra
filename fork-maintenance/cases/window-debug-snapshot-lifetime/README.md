@@ -140,9 +140,9 @@ including interleaved logging, rather than trusting process status or a later
 successful screenshot. Real valid snapshots and source-appropriate pixels
 remain required; debug evidence must not be turned off to pass the suite.
 
-Use both exact validated Ubuntu server and Debian client DEBs with the complete
-current stack. Continue the live loop from the earliest failed gate, finish
-its remaining profiles and obtain one complete ten-profile pass without a
+Use both exact validated standalone executables with the complete current
+stack. Continue the live loop from the earliest failed gate, finish
+its remaining profiles and obtain one complete eleven-profile pass without a
 fix, followed by suite check. Runtime identities/results live in the ignored
 session ledger, not this README.
 
@@ -159,5 +159,5 @@ session ledger, not this README.
 Follow [validation](../../docs/runbooks/validation.md): run tests-only and
 repaired focused controls, existing compression tests and
 the composed stack and all three full legs. Complete offline
-oracle controls, both real DEB builds and the package-backed live loop, keeping
-recording enabled and ending in one full ten-profile pass with peer-log checks.
+oracle controls, both real standalone builds and the live loop on them, keeping
+recording enabled and ending in one full eleven-profile pass with peer-log checks.

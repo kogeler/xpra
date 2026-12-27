@@ -273,6 +273,7 @@ def _payload_manifest(
 ) -> list[_ManifestEntry]:
     """Inspect and validate the complete payload before emitting its first byte."""
     kinds: dict[PurePosixPath, str] = {}
+    owners: set[PurePosixPath] = set()      # every parent of a member
     links: dict[PurePosixPath, str] = {}
     manifest: list[_ManifestEntry] = []
     total_bytes = 0
@@ -309,9 +310,10 @@ def _payload_manifest(
                 links[name] = target
             else:
                 raise PayloadError(f"unsupported payload input type: {source}")
-            if kind != "directory" and any(existing.is_relative_to(name) for existing in kinds):
+            if kind != "directory" and name in owners:
                 raise PayloadError(f"payload {kind} owns an existing member: {name}")
             kinds[name] = kind
+            owners.update(name.parents)
             manifest.append(_ManifestEntry(source, name, details, kind, target))
     _validate_symlink_graph(kinds, links)
     return manifest
@@ -446,6 +448,7 @@ def extract_archive(
     temporary = _ensure_destination(destination)
     bounded = _BoundedArchiveReader(stream, max_archive_bytes)
     kinds: dict[PurePosixPath, str] = {}
+    owners: set[PurePosixPath] = set()      # every parent of a member
     pending_links: list[tuple[PurePosixPath, str]] = []
     member_count = 0
     total_bytes = 0
@@ -465,10 +468,9 @@ def extract_archive(
                     raise PayloadError(f"duplicate payload member: {name}")
                 if any(kinds.get(parent) not in {None, "directory"} for parent in name.parents):
                     raise PayloadError(f"payload member has a non-directory parent: {name}")
-                if info.issym() and any(
-                    existing.is_relative_to(name) for existing in kinds
-                ):
+                if info.issym() and name in owners:
                     raise PayloadError(f"symbolic link owns an existing payload member: {name}")
+                owners.update(name.parents)
                 member_count += 1
                 if member_count > max_members:
                     raise PayloadError(f"payload exceeds {max_members} members")

@@ -30,8 +30,18 @@ class LiveSuiteTest(unittest.TestCase):
                     "server_context_archive_sha256": "1" * 64,
                     "server_selection_resolution_sha256": "2" * 64,
                     "zed_archive_sha256": "3" * 64, "zed_binary_sha256": "4" * 64,
+                    "packages": {
+                        "server": {"distro": "ubuntu-26.04", "archive_sha256": "5" * 64},
+                        "client": {"distro": "debian-13", "archive_sha256": "6" * 64},
+                    },
                 },
             })
+            if suite.exchanged(run):
+                provenance = values["input_provenance"]
+                packages = provenance["packages"]
+                packages["server"], packages["client"] = packages["client"], packages["server"]
+                provenance.update(server_context_sha256="8" * 64, server_context_archive_sha256="9" * 64)
+                values["runtime_images"] = ("sha256:" + "1" * 64, "sha256:" + "2" * 64)
             records[run] = values
         return records
 
@@ -54,19 +64,35 @@ class LiveSuiteTest(unittest.TestCase):
             )),
         ):
             result = suite.check("suite-control")
-            self.assertEqual(peer_logs.call_count, 10)
+            self.assertEqual(peer_logs.call_count, 11)
             return result
 
-    def test_exact_ten_profiles_and_both_former_case_gates(self):
+    def test_exact_eleven_profiles_and_both_former_case_gates(self):
         members = suite.members("suite-control")
-        self.assertEqual(len(members), 10)
-        self.assertEqual(len({run for run, _profile in members}), 10)
+        self.assertEqual(len(members), 11)
+        self.assertEqual(len({run for run, _profile in members}), 11)
         self.assertEqual(members[0][1][0], "clipboard")
         self.assertEqual(members[1][1][0], "subsurface")
         report = self.check(self.records())
         self.assertEqual(report["result"], "passed")
         self.assertEqual(set(report["reports"]), {run for run, _ in members})
         self.assertRegex(report["log_audit_sha256"], r"^[0-9a-f]{64}$")
+
+    def test_the_exchanged_member_needs_the_same_two_executables(self):
+        name = f"suite-control-{suite.EXCHANGED_GATE}"
+        for change in (
+            lambda packages: packages["server"].update(archive_sha256="0" * 64),
+            lambda packages: packages["server"].update(distro="ubuntu-26.04"),
+            lambda packages: packages.update(server=packages["client"], client=packages["server"]),
+        ):
+            records = self.records()
+            change(records[name]["input_provenance"]["packages"])
+            with self.assertRaisesRegex(suite.job.JobError, "executables"):
+                self.check(records)
+        records = self.records()
+        records[name]["input_provenance"]["source_archive_sha256"] = "changed"
+        with self.assertRaisesRegex(suite.job.JobError, "different frozen inputs"):
+            self.check(records)
 
     def test_every_missing_profile_fails(self):
         for run in self.records():
@@ -88,7 +114,7 @@ class LiveSuiteTest(unittest.TestCase):
     def test_unexplained_diagnostics_of_any_member_cannot_accept_suite(self):
         with self.assertRaisesRegex(suite.job.JobError, "unexplained diagnostics") as caught:
             self.check(self.records(), diagnostics=("default/server.stderr:7: Error: lost",))
-        self.assertEqual(str(caught.exception).count("default/server.stderr:7: Error: lost"), 10)
+        self.assertEqual(str(caught.exception).count("default/server.stderr:7: Error: lost"), 11)
 
     def test_mixed_candidate_context_hardware_and_application_payload_fail(self):
         for field in (
@@ -123,9 +149,9 @@ class LiveSuiteTest(unittest.TestCase):
             ):
                 args = Namespace(run="fresh-suite", network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None, zed_directory=None, from_gate=None)
                 self.assertEqual(suite.run_all(args), 0)
-                self.assertEqual(validate.call_count, 10)
-                self.assertEqual(audit.call_count, 10)
-            self.assertEqual(len(commands), 30)
+                self.assertEqual(validate.call_count, 11)
+                self.assertEqual(audit.call_count, 11)
+            self.assertEqual(len(commands), 33)
             for start, wait, remove in zip(commands[::3], commands[1::3], commands[2::3], strict=True):
                 self.assertIn("STACK=develop", start)
                 self.assertIn("CASE=", start)
@@ -167,13 +193,13 @@ class LiveSuiteTest(unittest.TestCase):
             started = [call.args[0] for call in run.call_args_list[::3]]
             self.assertEqual([f"RUN={name}" for name, _profile in members[6:]],
                              [next(value for value in argv if value.startswith("RUN=")) for argv in started])
-            self.assertEqual(validate.call_count, 4)
+            self.assertEqual(validate.call_count, 5)
             check.assert_not_called()
             # it still visits every remaining profile, and then it does not succeed:
             validate.reset_mock()
             audit.return_value = ["default/client.stdout:1: Error: lost"]
             self.assertEqual(suite.run_all(args), 1)
-            self.assertEqual(validate.call_count, 4)
+            self.assertEqual(validate.call_count, 5)
             args.from_gate = "live-unknown"
             with self.assertRaisesRegex(suite.job.JobError, "unknown live suite gate"):
                 suite.run_all(args)

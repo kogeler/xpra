@@ -20,9 +20,6 @@ infrastructure = [
   "upstream-tests/.foreground-payload.lock",
   "upstream-tests/logs/.lifecycle.lock",
   "jobs/live/.lifecycle.lock",
-  "deb-packages/runs",
-  "deb-packages/locks/terminal.lock",
-  "deb-packages/releases",
   "standalone/.lifecycle.lock",
   "standalone/runs",
 ]
@@ -37,9 +34,6 @@ task = [
   "source-archives",
   "dev-venv",
   "upstream-tests/sources",
-  "deb-packages/sources",
-  "deb-packages/selections",
-  "deb-packages/locks/images",
   "standalone/local",
 ]
 
@@ -51,10 +45,6 @@ containers = [
   "live-results",
   "upstream-tests",
   "upstream-tests/logs",
-  "deb-packages",
-  "deb-packages/locks",
-  "deb-packages/results",
-  "deb-packages/outputs",
   "standalone",
   "standalone/results",
 ]

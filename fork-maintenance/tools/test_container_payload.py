@@ -71,6 +71,25 @@ class ContainerPayloadTests(unittest.TestCase):
             ):
                 container_payload.archive_path(value)
 
+    def test_a_member_cannot_replace_the_parent_of_an_earlier_one(self) -> None:
+        (self.root / "file").write_text("x", encoding="utf-8")
+        os.symlink("elsewhere", self.root / "link")
+        for name in ("file", "link"):
+            entries = [container_payload.PayloadEntry(self.root / "file", PurePosixPath("a/b/c")),
+                       container_payload.PayloadEntry(self.root / name, PurePosixPath("a/b"))]
+            with self.subTest(name=name), self.assertRaisesRegex(container_payload.PayloadError, "owns an existing"):
+                container_payload.write_archive(io.BytesIO(), entries)
+        stream = io.BytesIO()
+        with tarfile.open(fileobj=stream, mode="w") as archive:
+            archive.addfile(tarfile.TarInfo("a/b/c"))
+            link = tarfile.TarInfo("a/b")
+            link.type = tarfile.SYMTYPE
+            link.linkname = "elsewhere"
+            archive.addfile(link)
+        with self.assertRaisesRegex(container_payload.PayloadError, "owns an existing"):
+            container_payload.extract_archive(io.BytesIO(stream.getvalue()), self.root / "output")
+        self.assertFalse((self.root / "output").exists())
+
     def test_rejects_symlink_parent_and_special_files(self) -> None:
         stream = io.BytesIO()
         with tarfile.open(fileobj=stream, mode="w") as archive:

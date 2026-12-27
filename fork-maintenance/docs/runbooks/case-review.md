@@ -547,8 +547,8 @@ upstream refresh.
 - A change of the harness which a run needs, for example to force an order of
   events, is uncommitted control work. Name it in the record; at the exit take
   it back, or make it a proposal.
-- Only the focused tests and the live profiles of this case run, with the DEB
-  builds which the profile needs; no full legs. When the case names no profile
+- Only the focused tests and the live profiles of this case run, with the
+  standalone builds which the profile needs; no full legs. When the case names no profile
   and none follows from the code it changes, one walk over the live set without
   the case is the ablation. This is not a partial-stack run: the stack is
   changed in `develop` first, and every run then uses `STACK=develop` on both

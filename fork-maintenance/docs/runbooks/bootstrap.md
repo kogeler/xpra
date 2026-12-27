@@ -304,7 +304,7 @@ named build sequence above. Never use this route for an unexplained or broader
 provenance mismatch.
 
 This standalone upstream-test image lifecycle is the only image build that uses
-`IMAGE_RUN`. Live and DEB runners build or reuse their images inside the parent
+`IMAGE_RUN`. Live and standalone runners build or reuse their images inside the parent
 job and own them through that job's `RUN`.
 
 To exercise the image-build lifecycle without replacing the normal input-keyed

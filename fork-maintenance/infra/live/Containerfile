@@ -1,122 +1,30 @@
-FROM docker.io/library/ubuntu:26.04 AS xpra-source-base
+# Both executables run on either side. The runner passes the system of each one.
+ARG SERVER_SYSTEM=docker.io/library/ubuntu:26.04
+ARG CLIENT_SYSTEM=docker.io/library/debian:13-slim
 
-ARG DEBIAN_FRONTEND=noninteractive
-ARG XPRA_COMMIT
-ARG XPRA_SELECTION
-
-RUN apt-get update \
-    && apt-get install --yes --no-install-recommends \
-        ca-certificates \
-        git \
-    && rm -rf /var/lib/apt/lists/*
-
-COPY source /src/xpra
-COPY patches /tmp/xpra-fork-maintenance-patches
-
-WORKDIR /src/xpra
-
-RUN test -n "$XPRA_COMMIT" \
-    && test "$XPRA_SELECTION" = stacks/develop \
-    && test -f xpra/src_info.py \
-    && while IFS= read -r patch_name; do \
-           test -z "$patch_name" && continue; \
-           case "$patch_name" in \#*) continue ;; esac; \
-           test -f "/tmp/xpra-fork-maintenance-patches/$patch_name"; \
-           git apply --reverse --check --whitespace=error-all "/tmp/xpra-fork-maintenance-patches/$patch_name"; \
-       done < /tmp/xpra-fork-maintenance-patches/already-present \
-    && while IFS= read -r patch_name; do \
-           test -z "$patch_name" && continue; \
-           case "$patch_name" in \#*) continue ;; esac; \
-           test -f "/tmp/xpra-fork-maintenance-patches/$patch_name"; \
-           git apply --check --whitespace=error-all "/tmp/xpra-fork-maintenance-patches/$patch_name"; \
-           git apply --whitespace=error-all "/tmp/xpra-fork-maintenance-patches/$patch_name"; \
-       done < /tmp/xpra-fork-maintenance-patches/series
-
-# Transport artifacts stay private on the host. The builder's public source
-# copy must regain read/traverse permissions before install_data preserves them
-# in resources consumed by the unprivileged runtime user. Keep executable bits.
-RUN chmod -R go+rX /src/xpra
-
-
-FROM xpra-source-base AS xpra-source
-
-
-FROM docker.io/library/ubuntu:26.04 AS server-build
+FROM ${SERVER_SYSTEM} AS server-build
 
 ARG DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
         build-essential \
-        cython3 \
+        ca-certificates \
         git \
-        libcairo2-dev \
         libdrm-dev \
         libgl-dev \
-        libgtk-3-dev \
-        liblz4-dev \
-        libpixman-1-dev \
-        libseccomp-dev \
         libva-dev \
         libwayland-dev \
-        libwlroots-0.19-dev \
         libx11-dev \
-        libxcomposite-dev \
-        libxdamage-dev \
+        libx11-xcb-dev \
+        libxcb-dri3-dev \
+        libxext-dev \
         libxfixes-dev \
-        libxkbcommon-dev \
-        libxkbfile-dev \
-        libxpresent-dev \
-        libxres-dev \
-        libxtst-dev \
-        libyuv-dev \
         pkgconf \
-        python-gi-dev \
-        python3-cairo-dev \
-        python3-dev \
-        python3-setuptools \
+        python3 \
         wayland-protocols \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=xpra-source /src/xpra /src/xpra
-
-WORKDIR /src/xpra
-
-COPY packages/server /tmp/xpra-debs
-COPY package_runtime.py /opt/xpra-fork-maintenance/package_runtime.py
-RUN apt-get update \
-    && python3 /opt/xpra-fork-maintenance/package_runtime.py install --directory /tmp/xpra-debs --role server
-
-RUN package_dir=/usr/lib/python3/dist-packages \
-    && test -n "$package_dir" \
-    && PYTHONPATH="$package_dir:/src/xpra/tests/unittests" \
-       python3 tests/unittests/unit/codecs/argb_test.py \
-    && PYTHONPATH="$package_dir:/src/xpra/tests/unittests" \
-       python3 tests/unittests/unit/codecs/rgb_transform_test.py \
-    && PYTHONPATH="$package_dir:/src/xpra/tests/unittests" \
-       python3 tests/unittests/unit/wayland/window_test.py \
-    && if grep -q 'test_libyuv_RGBX_to_NV12' \
-         tests/unittests/unit/codecs/csc_colorspace_test.py; then \
-           PYTHONPATH="$package_dir:/src/xpra/tests/unittests" \
-             python3 tests/unittests/unit/codecs/csc_colorspace_test.py \
-               Test_CSC_Colorspace.test_libyuv_RGBX_to_NV12; \
-       fi \
-    && if test -f tests/unittests/unit/server/window/video_compress_test.py; then \
-           PYTHONPATH="$package_dir:/src/xpra/tests/unittests" \
-             python3 tests/unittests/unit/server/window/video_compress_test.py; \
-       fi \
-    && if test -f tests/unittests/unit/server/window/strict_video_modes_test.py; then \
-           PYTHONPATH="$package_dir:/src/xpra/tests/unittests" \
-             python3 tests/unittests/unit/server/window/strict_video_modes_test.py; \
-       fi \
-    && if grep -q 'test_reinit_encodings_log_format' \
-         tests/unittests/unit/server/subsystem/encoding_test.py; then \
-           PYTHONPATH="$package_dir:/src/xpra/tests/unittests" \
-             python3 tests/unittests/unit/server/subsystem/encoding_test.py \
-               EncodingMixinTest.test_reinit_encodings_log_format; \
-       fi
-
-# Fixture-only edits retain the preceding Xpra build and native-check layers.
 COPY empty_damage_fixture.c /tmp/xpra-empty-damage-fixture.c
 COPY subsurface_fixture.c /tmp/xpra-subsurface-fixture.c
 
@@ -151,7 +59,7 @@ RUN apt-get update \
     && python3 /tmp/xpra-libva-trace/build_libva_trace.py build
 
 
-FROM docker.io/library/ubuntu:26.04 AS server
+FROM ${SERVER_SYSTEM} AS server
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -162,7 +70,6 @@ RUN apt-get update \
         glmark2-wayland \
         iproute2 \
         libasound2t64 \
-        libcairo2 \
         libdrm2 \
         libegl1 \
         libfontconfig1 \
@@ -172,7 +79,6 @@ RUN apt-get update \
         libgl1-mesa-dri \
         libgtk-3-0t64 \
         liblz4-1 \
-        libpixman-1-0 \
         libstdc++6 \
         libva-drm2 \
         libva2 \
@@ -181,32 +87,21 @@ RUN apt-get update \
         libwayland-cursor0 \
         libwayland-egl1 \
         libwayland-server0 \
-        libwlroots-0.19 \
         libx11-6 \
-        libxcomposite1 \
-        libxdamage1 \
         libxfixes3 \
         libxkbcommon0 \
-        libxkbfile1 \
-        libxpresent1 \
-        libxres1 \
-        libxtst6 \
-        libyuv0 \
         mesa-utils \
         mesa-va-drivers \
         mesa-vulkan-drivers \
         procps \
         python3 \
-        python3-cairo \
+        libpam-systemd \
+        systemd \
         python3-dbus \
         python3-gi \
         python3-gi-cairo \
-        python3-netifaces \
-        python3-opengl \
         python3-pil \
         python3-pygame \
-        python3-seccomp \
-        python3-setuptools \
         vainfo \
         vulkan-tools \
         xdg-desktop-portal \
@@ -215,10 +110,16 @@ RUN apt-get update \
 
 # Only fixtures cross from the build stage, never an Xpra install tree.
 COPY --from=server-build /opt/xpra-install/usr/local/bin/ /usr/local/bin/
-COPY packages/server /tmp/xpra-debs
-COPY package_runtime.py /opt/xpra-fork-maintenance/package_runtime.py
+# Only the documented packages, and none of Xpra: the user brings that in one file.
+# AppArmor of an Ubuntu 26.04 host applies its profile of `hostname` to the one in a rootless container as well,
+# where it cannot load its libraries, and the installation of ssl-cert (for cups) needs it.
+COPY packages/server/apt-packages.txt /tmp/apt-packages.txt
+RUN printf '#!/bin/sh\ncat /etc/hostname\n' > /usr/local/bin/hostname && chmod 0755 /usr/local/bin/hostname \
+    && dpkg-divert --quiet --local --rename --add /usr/bin/hostname && ln -s /usr/local/bin/hostname /usr/bin/hostname
 RUN apt-get update \
-    && python3 /opt/xpra-fork-maintenance/package_runtime.py install --directory /tmp/xpra-debs --role server
+    && apt-get install --yes --no-install-recommends $(cat /tmp/apt-packages.txt) \
+    && ! dpkg -l | grep xpra
+COPY package_runtime.py /opt/xpra-fork-maintenance/package_runtime.py
 COPY --from=server-build /opt/libva-trace-install/ /
 COPY peer_processes.py /opt/xpra-fork-maintenance/peer_processes.py
 COPY ssh_fixture.py /opt/xpra-fork-maintenance/ssh_fixture.py
@@ -247,7 +148,6 @@ RUN chmod 0644 /opt/xpra-fork-maintenance/package_runtime.py \
     /etc/systemd/system/xpra-live-user-manager.service \
     && apt-get install --yes --no-install-recommends openssh-server \
     && install -d -m 0755 /run/sshd \
-    && test -d /usr/share/xpra/css \
     && python3 /opt/xpra-fork-maintenance/build_libva_trace.py verify \
     && chmod 0644 /opt/xpra-fork-maintenance/clipboard_fixture_common.py \
     && chmod 0644 /opt/xpra-fork-maintenance/interaction_fixture.py \
@@ -260,25 +160,21 @@ RUN chmod 0644 /opt/xpra-fork-maintenance/package_runtime.py \
     && chmod 0755 /opt/xpra-fork-maintenance/start_wayland_subsurface_fixture.sh \
     && chmod 0755 /opt/xpra-fork-maintenance/start_zed.sh \
     && chmod 0755 /opt/xpra-fork-maintenance/container_payload.py \
-    && xpra --version \
-    && python3 -c 'from xpra.codecs.libva import decoder, encoder' \
-    && python3 -c 'from xpra.seccomp import _native' \
-    && python3 -c 'from xpra.codecs.libyuv import converter' \
-    && python3 -c 'from xpra.clipboard import core' \
-    && python3 -c 'from xpra.wayland.server.clipboard import WaylandClipboard' \
-    && python3 -c 'from xpra.wayland.server import compositor' \
     && test -x /usr/local/bin/xpra-empty-damage-fixture \
     && test -x /usr/local/bin/xpra-subsurface-fixture
 
 RUN useradd --create-home --uid 1001 --shell /bin/bash lab \
     && install -d -o lab -g lab -m 0700 /artifacts /run/user/1001
 
-ENV XDG_RUNTIME_DIR=/run/user/1001
+ENV XDG_RUNTIME_DIR=/run/user/1001 PATH=/home/lab/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
 USER lab
 WORKDIR /home/lab
+
+COPY --chown=lab:lab packages/server /tmp/xpra-package
+RUN python3 /opt/xpra-fork-maintenance/package_runtime.py install --directory /tmp/xpra-package --role server
 
 RUN test -r /opt/xpra-fork-maintenance/interaction_fixture.py \
     && python3 -c 'from gi.repository import Gio' \
@@ -286,8 +182,6 @@ RUN test -r /opt/xpra-fork-maintenance/interaction_fixture.py \
     && test -x /usr/libexec/xdg-desktop-portal-gtk \
     && test -x /usr/lib/systemd/systemd \
     && python3 -c "open('/opt/xpra-fork-maintenance/interaction_fixture.py', 'rb').read(1)" \
-    && test -r /usr/share/xpra/css/10_header_bar.css \
-    && test -r /usr/share/xpra/icons/xpra.png \
     && python3 /opt/xpra-fork-maintenance/package_runtime.py verify \
     && test -r /opt/xpra-fork-maintenance/wayland_keyboard_fixture.py \
     && test -r /opt/xpra-fork-maintenance/program_fixture.py \
@@ -301,59 +195,30 @@ RUN test -r /opt/xpra-fork-maintenance/interaction_fixture.py \
 CMD ["sleep", "infinity"]
 
 
-FROM docker.io/library/debian:13-slim AS client-build
+FROM ${CLIENT_SYSTEM} AS client-build
 
 ARG DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
         build-essential \
-        cython3 \
+        ca-certificates \
         git \
-        libcairo2-dev \
         libdrm-dev \
         libgl-dev \
-        libgtk-3-dev \
-        liblz4-dev \
-        libpixman-1-dev \
-        libseccomp-dev \
         libva-dev \
         libwayland-dev \
         libx11-dev \
-        libxcomposite-dev \
-        libxdamage-dev \
+        libx11-xcb-dev \
+        libxcb-dri3-dev \
+        libxext-dev \
         libxfixes-dev \
-        libxkbcommon-dev \
-        libxkbfile-dev \
-        libxpresent-dev \
-        libxres-dev \
         libxtst-dev \
-        libyuv-dev \
         pkgconf \
-        python-gi-dev \
-        python3-cairo-dev \
-        python3-dev \
-        python3-setuptools \
+        python3 \
         wayland-protocols \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=xpra-source /src/xpra /src/xpra
-
-WORKDIR /src/xpra
-
-COPY packages/client /tmp/xpra-debs
-COPY package_runtime.py /opt/xpra-fork-maintenance/package_runtime.py
-RUN apt-get update \
-    && python3 /opt/xpra-fork-maintenance/package_runtime.py install --directory /tmp/xpra-debs --role client
-
-RUN package_dir=/usr/lib/python3/dist-packages \
-    && test -n "$package_dir" \
-    && PYTHONPATH="$package_dir:/src/xpra/tests/unittests" \
-       python3 tests/unittests/unit/codecs/argb_test.py \
-    && PYTHONPATH="$package_dir:/src/xpra/tests/unittests" \
-       python3 tests/unittests/unit/codecs/rgb_transform_test.py
-
-# Keep client fixture inputs downstream of the unchanged Xpra native checks.
 COPY xkb_xtest_driver.c /tmp/xpra-xkb-xtest-driver.c
 
 RUN install -d /opt/xpra-install/usr/local/bin \
@@ -381,7 +246,7 @@ RUN apt-get update \
     && python3 /tmp/xpra-libva-trace/build_libva_trace.py build
 
 
-FROM docker.io/library/debian:13-slim AS client
+FROM ${CLIENT_SYSTEM} AS client
 
 ARG DEBIAN_FRONTEND=noninteractive
 ARG XPRA_SELECTION
@@ -392,7 +257,6 @@ RUN apt-get update \
         gir1.2-gtk-3.0 \
         grim \
         iproute2 \
-        libcairo2 \
         libdrm2 \
         libegl1 \
         libgbm1 \
@@ -401,22 +265,14 @@ RUN apt-get update \
         libglx-mesa0 \
         libgtk-3-0t64 \
         liblz4-1 \
-        libpixman-1-0 \
         libstdc++6 \
         libva-drm2 \
         libva2 \
         libvulkan1 \
         libwayland-client0 \
         libx11-6 \
-        libxcomposite1 \
-        libxdamage1 \
         libxfixes3 \
         libxkbcommon0 \
-        libxkbfile1 \
-        libxpresent1 \
-        libxres1 \
-        libxtst6 \
-        libyuv0 \
         mesa-utils \
         mesa-va-drivers \
         mesa-vulkan-drivers \
@@ -424,20 +280,15 @@ RUN apt-get update \
         picom \
         procps \
         python3 \
-        python3-cairo \
-        python3-dbus \
         python3-gi \
         python3-gi-cairo \
-        python3-netifaces \
-        python3-opengl \
         python3-pil \
-        python3-seccomp \
-        python3-setuptools \
         socat \
         strace \
         sway \
         vainfo \
         vulkan-tools \
+        wtype \
         x11-apps \
         x11-utils \
         x11-xserver-utils \
@@ -450,10 +301,16 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=client-build /opt/xpra-install/usr/local/bin/ /usr/local/bin/
-COPY packages/client /tmp/xpra-debs
-COPY package_runtime.py /opt/xpra-fork-maintenance/package_runtime.py
+# Only the documented packages, and none of Xpra: the user brings that in one file.
+# AppArmor of an Ubuntu 26.04 host applies its profile of `hostname` to the one in a rootless container as well,
+# where it cannot load its libraries, and the installation of ssl-cert (for cups) needs it.
+COPY packages/client/apt-packages.txt /tmp/apt-packages.txt
+RUN printf '#!/bin/sh\ncat /etc/hostname\n' > /usr/local/bin/hostname && chmod 0755 /usr/local/bin/hostname \
+    && dpkg-divert --quiet --local --rename --add /usr/bin/hostname && ln -s /usr/local/bin/hostname /usr/bin/hostname
 RUN apt-get update \
-    && python3 /opt/xpra-fork-maintenance/package_runtime.py install --directory /tmp/xpra-debs --role client
+    && apt-get install --yes --no-install-recommends $(cat /tmp/apt-packages.txt) \
+    && ! dpkg -l | grep xpra
+COPY package_runtime.py /opt/xpra-fork-maintenance/package_runtime.py
 COPY --from=client-build /opt/libva-trace-install/ /
 COPY peer_processes.py /opt/xpra-fork-maintenance/peer_processes.py
 COPY ssh_fixture.py /opt/xpra-fork-maintenance/ssh_fixture.py
@@ -472,7 +329,6 @@ RUN chmod 0644 /opt/xpra-fork-maintenance/package_runtime.py \
     && apt-get install --yes --no-install-recommends openssh-client \
     && chmod 0644 /opt/xpra-fork-maintenance/shutdown_fixture.py \
     && chmod 0644 /opt/xpra-fork-maintenance/churn_fixture.py \
-    && test -d /usr/share/xpra/css \
     && python3 /opt/xpra-fork-maintenance/build_libva_trace.py verify \
     && chmod 0644 /opt/xpra-fork-maintenance/clipboard_fixture_common.py \
     && chmod 0755 /opt/xpra-fork-maintenance/container_payload.py \
@@ -480,31 +336,28 @@ RUN chmod 0644 /opt/xpra-fork-maintenance/package_runtime.py \
     && chmod 0644 /opt/xpra-fork-maintenance/program_fixture.py \
     && chmod 0644 /opt/xpra-fork-maintenance/libva_seccomp_probe.py \
     && chmod 0644 /opt/xpra-fork-maintenance/decoder_loss_fixture.py \
-    && xpra --version \
-    && python3 -c 'from xpra.codecs.libva import decoder, encoder' \
-    && python3 -c 'from xpra.seccomp import _native' \
-    && python3 -c 'from xpra.codecs.libyuv import converter' \
-    && python3 -c 'from xpra.clipboard import core' \
-    && test "$XPRA_SELECTION" = stacks/develop \
-    && XPRA_RESOURCES_DIR=/usr/share/xpra \
-            xvfb-run --auto-servernum python3 -c \
-            'from xpra.client.gtk3 import client_base; from xpra.os_util import gi_import; from xpra.x11 import error; from xpra.x11.gtk import bindings, display_source, gtk_get_pywindow; from xpra.x11.selection.clipboard import X11Clipboard; assert error.Xenter == gi_import("Gdk").error_trap_push; helper = X11Clipboard(lambda *packet: None, **{"can-send": False, "can-receive": False, "clipboards.local": ("CLIPBOARD",)}); assert helper.gtk_filter; assert helper.gtk_event_window.get_xid() == helper.event_window_xid; assert gtk_get_pywindow(helper.event_window_xid).get_xid() == helper.event_window_xid; helper.cleanup()' \
     && test -x /usr/local/bin/xpra-xkb-xtest-driver \
     && test -x /usr/local/bin/xpra-virtual-pointer-device
 
 RUN useradd --create-home --uid 1001 --shell /bin/bash lab \
     && install -d -o lab -g lab -m 0700 /artifacts /run/user/1001
 
-ENV XDG_RUNTIME_DIR=/run/user/1001
+ENV XDG_RUNTIME_DIR=/run/user/1001 PATH=/home/lab/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
 USER lab
 WORKDIR /home/lab
 
-RUN test -r /usr/share/xpra/css/10_header_bar.css \
-    && test -r /usr/share/xpra/icons/xpra.png \
-    && python3 /opt/xpra-fork-maintenance/package_runtime.py verify \
+COPY --chown=lab:lab packages/client /tmp/xpra-package
+RUN python3 /opt/xpra-fork-maintenance/package_runtime.py install --directory /tmp/xpra-package --role client
+
+RUN test "$XPRA_SELECTION" = stacks/develop \
+    && XPRA_RESOURCES_DIR=/home/lab/xpra-tree/share/xpra \
+            xvfb-run --auto-servernum /home/lab/xpra-tree/python/bin/python3.14 -c \
+            'from xpra.client.gtk3 import client_base; from xpra.os_util import gi_import; from xpra.x11 import error; from xpra.x11.gtk import bindings, display_source, gtk_get_pywindow; from xpra.x11.selection.clipboard import X11Clipboard; assert error.Xenter == gi_import("Gdk").error_trap_push; helper = X11Clipboard(lambda *packet: None, **{"can-send": False, "can-receive": False, "clipboards.local": ("CLIPBOARD",)}); assert helper.gtk_filter; assert helper.gtk_event_window.get_xid() == helper.event_window_xid; assert gtk_get_pywindow(helper.event_window_xid).get_xid() == helper.event_window_xid; helper.cleanup()'
+
+RUN python3 /opt/xpra-fork-maintenance/package_runtime.py verify \
     && test -r /opt/xpra-fork-maintenance/libva_seccomp_probe.py
 
 CMD ["sleep", "infinity"]

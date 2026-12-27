@@ -59,7 +59,6 @@ binds every change of a case, also a small one made during testing.
 - `infra/upstream-tests/`: embedded-source container test runner, including its
   current image-bound `neutral/` regressions independent of case lifetime;
 - `infra/live/`: direct-transport and physical-GPU runner;
-- `infra/deb-packages/`: branch-agnostic Ubuntu/Debian package runner;
 - `infra/standalone/`: Xpra as one executable file for Ubuntu and Debian, and
   its checks on clean systems; rules in
   [`docs/runbooks/standalone.md`](docs/runbooks/standalone.md);
@@ -76,7 +75,7 @@ binds every change of a case, also a small one made during testing.
 
 The only active GitHub workflows are `../.github/workflows/develop.yml`,
 `../.github/workflows/master-sync.yml`, and
-`../.github/workflows/deb-packages.yml`. Canonical upstream workflows are
+`../.github/workflows/standalone-release.yml`. Canonical upstream workflows are
 byte-identical disabled renames below `../.github/upstream-workflows/`; they are
 not editable fork templates or historical runner snapshots.
 
@@ -122,7 +121,7 @@ before implementing. The older optional `PRIMARY_CASE=<slug>` spelling affects
 only starting order, never review depth or scope. All initial
 review-driven adaptations, removals and regression migrations must be complete
 and re-reviewed before any runtime validation, including clean controls and
-quarantine. The control plane, both package builds, and complete test/live
+quarantine. The control plane, both standalone builds, and complete test/live
 ladder remain in scope after that gate. The runbook derives its own
 unique cycle identifier and self-corrects any in-scope procedural or harness
 defect without restarting expensive evidence whose frozen semantic inputs are
@@ -294,7 +293,7 @@ exercised inputs or missing coverage. Do not rebuild or repeat acceptance merely
 because history, selection serialization or cache identities changed; apply the
 canonical equivalence proof and retain the original evidence.
 Apply its single [runtime acceptance rule](docs/runbooks/validation.md#runtime-acceptance-represents-the-shipped-product)
-for package/runtime fidelity and fail-closed diagnostic/transition oracles;
+for runtime fidelity and fail-closed diagnostic/transition oracles;
 this guide does not define a second harness-design policy.
 
 Keep full-suite, package and complete-profile obligations separate from that
@@ -364,9 +363,10 @@ render-node descriptor, AMD Mesa/Radeon mapping, non-software renderer metadata,
 and changing nonuniform forwarded frames. The Vulkan and OpenGL primary gates
 are independent positive proofs.
 
-The exact complete-stack live suite has ten profiles: Zed RGB, adaptive-alpha
+The exact complete-stack live suite has eleven profiles: Zed RGB, adaptive-alpha
 Zed H.264, RGB detach, RGB transport loss, keymap input, Vulkan hardware,
-OpenGL hardware, X11 clipboard, Wayland subsurface composition and ordinary
+OpenGL hardware, the same with the server on Debian 13 and the client on
+Ubuntu 26.04, X11 clipboard, Wayland subsurface composition and ordinary
 Wayland programs. Every live
 test MUST run the entire current `stacks/develop` on both endpoints.
 Developing or running case-only, partial-stack or clean-endpoint live tests
@@ -376,7 +376,7 @@ is forbidden. For every case validation follow the live loop of
 (`live-all ... FROM=<gate>`) to the last gate, then one complete
 `live-all STACK=develop RUN=<prefix>` pass, repeated the same way until a
 complete pass succeeds without a fix; never rerun the whole set to test a fix.
-`live-suite-check` must verify that complete current ten-profile pass.
+`live-suite-check` must verify that complete current eleven-profile pass.
 An already accepted pass with proved equivalent exercised inputs satisfies
 this requirement; metadata-only history repair does not demand another pass.
 Topical fixtures and case `required_gates` metadata do not waive this policy.
@@ -397,86 +397,28 @@ Clean-source and picture-fallback diagnostics cannot publish acceptance; every
 public target is a positive Xpra behavior proof rather than an expected-failure
 result.
 
-DEB builds are a separate branch-agnostic source path. They use `HEAD` and
-enumerate refs whose final component is `master`, require one uniquely latest
-clean merge base, and never fetch, sync, or require a current branch name or
-remote name. Downstream merge commits, product changes outside valid case
-commits, and dirty product paths after that boundary are forbidden. The
-selected master ref is recorded as frozen provenance only. The clean boundary
-receives the frozen case commit diffs of `HEAD`, the complete stack, inside
-the package container; `stacks/develop` is the stack slug, not a checked-out
-branch requirement. Builds are unsigned, force xz Debian members, and validate
-each xz stream with a 256 MiB decoder memory limit. Builder images are cached by their
-complete input digest and verified labels; each package container executes the
-immutable image ID, and each accepted package result binds it. The immutable queue cache
-is `selections/<selection-sha>-<metadata-sha>/{lab,selection.json}`; a package
-owner binds the exact selection-state path, semantic queue digest, and metadata
-digest before its worker starts. It also publishes a retained prelaunch owner
-before creating the local `RUN`. `deb-abort` publishes
-`deb-packages/runs/<RUN>.abort.json` before its first destructive step and
-deletes that transaction only after an exact retry completes; `deb-remove`
-publishes an immutable removal transaction before changing runtime or final
-evidence. Per-image-key locks are retained below
-`deb-packages/locks/images/`; Podman build children inherit them through
-immutable-ID handoff. Deterministic output-validation scratch is marker-bound
-to the exact tar device/inode/size. Named local scratch may be recovered only
-by validation, `deb-remove`, or `deb-abort`; hosted scratch remains in its
-release-attempt staging for review.
-
-The Debian package sequence uses `dh_missing --fail-missing`: every staged
-result must be assigned to one binary package or match the exact reviewed
-`packaging/debian/xpra/not-installed` set. Validation is package-set based, not
-a source-manifest text check. The builder inventories every actual DEB, rejects
-duplicate package identities and overlapping regular payload paths, resolves
-the five required native modules (libva encoder/decoder, libyuv converter and
-JPH encoder/decoder) to exactly one matching amd64 CPython ABI in ordinary
-`xpra-codecs`, then imports them from an extracted private package root. The
-JPH pair must complete a deterministic 32x32 quality-100 lossless RGB roundtrip;
-compare all RGB channels using the decoded stride, ignoring BGRX padding rather
-than claiming alpha preservation. `dpkg-shlibdeps` over all five packaged ELF
-objects must produce dependencies represented by the final `xpra-codecs`
-control data; do not guess distribution-specific OpenJPH library names.
-The host independently parses the returned ar, control, and data archives and
-repeats payload ownership, filename ABI, and declared dependency-name checks.
-Native imports, roundtrip execution and ELF dependency resolution remain
-container-side checks for the supported Ubuntu 26.04 and Debian 13 builds.
-Do not replace this with a test for selected `.files` lines or trust the emitted manifest as package
-content authority.
-
-The builder resolves build dependencies only from the configured target
-Ubuntu or Debian archives. It does not enable the Xpra APT repository from the
-source tree, trust an Xpra repository signing key, or install prebuilt Xpra
-packages; the only Xpra program source is the frozen fork source payload.
-
-Hosted package publication creates its draft through authenticated REST and
-records the immutable release ID directly from that response. It never tries to
-discover a draft through the published-only tag endpoint. Current-tag absence,
-prior-attempt recovery, and malformed-create recovery use a bounded paginated
-release listing and require one unique exact transaction; ambiguous state fails
-closed. After publication, the same listing selects only canonical ordinary DEB
-releases owned by this workflow, orders them by publication time and immutable
-ID, keeps the three newest, and removes every older owned release in exact
-tag-first and recorded-release-ID-last order. Drafts and unrelated or manual
-releases are not retention targets. A retry may resume retention from an exact
-published release left by a failed or cancelled earlier attempt of the same
-hosted run without publishing a duplicate.
+Standalone builds take the committed product of `HEAD`: they locate the clean
+upstream boundary below it, reject merge commits, product changes outside valid
+case commits and dirty product paths, and never fetch or require a branch or
+remote name. The [standalone runbook](docs/runbooks/standalone.md) is the single
+source for what the executable must be, where its inputs are pinned, how it is
+built, checked and compared, and how a release is published.
 
 Durable runtime, build, result, publication, and cache state is rooted at
 repository-level `.artifacts/fork-maintenance/`. It is private, no-clobber, and
 ignored; transient interpreter/tool caches may use another explicitly ignored
 local path. Long container tests use detached Podman containers; standalone
-upstream-test image builds, live runs, and DEB runs use the owned Python process
-supervisor. A test, live, or DEB attempt owns a unique `RUN`; only a standalone
-upstream-test image build owns an `IMAGE_RUN`. Images built within live and DEB
+upstream-test image builds, live runs, and standalone runs use the owned Python process
+supervisor. A test, live, or standalone attempt owns a unique `RUN`; only a standalone
+upstream-test image build owns an `IMAGE_RUN`. Images built within live and standalone
 jobs belong to their parent `RUN`. The lifecycle creates no systemd unit and
 never invokes `systemctl`. Collection validates a real completion record,
 complete log hash, runner provenance, and exact owned-object cleanup. Reports
 and status files remain local even when they are final. Podman objects remain
 outside the filesystem root but are bound by immutable IDs and exact ownership
 labels.
-DEB removal finalizes an immutable status and matching log for both successful
-and failed builds; only a validated successful build also retains its output
-tar. Test, standalone-image, live, and DEB remove transactions remain with
+A failed standalone build keeps its status and log, a successful one its files as
+well. Test, standalone-image and live remove transactions remain with
 those collected results until cycle cleanup.
 
 Every explicit allocating rootless namespace is bounded: `keep-id`, `nomap`,
@@ -492,13 +434,12 @@ Give every run in one work cycle a common lowercase prefix. After the case
 commits and validation are final and reviewed, use `cycle-clean-plan` and pass
 its exact digest to `cycle-clean`. The planner must reject active or unremoved
 runtime state and incomplete evidence. Ordinary cycle cleanup retains shared
-content-verified frozen source bundles and archives, immutable DEB selection
-snapshots, input-keyed build contexts and images, ccache, and virtual
+content-verified frozen source bundles and archives, input-keyed build contexts and images, ccache, and virtual
 environments. Retained source/cache/lifecycle lock files are validated; any
-source, selection, matching DEB validation, DEB abort transaction, or
+source partial, standalone job which was not removed, or
 live-freeze prelaunch/abort transaction/partial blocks cleanup. Plan and
 execution acquire the retained upstream-test lifecycle, upstream image-cache,
-live lifecycle, and DEB terminal locks in that fixed order. Before its first
+live lifecycle, and standalone lifecycle locks in that fixed order. Before its first
 deletion, execution publishes
 the schema-2 `cycle-cleanups/<CYCLE>.remove.json`, binding each directory's
 device, inode, and fingerprint. Directory targets are atomically staged at
@@ -532,7 +473,7 @@ exception explicitly; never silently discard protected state to obtain an
 empty directory.
 
 Keep direct Xpra behavior separate from parent-product
-orchestration. The live runner owns all ten profiles itself: direct-TCP and
+orchestration. The live runner owns all eleven profiles itself: direct-TCP and
 OpenSSH-mux detach and transport loss, RGB, adaptive Wayland H.264, both
 multi-window hardware profiles, keymap input, the full-stack
 X11-to-native-Wayland clipboard gate and Wayland subsurface composition. Do not replace these with foreground one-off commands when
@@ -558,27 +499,23 @@ start first publishes `jobs/live/<RUN>.freeze-prelaunch.json`, then its owned
 input-freeze process. Before discarding its input directories, `live-abort`
 publishes `jobs/live/<RUN>.freeze-abort.json` and atomically moves them to exact
 `live-results/.<RUN>.freeze-abort-{staging,result}` siblings; retry completes
-that transaction. Local DEB start publishes
-`deb-packages/runs/<RUN>.prelaunch.json`; `deb-abort` publishes
-`deb-packages/runs/<RUN>.abort.json` before discarding owned state and removes
-that marker only after an exact retry completes.
+that transaction.
 
 A standalone image start first publishes
 `image-builds/.<IMAGE_RUN>.image-prelaunch.json`; image status/abort handle that
 boundary and normal remove/abort deletes it. Upstream-test and live terminal
-transitions each use one retained subsystem `.lifecycle.lock`; DEB
-start/collect/remove/abort uses retained `deb-packages/locks/terminal.lock`.
+and standalone
+transitions each use one retained subsystem `.lifecycle.lock`.
 Retained upstream foreground payload
-and image-cache locks serialize deterministic staging and mutable-tag handoff;
-retained DEB per-key image locks provide the same handoff guarantee. Their
+and image-cache locks serialize deterministic staging and mutable-tag handoff. Their
 children inherit the open kernel lock. Live start holds its lifecycle lock from
 before freeze through main-owner publication; upstream test start holds both
 lifecycle and image-cache locks through create, start, and payload delivery.
 Create/start inherit only the lifecycle descriptor; the Python starter keeps
 the image-cache descriptor through payload delivery without leaking it to
 Podman's long-lived helpers. Selection and payload streaming inherit the
-lifecycle descriptor. Each collected test, standalone-image, live,
-or DEB remove target publishes its evidence-bound transaction before the first
+lifecycle descriptor. Each collected test, standalone-image
+or live remove target publishes its evidence-bound transaction before the first
 destructive step and reuses it for an idempotent retry after interruption.
 After a live main owner is gone, its exact schema-1 removal transaction alone
 authorizes read-only inspection: `live-status` validates it and reports
@@ -609,29 +546,13 @@ push-triggered, wrong-ref, wrong-repository, or wrong-workflow execution and may
 only perform an exact non-forced fast-forward of fork `master`; it never updates
 local refs or rebases, merges, commits, signs, or publishes `develop`.
 
-The thin `deb-packages.yml` workflow is manual-only, checks out the dispatched
-branch or tag revision without hard-coding its name, pins checkout to the
-reviewed full SHA with full history and no persisted credentials, uses a
-six-hour timeout, and invokes only
-`make -C fork-maintenance ci-deb-release`. Its job-scoped `contents: write`
-permission may stage one draft with `prerelease=false`, upload and verify the
-validated Ubuntu 26.04 and Debian 13 tar assets, publish an ordinary release
-whose title is exactly the Debian version, publish its unique transaction tag
-at the checkout SHA, and bind the immutable release ID. Automatic dbgsym
-generation is disabled and either side of the container boundary rejects a
-debug-symbol package. Failed publication may delete only that just-created
-release and its exact tag while the tag still points at the checkout SHA: it
-deletes and verifies the tag first, then deletes and verifies the immutable
-release ID last. All source selection, Podman builds, packaging, validation,
-and publication preflight remain behind Make/Python. A rerun may apply the same
-tag-first/release-last rollback only to an exact orphan draft from an earlier
-failed attempt of the same hosted run. After successful publication it keeps
-the three newest canonical owned DEB releases and removes older owned releases
-in the same tag-first/release-ID-last order. A rerun may instead resume that
-retention from an exact published release left by a failed or cancelled prior
-attempt; unrelated or manual releases, drafts outside exact orphan recovery,
-tag-only state, and ambiguous state remain untouched. Agent dispatch requires
-a separate explicit operator publication request.
+The thin `standalone-release.yml` workflow is manual-only, checks out the
+dispatched revision with full history and no persisted credentials, pins
+checkout to the reviewed full SHA, uses a six-hour timeout and job-scoped
+`contents: write`, and invokes only
+`make -C fork-maintenance ci-standalone-release`. What that target may create and
+delete is defined in the [runbook](docs/runbooks/standalone.md#publish). Agent
+dispatch requires a separate explicit operator publication request.
 
 Every container build context, source tree, patch selection, application input,
 and returned artifact uses `tools/container_payload.py` over stdin/stdout. Do
@@ -654,8 +575,8 @@ Do not invoke `ci-layout-check` from the hosted develop test entry point. It is
 an explicit publication audit; GitHub workflow selection must not become
 a self-referential prerequisite for running the upstream tests.
 
-The hosted test and package targets may use foreground containers because the
-GitHub job owns the outer lifecycle and log. Local test, live, and package work
+The hosted test and release targets may use foreground containers because the
+GitHub job owns the outer lifecycle and log. Local test, live, and standalone work
 continues to use the named Make lifecycles; a CI run does not replace physical
 live gates or their local evidence.
 
@@ -669,7 +590,7 @@ candidate before final acceptance, not after each documentation or two-line edit
 
 A refresh proven by exact applied-tree comparison to have an empty diff, or
 change only comments, copyright notices, or documentation does not rerun
-unchanged Xpra focused, native, full, package or live jobs. Complete live coverage
+unchanged Xpra focused, native, full, standalone or live jobs. Complete live coverage
 is still required; an already accepted equivalent pass satisfies it.
 The embedded source, paths, modes, executable data, configuration, test
 assertions, and runner behavior must all be unchanged. Run `case-check`,
@@ -680,7 +601,7 @@ refresh on an unchanged embedded source. It never applies after
 `develop-rebase`: a changed base requires every clean quarantine,
 fork-control, tests-only clean control or documented no-test semantic
 substitute, patched focused/native gate, durable package boundary on the
-resulting stack, full-matrix leg and all ten positive live gates with the
+resulting stack, full-matrix leg and all eleven positive live gates with the
 complete stack selection even if no case commit needed modification.
 That is the final new-base acceptance set, not a per-edit development sequence.
 
@@ -698,19 +619,10 @@ targets `develop-squash`, `case-drop`, and `develop-rebase` only fold, drop, or
 replay existing local commits of `develop` in the checkout, unsigned. The first
 two carry uncommitted control work with `--autostash`; `develop-rebase`
 refuses any uncommitted change. The hosted-only
-`ci-master-sync` target may fast-forward fork `master`; `ci-deb-release` may
-create its unique draft, ordinary release with the exact version title, tag,
-and two assets and may perform only its exact just-created
-tag-first/release-last rollback while the tag still targets the dispatched
-checkout. A retry may also apply that ordered rollback only to the exact
-draft/tag left by an earlier failed attempt of the same hosted workflow run
-after validating its Actions attempt and embedded transaction; published,
-tag-only, or ambiguous state is otherwise preserved. On successful package
-publication it may additionally keep the three newest canonical owned DEB
-releases and delete older owned releases in exact tag-first/release-ID-last
-order; an exact published release from a failed or cancelled earlier attempt
-may resume only this retention. Agent dispatch of either workflow requires
-separate explicit operator instructions.
+`ci-master-sync` target may fast-forward fork `master`; `ci-standalone-release`
+may create its own draft, release, tag and files, take that release back after a
+failure, and delete its own releases beyond the newest three. Agent dispatch of
+either workflow requires separate explicit operator instructions.
 
 Case commits are the storage of case work: the agent creates, fixes up,
 squashes, drops, splits, and rebases them itself, always unsigned, as part of

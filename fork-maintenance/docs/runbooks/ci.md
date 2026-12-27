@@ -5,7 +5,7 @@
 GitHub Actions is only a hosted launcher for the tracked container automation.
 The executable workflows are `.github/workflows/develop.yml`,
 `.github/workflows/master-sync.yml`, and
-`.github/workflows/deb-packages.yml`. The develop workflow runs only for pushes
+`.github/workflows/standalone-release.yml`. The develop workflow runs only for pushes
 to `develop` on `ubuntu-26.04` with a six-hour job timeout. Its fixed matrix
 contains `full`, `full-cython`, and `full-no-compat`. Each matrix job checks out
 full history without persisting credentials, exports its leg as
@@ -31,35 +31,16 @@ hours or by operator dispatch and calls only
 manual launch are documented in [`master-sync.md`](master-sync.md). It does
 not run tests or change `develop`.
 
-The package workflow is manual-only with a six-hour job timeout. It checks out
-the full history of the branch or tag revision selected by the operator without
-hard-coding its name or persisting credentials, and calls only:
+The release workflow is manual-only with a six-hour job timeout. It checks out the
+full history of the branch or tag revision selected by the operator without
+persisting credentials, and calls only:
 
 ```bash
-make -C fork-maintenance ci-deb-release
+make -C fork-maintenance ci-standalone-release
 ```
 
-That Make/Python path locates the clean source boundary from `HEAD` and refs
-whose final component is `master`; it never fetches, syncs, or depends on a
-current branch or remote name. It builds Ubuntu 26.04 and Debian 13 DEB tars
-through the common mount-free Podman transport from one frozen selection
-snapshot and one frozen source snapshot, validates both, stages and verifies
-one draft with `prerelease=false`, then publishes an ordinary release whose
-displayed title is exactly the Debian version while its unique transaction tag
-targets the dispatched checkout. Before a retried attempt publishes, it may
-remove only an exact draft and unchanged tag left by an earlier failed attempt
-of that same hosted run, after validating the Actions record and embedded
-release transaction. Recovery deletes and verifies the tag first, then deletes
-and verifies the immutable release ID last. Draft creation records that ID from
-the authenticated REST create response; absence and exact orphan recovery use
-bounded pagination of the release collection, never the published-only tag
-lookup. After successful publication, the same listing keeps the three newest
-canonical ordinary DEB releases and deletes every older owned release in exact
-tag-first/release-ID-last order. A retry may resume retention from an exact
-published release left by a failed or cancelled prior attempt without creating
-a duplicate. Drafts and unrelated or manual releases are excluded; tag-only,
-duplicate, changed, or ambiguous state fails closed and is preserved. See
-[`deb-packages.md`](deb-packages.md).
+That target builds and checks both executables and publishes them. What it may
+create and delete is defined in the [standalone runbook](standalone.md#publish).
 
 The hosted develop test entry point does not call `ci-layout-check`. GitHub has
 already selected this workflow, so the publication audit must never prevent the
@@ -120,7 +101,7 @@ During every explicit upstream-refresh rebase:
 2. relocate every newly added upstream `.yml` or `.yaml` workflow;
 3. remove a disabled file only when the newly selected source no longer contains its
    source;
-4. leave only `develop.yml`, `master-sync.yml`, and `deb-packages.yml` in the
+4. leave only `develop.yml`, `master-sync.yml`, and `standalone-release.yml` in the
    executable directory;
 5. run:
 
@@ -174,11 +155,9 @@ image. For ordinary case acceptance use the named `test-start`/`test-wait`
 lifecycle from [`upstream-tests.md`](upstream-tests.md); the CI foreground
 target is not durable local evidence.
 
-Do not invoke `ci-deb-release` as local reproduction: a successful call creates
-a remote tag and ordinary GitHub release and may delete older exact owned DEB
-releases under the three-release retention policy. A failed publication may
-exercise its exact tag-first/release-last rollback. Reproduce each distribution
-with the named `deb-start` / `deb-wait` / `deb-remove` lifecycle instead.
+Do not invoke `ci-standalone-release` as local reproduction: it publishes, and it
+refuses to run outside of its workflow. Reproduce a build or a check with the
+named `standalone-start` and `standalone-check` jobs instead.
 
 ## No live tests
 

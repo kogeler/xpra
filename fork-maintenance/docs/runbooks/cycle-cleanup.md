@@ -38,7 +38,7 @@ Before planning deletion:
    so no product path is dirty and no `fixup!` commit is pending;
 2. review every changed case commit with `case-show`, its manifest, and the
    stack, and pass `case-check` for it and `stack-check STACK=develop`;
-3. collect every upstream-test, image-build, live, and DEB result;
+3. collect every upstream-test, image-build, live, and standalone result;
 4. review failures through their first failed boundary;
 5. complete all clean quarantine reassessment gates for a rebase cycle;
 6. run the exact per-job cleanup target for every collected job;
@@ -52,11 +52,11 @@ The per-job cleanup commands are:
 make -C fork-maintenance test-remove RUN=cycle-run-name
 make -C fork-maintenance live-remove RUN=cycle-run-name
 make -C fork-maintenance test-image-remove IMAGE_RUN=cycle-image-name
-make -C fork-maintenance deb-remove RUN=cycle-package-name
+make -C fork-maintenance standalone-remove RUN=cycle-build-name
 make -C fork-maintenance test-abort RUN=running-or-lost-cycle-run-name
 make -C fork-maintenance live-abort RUN=running-or-lost-cycle-live-name
 make -C fork-maintenance test-image-abort IMAGE_RUN=running-or-lost-cycle-image-name
-make -C fork-maintenance deb-abort RUN=running-or-lost-cycle-package-name
+make -C fork-maintenance standalone-abort RUN=running-or-lost-cycle-build-name
 ```
 
 They validate and remove owned process and Podman state while retaining the
@@ -100,7 +100,7 @@ fingerprint. It also prints `cycle_clean_confirm=<sha256>`.
 The planner is branch-agnostic, supports a detached `HEAD`, and requires no
 named remote. It does not read, switch, or update refs. Planning and confirmed
 execution acquire all retained locks in one fixed order: upstream-test
-lifecycle, upstream image cache, live lifecycle, then DEB terminal. This
+lifecycle, upstream image cache, live lifecycle, then standalone lifecycle. This
 prevents runtime transitions from racing evidence.
 If a cleanup transaction is already pending, only this same `CYCLE` can be
 planned; the command validates and prints its stored plan/digest. Every other
@@ -113,9 +113,7 @@ The planner accepts only:
   sidecars, when present, must agree too);
 - complete, owner-bound live logs, statuses, removal transactions, and result
   trees whose report and log hashes agree;
-- finalized DEB status/log/removal-transaction sets whose owner, paths, and log
-  SHA-256 agree, plus an output tar with its exact digest only when
-  `validation_ok` is true.
+- collected standalone jobs, each one directory below `standalone/results/`.
 
 Current live provenance binds the complete `stacks/develop` selection on both
 endpoints, with identical selection/resolution and context/archive digests.
@@ -168,10 +166,9 @@ Ordinary cycle cleanup deliberately keeps, until the session closes:
 
 - content-verified frozen upstream-test bundles, their validated publication
   lock files, and live source archives;
-- branch-agnostic package source bundles, immutable selection snapshots, and
-  their retained source/selection publication locks;
-- the validated upstream/live subsystem lifecycle locks, upstream foreground
-  payload and image-cache locks, and DEB terminal plus per-image-key locks;
+- the local standalone build;
+- the validated upstream, live and standalone lifecycle locks, and the upstream
+  foreground payload and image-cache locks;
 - input-keyed build contexts and label-verified Podman images;
 - the upstream-test ccache volume;
 - the development environment.
@@ -196,13 +193,8 @@ not treated as a cache.
 
 The development environment `dev-venv/` is also outside cycle ownership.
 
-Hosted `deb-packages/releases/` staging is also outside the local cycle-name
-contract. It is retained for operator review and never removed implicitly by
-cycle cleanup.
-
 The planner fails on any upstream `.bundle.partial`, foreground payload, named
 image-build prelaunch/context, live freeze prelaunch/abort transaction or
-staging, DEB source/selection partial, abort transaction, or output-validation
-scratch. The matching exact snapshot, validation, abort, or remove operation
+staging, or standalone job which was not removed. The matching exact snapshot, validation, abort, or remove operation
 performs guarded recovery; cycle cleanup never guesses that a partial is safe
 to delete.

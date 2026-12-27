@@ -1,4 +1,4 @@
-name: DEB packages
+name: Standalone release
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Build patched packages and publish release
+      - name: Build, check and publish both executables
         env:
           GH_TOKEN: ${{ github.token }}
-        run: make -C fork-maintenance ci-deb-release
+        run: make -C fork-maintenance ci-standalone-release
