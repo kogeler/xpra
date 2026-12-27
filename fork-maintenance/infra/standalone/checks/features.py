@@ -156,6 +156,9 @@ def logins(lab: Lab, certificates) -> None:
         return out.endswith("exit=0"), out[-300:]
 
     def code() -> str:
+        # leave enough of its time for the login:
+        if (left := 30 - time.time() % 30) < 15:
+            time.sleep(left + 0.5)
         return client.sh(f"{CACHE}*/xpra.tar.gz/python/bin/python3.14 -c 'import pyotp; print(pyotp.TOTP(\"{secret}\").now())'")
 
     # a code is valid for 30 seconds only, so it is made just before its use:
