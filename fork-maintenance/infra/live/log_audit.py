@@ -62,7 +62,15 @@ def no_gpu_reports(source: str, reason: str) -> tuple[Explained, ...]:
 
 
 # for a run with RENDER_NODE=none, and for no other one:
-WITHOUT_RENDER_NODE = no_gpu_reports(ANY_SERVER, "the run was started without a render node on purpose")
+WITHOUT_RENDER_NODE = (
+    *no_gpu_reports(ANY_SERVER, "the run was started without a render node on purpose"),
+    Explained(
+        r"MESA(-EGL)?: (warning|error): (failed to get driver name for fd -1|MESA-LOADER: failed to retrieve device information"
+        r"|ZINK: failed to choose pdev|egl: failed to create dri2 screen)",
+        r"program-(fullscreen|gpu)/server\.stderr",
+        "the game asks Mesa for a GPU before it draws into memory",
+    ),
+)
 EXPLAINED = (
     *no_gpu_reports(NO_GPU, "the runner gives these containers no render node"),
     Explained(
