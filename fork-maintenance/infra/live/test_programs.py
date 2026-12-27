@@ -44,9 +44,9 @@ class ProgramVerdictTest(unittest.TestCase):
     def picture(self, step: str, image) -> None:
         image.save(self.root / f"{programs.capture_name(step)}.rgb.png", format="PNG")
 
-    def failed(self, scenario: str) -> set[str]:
-        checks = programs.evaluate(scenario, self.root, WID)["checks"]
-        self.assertEqual(tuple(checks), programs.SCENARIOS[scenario].checks)
+    def failed(self, scenario: str, *, gpu: bool = True) -> set[str]:
+        checks = programs.evaluate(scenario, self.root, WID, gpu=gpu)["checks"]
+        self.assertEqual(tuple(checks), programs.check_names(scenario, gpu=gpu))
         return {name for name, passed in checks.items() if not passed}
 
     def game(self, scenario: str, count: int = programs.GAME_UPDATES) -> None:
@@ -167,6 +167,19 @@ class ProgramVerdictTest(unittest.TestCase):
         self.write("server.stderr", "Error: failed to create data packet\n")
         self.picture("1", programs.Image.new("RGB", fixture.GAME_SIZE, "white"))
         self.assertEqual(self.failed("program-gpu"), {"no_encode_error", "gpu_buffer_used", "each_update_exact"})
+
+    def test_the_gpu_program_without_a_gpu(self) -> None:
+        """Only the place of the picture differs, and a GPU buffer there would be a wrong claim about the run."""
+        self.game("program-gpu")
+        for count in range(programs.GAME_UPDATES + 1):
+            self.picture(str(count), programs.game_picture(count))
+        in_memory = "new surface image for window 3: ImageWrapper(BGRX:(0, 0, 640, 480, 24):PACKED)\n"
+        for log, wrong in ((in_memory, set()), ("", {"memory_buffer_used"}),
+                           (in_memory + in_memory.replace("ImageWrapper", "DMABufImageWrapper"), {"memory_buffer_used"})):
+            self.write("server.stderr", log)
+            self.assertEqual(self.failed("program-gpu", gpu=False), wrong)
+        self.assertEqual({name for name in programs.SCENARIOS
+                          if programs.check_names(name) != programs.check_names(name, gpu=False)}, {"program-gpu"})
 
     def test_video(self) -> None:
         self.write("client.stdout", b"process_draw: 9 <class 'bytes'> for window   3, using   h264 encoding\n")

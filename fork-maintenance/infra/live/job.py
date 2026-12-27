@@ -30,6 +30,7 @@ from profiles import (
     H264_CLIENT_POLICIES,
     LIFECYCLES,
     NETWORK_PROFILES,
+    NO_RENDER_NODE,
     ProfileError,
     validate_profile,
 )
@@ -647,7 +648,8 @@ def load_record(run: str, *, require_current: bool = True) -> dict[str, Any]:
     ):
         raise JobError("live-job ownership record has an invalid selection")
     render_node = record.get("render_node")
-    if not isinstance(render_node, str) or not Path(render_node).is_absolute():
+    if not isinstance(render_node, str) or not (
+            Path(render_node).is_absolute() or render_node == NO_RENDER_NODE):
         raise JobError("live-job ownership record has an invalid render node")
     hash_names = (
         "runner_sha256",
@@ -1306,7 +1308,9 @@ def _start_locked(args: argparse.Namespace, run: str) -> int:
         )
     except ProfileError as error:
         raise JobError(str(error)) from error
+    render_node = str(args.render_node or runner.DEFAULT_RENDER_NODE)
     try:
+        runner.require_render_node(runner.render_node_argument(render_node), args.encoding)
         selected = runner.resolve_patch_selection(args.selection, None)
         runner.validate_live_profile_selection(
             application=args.application,
@@ -1473,7 +1477,6 @@ def _start_locked(args: argparse.Namespace, run: str) -> int:
             != initial_hashes["harness_sha256"]
         ):
             raise JobError("frozen live harness does not match its owner record")
-        render_node = str(args.render_node or runner.DEFAULT_RENDER_NODE)
         record = {
             "alpha_scenarios": args.alpha_scenarios,
             "application": args.application,
@@ -2302,12 +2305,12 @@ def subsurface_fixture_artifact_evidence_matches(
     )
 
 
-def program_artifact_evidence_matches(embedded: dict[str, Any], root: Path, runner: Any) -> bool:
+def program_artifact_evidence_matches(embedded: dict[str, Any], root: Path, runner: Any, *, gpu: bool) -> bool:
     """Recompute the verdict of one program scenario from its artifacts."""
     try:
         interaction = {
             "attempted": True,
-            **runner.programs.evaluate(embedded["name"], root, embedded["window"]["xpra_id"]),
+            **runner.programs.evaluate(embedded["name"], root, embedded["window"]["xpra_id"], gpu=gpu),
         }
         checks = embedded["classification"]["boundaries"]["interaction"]
     except (KeyError, OSError, TypeError, ValueError):
@@ -2531,7 +2534,8 @@ def evidence_tree_validation(payload: dict[str, Any], report: Path) -> bool:
         ):
             return False
         if payload.get("application") == "programs" and not (
-            program_artifact_evidence_matches(embedded, scenario_root, runner)
+            program_artifact_evidence_matches(
+                embedded, scenario_root, runner, gpu=payload["invocation"]["render_node"] != NO_RENDER_NODE)
         ):
             return False
         if keyboard_scenario is not None:

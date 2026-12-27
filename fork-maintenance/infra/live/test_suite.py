@@ -6,6 +6,8 @@ import unittest
 import hashlib
 import json
 from argparse import Namespace
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -204,6 +206,87 @@ class LiveSuiteTest(unittest.TestCase):
             with self.assertRaisesRegex(suite.job.JobError, "unknown live suite gate"):
                 suite.run_all(args)
 
+    def test_the_gates_without_a_gpu(self):
+        gates = set(suite.WITHOUT_GPU_GATES)
+        # everything but H.264, which is encoded and decoded on the GPU:
+        self.assertEqual(gates, {
+            "live-rgb", "live-xpra-detach", "live-xpra-transport-loss", "live-wayland-keyboard", "live-x11-clipboard",
+            "live-wayland-subsurface", "live-wayland-programs", "live-debian-server-programs"})
+        self.assertEqual({profile[2] for gate, profile in (
+            *((gate, profile) for profile, gate in suite.LIVE_PROFILE_REQUIRED_GATES.items()), *suite.EXCHANGED_GATES.items(),
+        ) if gate not in gates}, {"h264"})
+        self.assertEqual([run for run, _profile in suite.without_gpu_members("one", "live-rgb")], ["one-live-rgb"])
+        self.assertEqual([run for run, _profile in suite.without_gpu_members("all") if suite.exchanged(run)],
+                         ["all-live-debian-server-programs"])
+        for gate in ("live-h264", "live-debian-server", "other"):
+            with self.subTest(gate=gate), self.assertRaisesRegex(suite.job.JobError, "does not run without a GPU"):
+                suite.without_gpu_members("one", gate)
+
+    def without_gpu(self, *, gate="", diagnostics=(), change=None):
+        """Run the gates without a GPU, with records which name what was started."""
+        records, commands = {}, []
+
+        def command(argv, **_kwargs):
+            commands.append(argv)
+            values = dict(value.split("=", 1) for value in argv if "=" in value)
+            if "RUN" in values:
+                record = self.records()["suite-control-live-xpra-detach"]
+                record.update({key.lower(): values[key] for key in (
+                    "APPLICATION", "LIFECYCLE", "ENCODING", "H264_CLIENT_POLICY", "ALPHA_SCENARIOS", "RENDER_NODE")})
+                if suite.exchanged(values["RUN"]):
+                    packages = record["input_provenance"]["packages"]
+                    packages["server"], packages["client"] = packages["client"], packages["server"]
+                if change:
+                    change(record)
+                records[values["RUN"]] = record
+            return Mock(returncode=0)
+
+        args = Namespace(run="no-gpu", gate=gate, network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None,
+                         zed_directory=None, from_gate=None)
+        with (
+            tempfile.TemporaryDirectory() as raw,
+            patch.object(suite, "current_inputs", return_value=("a" * 40, "b" * 64, "c" * 64)),
+            patch.object(suite, "retained_record", side_effect=lambda run: records[run]),
+            patch.object(suite, "validate_member", return_value="5" * 64),
+            patch.object(suite, "unexplained_diagnostics", return_value=list(diagnostics)),
+            patch.object(suite.job, "JOB_ROOT", Path(raw) / "jobs"),
+            patch.object(suite.job, "RESULT_ROOT", Path(raw) / "results"),
+            patch.object(suite.subprocess, "run", side_effect=command),
+            redirect_stdout(StringIO()) as output,
+        ):
+            return suite.run_without_gpu(args), commands, output.getvalue()
+
+    def test_every_gate_without_a_gpu_is_started_without_one(self):
+        code, commands, output = self.without_gpu()
+        self.assertEqual(code, 0)
+        self.assertEqual(len(commands), 3 * len(suite.WITHOUT_GPU_GATES))
+        for start in commands[::3]:
+            self.assertIn("RENDER_NODE=none", start)
+        report = json.loads(output[output.index("{"):])
+        self.assertEqual((report["result"], report["gpu"]), ("passed", False))
+        self.assertEqual(set(report["reports"]), {f"no-gpu-{gate}" for gate in suite.WITHOUT_GPU_GATES})
+        self.assertEqual(len(self.without_gpu(gate="live-xpra-detach")[1]), 3)
+
+    def test_a_gate_without_a_gpu_is_checked_like_a_member_of_the_suite(self):
+        self.assertEqual(self.without_gpu(gate="live-xpra-detach", diagnostics=("server.stderr:1: Error: lost", ))[0], 1)
+        for change, message in (
+            (lambda record: record.update(render_node="/dev/dri/renderD128"), "had a GPU"),
+            (lambda record: record.update(application="other"), "wrong live suite profile"),
+            (lambda record: record["input_provenance"].update(source_commit="0" * 40), "current candidate"),
+            (lambda record: record["input_provenance"]["packages"]["server"].update(distro="debian-13"), "wrong executables"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(suite.job.JobError, message):
+                self.without_gpu(gate="live-xpra-detach", change=change)
+
+    def test_the_complete_suite_needs_a_gpu(self):
+        with self.assertRaisesRegex(suite.job.JobError, "needs a GPU"):
+            suite.run_all(Namespace(run="all", render_node=suite.NO_RENDER_NODE))
+        records = self.records()
+        for record in records.values():
+            record["render_node"] = suite.NO_RENDER_NODE
+        with self.assertRaisesRegex(suite.job.JobError, "needs a GPU"):
+            self.check(records)
+
     def test_peer_warning_stops_before_the_next_profile(self):
         with (
             tempfile.TemporaryDirectory() as raw,
@@ -254,7 +337,8 @@ class PeerLogTest(unittest.TestCase):
             path.write_bytes(content)
             path.chmod(0o600)
             digests[name] = hashlib.sha256(content).hexdigest()
-        self.payload = {"scenarios": [{"name": "default-alpha", "artifact_sha256": digests}]}
+        self.payload = {"invocation": {"render_node": "/dev/dri/renderD128"},
+                        "scenarios": [{"name": "default-alpha", "artifact_sha256": digests}]}
         return self.publish_report()
 
     def publish_report(self):
@@ -368,6 +452,14 @@ class PeerLogTest(unittest.TestCase):
                 else:
                     self.assertEqual(suite.unexplained_diagnostics("peer-control", digest),
                                      ["peer-control/program-layouts/client.second.stderr:1: Error: lost"])
+
+    def test_a_missing_gpu_is_explained_only_when_the_run_has_none_on_purpose(self):
+        message = "Warning: no DRM render node found for wayland GPU renderer"
+        self.content["server.stderr"] = f"{message}\nError: lost\n".encode()
+        found = [f"peer-control/default-alpha/server.stderr:{line}: {text}" for line, text in ((1, message), (2, "Error: lost"))]
+        self.assertEqual(suite.unexplained_diagnostics("peer-control", self.publish()), found)
+        self.payload["invocation"]["render_node"] = suite.NO_RENDER_NODE
+        self.assertEqual(suite.unexplained_diagnostics("peer-control", self.publish_report()), found[1:])
 
     def test_diagnostic_in_a_retained_log_is_named_with_its_run(self):
         self.content["server.stderr"] = b"normal\n2026-12-23 14:41:15,250 Error: lost\n"

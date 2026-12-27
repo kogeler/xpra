@@ -463,6 +463,18 @@ class CiReleaseCheckoutTest(unittest.TestCase):
         ):
             contrib.validate_release_checkout(self.repo)
 
+    def test_a_live_test_gets_no_token(self) -> None:
+        with (
+            patch.dict(contrib.os.environ, self.environment),
+            patch.object(contrib.shutil, "which", side_effect=lambda name: None if name == "gh" else "/usr/bin/tool"),
+        ):
+            with self.assertRaisesRegex(contrib.ContribError, "must not get the token"):
+                contrib.validate_release_checkout(self.repo, token=False)
+            del contrib.os.environ["GH_TOKEN"]
+            contrib.validate_release_checkout(self.repo, token=False)
+            with self.assertRaisesRegex(contrib.ContribError, "requires the job-scoped GH_TOKEN"):
+                contrib.validate_release_checkout(self.repo)
+
     def test_accepts_a_manually_selected_tag_checkout(self) -> None:
         github_ref = "refs/tags/package-candidate"
         environment = {

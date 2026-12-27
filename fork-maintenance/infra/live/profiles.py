@@ -18,6 +18,8 @@ from live_config import (
 
 CLIPBOARD_POLICIES = CONFIGURED_CLIPBOARD_POLICIES
 LIVE_SELECTION = "stacks/develop"
+# the explicit decision to run without a GPU; a missing one is an error:
+NO_RENDER_NODE = "none"
 APPLICATIONS = (
     "zed",
     "hardware",
@@ -115,6 +117,18 @@ LIVE_PROFILE_REQUIRED_GATES = {
         "strict",
         "default",
     ): "live-wayland-programs",
+}
+# These have the server on Debian 13 and the client on Ubuntu 26.04, all others the other way round.
+EXCHANGED_GATES = {
+    "live-debian-server": ("opengl", "application-exit", "h264", "adaptive-alpha", "default"),
+    "live-debian-server-programs": ("programs", "application-exit", "rgb", "strict", "default"),
+}
+# Everything which can run on a computer without a GPU: that needs only H.264.
+WITHOUT_GPU_GATES = {
+    gate: profile for profile, gate in sorted(
+        (*((profile, gate) for profile, gate in LIVE_PROFILE_REQUIRED_GATES.items()),
+         *((profile, gate) for gate, profile in EXCHANGED_GATES.items())),
+    ) if profile[2] != "h264"
 }
 DEFAULT_NETWORK_PROFILE = load_network_profiles()[0]
 NETWORK_PROFILES = network_profile_names()

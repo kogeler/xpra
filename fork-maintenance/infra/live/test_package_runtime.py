@@ -11,12 +11,12 @@ from unittest.mock import patch
 import package_runtime as runtime
 
 
-def evidence(role):
+def evidence(role, architecture="amd64"):
     """What the freeze recorded about one build, and what a container reported about it."""
-    build = {"distro": "distribution", "version": "1", "commit": "c" * 40, "base_commit": "a" * 40,
+    build = {"distro": "distribution", "architecture": architecture, "version": "1", "commit": "c" * 40, "base_commit": "a" * 40,
              "product_tree_sha256": "e" * 64, "executable": "xpra-1", "manifest_sha256": "f" * 64}
     modules = {name: {"path": f"python/lib/python3.14/site-packages/{name.replace('.', '/')}.so", "sha256": "c" * 64}
-               for name in runtime.required_modules(role)}
+               for name in runtime.required_modules(role, architecture)}
     expected = {"schema": 2, "source_commit": "a" * 40, "selection_sha256": "b" * 64, **build, "archive_sha256": "9" * 64,
                 "files": 7, "modules": {value["path"]: value["sha256"] for value in modules.values()}}
     record = {"schema": 2, "role": role, **build, "executable_sha256": "9" * 64, "files_verified": 7, "modules": modules}
@@ -33,6 +33,16 @@ class PackageRuntimeTest(unittest.TestCase):
                 del changed["modules"][name]
                 with self.subTest(role=role, missing=name), self.assertRaises(ValueError):
                     runtime.validate_evidence(changed, expected, role)
+
+    def test_only_amd64_has_hardware_video(self):
+        for role in ("server", "client"):
+            self.assertEqual(set(runtime.required_modules(role, "amd64")) - set(runtime.required_modules(role, "arm64")),
+                             {"xpra.codecs.libva.encoder", "xpra.codecs.libva.decoder"})
+            expected, record = evidence(role, "arm64")
+            runtime.validate_evidence(record, expected, role)
+            # an inventory of the other architecture is not one of this build:
+            with self.assertRaisesRegex(ValueError, "inventory"):
+                runtime.validate_evidence({**record, "modules": evidence(role)[1]["modules"]}, expected, role)
 
     def test_another_build_role_or_module_cannot_pass(self):
         expected, original = evidence("client")

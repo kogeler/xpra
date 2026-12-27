@@ -16,17 +16,20 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import job
+import tomllib
 
 TAG_PREFIX = "standalone-"
 OWNER = "xpra-standalone-release"
 MARKER = "<!-- xpra-standalone-release: "
 KEEP = 3
+ZED = job.MAINTENANCE_ROOT / "infra" / "live" / "zed.toml"
 # these need a render node, which the hosted runner does not have:
 HARDWARE = ("hardware-x11", "hardware-wayland")
 Gh = Callable[..., str]
@@ -194,23 +197,30 @@ def prove_reproducible(name: str, distro: str) -> None:
     run_job("start", again, "--distro", distro, "--scratch")
     subprocess.run([*PROGRAM, "compare", name, again], check=True)
     payload, directory = job.load_build(again)
-    job.command(["podman", "image", "rm", *payload["images"].values()])
+    # the checks still need the images of the first build, and the second one may have reused one of them:
+    spare = sorted(set(payload["images"].values()) - set(job.load_build(name)[0]["images"].values()))
+    job.command(["podman", "image", "rm", *spare])
     shutil.rmtree(directory)
+
+
+def require_runner(architecture: str) -> None:
+    if architecture != job.host_architecture():
+        raise ReleaseError(f"this job is for {architecture}, but its runner is {job.host_architecture()}")
 
 
 def build_and_check(distro: str, architecture: str) -> None:
     sys.path.insert(0, str(job.CHECKS))
     import scenarios
 
-    if architecture != job.host_architecture():
-        raise ReleaseError(f"this job is for {architecture}, but its runner is {job.host_architecture()}")
+    require_runner(architecture)
     name = build_name(distro, architecture)
     run_job("start", name, "--distro", distro)
     prove_reproducible(name, distro)
     run_job("check", f"{name}-check", "--build", name, "--only", ",".join(n for n in scenarios.SCENARIOS if n not in HARDWARE))
 
 
-def received_build(source: dict[str, Any], distro: str, architecture: str) -> str:
+def received_build(source: dict[str, Any], distro: str, architecture: str, identity: tuple[str, ...] = (
+        "commit", "base_commit", "product_tree_sha256", "version")) -> str:
     """One build, which another job of this workflow run has made from the same commit."""
     name = build_name(distro, architecture)
     directory = job.RESULT_ROOT / name
@@ -221,7 +231,7 @@ def received_build(source: dict[str, Any], distro: str, architecture: str) -> st
     build = job.load_build(name)[0]["build"]
     expected = {"distro": distro, "architecture": architecture,
                 "executable": job.executable_name(source["version"], distro, architecture),
-                **{key: source[key] for key in ("commit", "base_commit", "product_tree_sha256", "version")}}
+                **{key: source[key] for key in identity}}
     if wrong := sorted(key for key, value in expected.items() if build.get(key) != value):
         raise ReleaseError(f"{name} is not the build of this commit: {wrong}")
     return name
@@ -233,15 +243,49 @@ def received_builds(source: dict[str, Any]) -> list[str]:
             for distro in sorted(config["distro"]) for architecture in sorted(config["architecture"])]
 
 
+def zed_directory(architecture: str) -> Path:
+    """Download the pinned editor of the live tests; the archive holds one directory."""
+    config = tomllib.loads(ZED.read_text(encoding="utf-8"))
+    pin, target = config[architecture], job.STATE_ROOT / f"zed-{config['version']}-{architecture}"
+    target.mkdir(mode=0o700, parents=True)
+    archive = target / "archive"
+    subprocess.run(["curl", "-sSfL", "--retry", "3", "-o", str(archive), pin["url"]], check=True)
+    if job.background_job.sha256_file(archive) != pin["sha256"]:
+        raise ReleaseError(f"the download of Zed {config['version']} for {architecture} is not the pinned one")
+    with tarfile.open(archive) as stream:
+        stream.extractall(target, filter="data")
+    archive.unlink()
+    return target / "zed.app"
+
+
+def run_live(source: dict[str, Any], architecture: str, gate: str) -> None:
+    """One live test which needs no GPU, with the server and the client which another job has built.
+
+    A change of the tests is not a change of the product, so the commit is left to the publication.
+    """
+    require_runner(architecture)
+    server, client = (received_build(source, distro, architecture, ("base_commit", "product_tree_sha256", "version"))
+                      for distro in ("ubuntu-26.04", "debian-13"))
+    command = ["make", "--no-print-directory", "-C", str(job.MAINTENANCE_ROOT), "live-without-gpu", "CASE=", "STACK=develop",
+               "RUN=hosted", f"GATE={gate}", f"STANDALONE_SERVER_RUN={server}", f"STANDALONE_CLIENT_RUN={client}"]
+    if gate == "live-rgb":
+        command.append(f"ZED_DIRECTORY={zed_directory(architecture)}")
+    subprocess.run(command, check=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("step", choices=("build", "assemble", "publish"))
+    parser.add_argument("step", choices=("build", "live", "assemble", "publish"))
     step = parser.parse_args().step
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise ReleaseError("only a hosted workflow makes a release")
     source = job.source_identity()
     if source["commit"] != os.environ["GITHUB_SHA"]:
         raise ReleaseError("the checkout is not the dispatched commit")
+    if step == "live":
+        # it gets no token of GitHub, and needs none
+        run_live(source, os.environ["XPRA_CI_ARCHITECTURE"], os.environ["XPRA_CI_LIVE_GATE"])
+        return 0
     tag, github = TAG_PREFIX + source["version"], GitHub(os.environ["GITHUB_REPOSITORY"])
     if (existing := github.find(tag)) is not None and not existing["draft"]:
         raise ReleaseError(f"{tag} is published already; raise the number of the fork in tools/package_version.py")

@@ -1,0 +1,9 @@
+# Copyright (C) 2026 kogeler
+# The editor of `live-rgb`, for a hosted runner. On this computer the live
+# tests take the one which the user has installed in ~/.local/zed.app: keep
+# both at the same version. The digest is the one which GitHub shows.
+version = "1.33.0"
+
+[arm64]
+url = "https://github.com/zed-industries/zed/releases/download/v1.33.0/zed-linux-aarch64.tar.gz"
+sha256 = "c5070589df922cdad12f247d2da66229a79baf648961171fcf6bd4e5b463158f"

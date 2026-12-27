@@ -57,6 +57,20 @@ class DevelopmentEnvironmentTest(unittest.TestCase):
             dev.sync()
         self.assertEqual([path for path in (self.environment, *self.environment.rglob("*")) if path.stat().st_mode & 0o002], [])
 
+    def test_uv_is_installed_only_where_it_is_missing(self) -> None:
+        with (patch.object(dev.shutil, "which", return_value="/usr/bin/uv"), patch.object(dev.subprocess, "run") as run):
+            dev.install_uv()
+        run.assert_not_called()
+        with (patch.object(dev.shutil, "which", return_value=None), patch.object(dev.subprocess, "run") as run,
+              patch.object(dev, "UV_ENVIRONMENT", self.project / "uv"), patch.dict(dev.os.environ, {"PATH": "/usr/bin"})):
+            dev.install_uv()
+            self.assertEqual(dev.os.environ["PATH"], f"{self.project}/uv/bin:/usr/bin")
+        install = run.call_args_list[-1].args[0]
+        self.assertIn("--require-hashes", install)
+        self.assertEqual(install[-1], str(dev.UV_REQUIREMENTS))
+        # one checksum for each architecture:
+        self.assertEqual(dev.UV_REQUIREMENTS.read_text(encoding="utf-8").count("--hash=sha256:"), 2)
+
     def test_tracked_lock(self) -> None:
         packages = dev.locked()
         self.assertLessEqual({"mypy", "pillow", "ruff"}, packages.keys())

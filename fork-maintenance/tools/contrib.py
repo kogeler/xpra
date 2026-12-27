@@ -787,7 +787,7 @@ def ci_prepare(repo: Path) -> IsolatedState:
     return ci_start_check(repo)
 
 
-def validate_release_checkout(repo: Path) -> None:
+def validate_release_checkout(repo: Path, *, token: bool = True) -> None:
     if os.environ.get("GITHUB_ACTIONS") != "true":
         fail("the standalone release may run only in GitHub Actions")
     expected_environment = {
@@ -814,9 +814,11 @@ def validate_release_checkout(repo: Path) -> None:
         fail("standalone release checkout does not match GITHUB_SHA")
     verify_repo(repo, ())
     require_clean(repo)
-    if not os.environ.get("GH_TOKEN", "").strip():
+    if token and not os.environ.get("GH_TOKEN", "").strip():
         fail("standalone release requires the job-scoped GH_TOKEN")
-    if shutil.which("gh") is None:
+    if not token and "GH_TOKEN" in os.environ:
+        fail("a live test must not get the token of GitHub")
+    if token and shutil.which("gh") is None:
         fail("standalone release requires GitHub CLI")
     if shutil.which("podman") is None:
         fail("standalone release requires Podman")
@@ -824,6 +826,11 @@ def validate_release_checkout(repo: Path) -> None:
 
 def ci_standalone_prepare(repo: Path) -> CheckoutSourceState:
     validate_release_checkout(repo)
+    return checkout_source_check(repo)
+
+
+def ci_live_prepare(repo: Path) -> CheckoutSourceState:
+    validate_release_checkout(repo, token=False)
     return checkout_source_check(repo)
 
 
@@ -3800,6 +3807,7 @@ def build_parser() -> argparse.ArgumentParser:
         "ci-standalone-prepare",
         help="validate the checkout of the manual release and locate its source boundary",
     )
+    commands.add_parser("ci-live-prepare", help="the same for a live test, which gets no token")
     commands.add_parser("develop-check", help="validate every invariant of the develop case commits")
     commands.add_parser("case-list", help="list every case with its develop commit")
     for name, text in (
@@ -3907,13 +3915,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"upstream_after={state.upstream_after}")
         print(f"updated={str(state.updated).lower()}")
         print("ci_master_sync=passed")
-    elif args.command == "ci-standalone-prepare":
-        state = ci_standalone_prepare(repo)
+    elif args.command in ("ci-standalone-prepare", "ci-live-prepare"):
+        state = ci_standalone_prepare(repo) if args.command == "ci-standalone-prepare" else ci_live_prepare(repo)
         print(f"head={state.head}")
         print(f"source_commit={state.source_commit}")
         print(f"master_ref={state.master_ref}")
         print(f"master_commit={state.master_commit}")
-        print("ci_standalone_prepare=passed")
+        print(f"{args.command.replace('-', '_')}=passed")
     elif args.command == "develop-check":
         resolution = develop_check(repo)
         print_resolution(resolution)

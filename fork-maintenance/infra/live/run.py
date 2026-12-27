@@ -56,6 +56,7 @@ from profiles import (  # noqa: E402 - preserve post-bootstrap import order
     LIFECYCLES,
     NETWORK_PROFILES,
     LIVE_SELECTION,
+    NO_RENDER_NODE,
     ProfileError,
     scenario_specs,
     validate_profile,
@@ -4033,6 +4034,8 @@ def prepare_build_context(
                 manifest["packages"][role] = json.loads(result.stdout)
             if tuple(manifest["packages"][role]["distro"] for role in ("server", "client")) not in SYSTEM_PAIRS:
                 raise LabFailure("one endpoint runs on Ubuntu 26.04 and the other one on Debian 13")
+            if manifest["packages"]["server"]["architecture"] != manifest["packages"]["client"]["architecture"]:
+                raise LabFailure("live endpoint packages have different architectures")
             if manifest["packages"]["server"]["version"] != manifest["packages"]["client"]["version"]:
                 raise LabFailure("live endpoint packages have different versions")
         (temporary / "manifest.json").write_text(
@@ -5312,6 +5315,32 @@ def compositor_probe(container: str, display: str = CLIENT_DISPLAY) -> dict[str,
         return None
 
 
+def render_node_argument(value: str) -> Path | None:
+    return None if value == NO_RENDER_NODE else Path(value)
+
+
+def render_node_name(render_node: Path | None) -> str:
+    return NO_RENDER_NODE if render_node is None else str(render_node)
+
+
+def render_node_options(render_node: Path | None) -> list[str]:
+    """What gives one container the GPU."""
+    if render_node is None:
+        return []
+    return ["--device", f"{render_node}:{render_node}", "--group-add", "keep-groups"]
+
+
+def require_render_node(render_node: Path | None, encoding: str) -> None:
+    if render_node is None:
+        if encoding == "h264":
+            raise LabFailure("the H.264 profiles encode and decode on the GPU, they need a render node")
+        return
+    if not render_node.is_char_device():
+        raise LabFailure(f"render node is unavailable: {render_node}")
+    if not os.access(render_node, os.R_OK | os.W_OK):
+        raise LabFailure(f"render node is not readable and writable: {render_node}")
+
+
 def client_gpu_checks(log_evidence: dict[str, Any], render_node: Path | str) -> dict[str, bool]:
     """GPU use reported by the hardened Xpra client process itself.
 
@@ -5346,7 +5375,7 @@ for descriptor in "/proc/$pid/fd/"*; do
     esac
 done
 printf '%s\n' '[gpu-mappings]'
-grep -E 'libvulkan_radeon|libEGL_mesa|libGLX_mesa|radeonsi_dri|swrast_dri|libgallium|libva\.so' "/proc/$pid/maps" 2>/dev/null || true
+grep -E 'libvulkan_radeon|libvulkan_lvp|libEGL_mesa|libGLX_mesa|radeonsi_dri|swrast_dri|libgallium|libva\.so' "/proc/$pid/maps" 2>/dev/null || true
 """
     result = podman_exec(
         container,
@@ -7555,6 +7584,17 @@ def parse_wayland_native_captures(server_log: str) -> list[dict[str, Any]]:
         r"DMABufImageWrapper\((0x[0-9a-f]+):\((-?[0-9]+), (-?[0-9]+), "
         r"([0-9]+), ([0-9]+), ([0-9]+)\):(\([0-9, ]+\)):([0-9]+)\)\)\) callbacks="
     )
+    # without a GPU the application shares ordinary memory; the format is logged only when it changes:
+    source_line = re.compile(
+        r"(?<!\S)Surface\(([1-9][0-9]*) : [^\n]*\) source buffer format"
+        r"(?:=(0x[0-9a-f]+) \(b'(shm|dmabuf)'\)| unavailable)$"
+    )
+    memory_line = re.compile(
+        r"_emit\(surface-image, \(([1-9][0-9]*), "
+        r"ImageWrapper\(([A-Z0-9]+):\((-?[0-9]+), (-?[0-9]+), "
+        r"([0-9]+), ([0-9]+), ([0-9]+)\):PACKED\)\)\) callbacks="
+    )
+    sources: dict[int, tuple[str | None, str | None]] = {}
     commit_line = re.compile(
         r"(?<!\S)commit wid ([1-9][0-9]*) mapped=(True|False), "
         r"size=\(([0-9]+), ([0-9]+)\),"
@@ -7591,6 +7631,9 @@ def parse_wayland_native_captures(server_log: str) -> list[dict[str, Any]]:
             ):
                 del state["phase"]
                 records.append({**state, "commit_line": number})
+            continue
+        if source := source_line.search(line):
+            sources[int(source[1])] = (source[3], source[2])
             continue
         match = surface_line.search(line)
         if not match:
@@ -7634,6 +7677,14 @@ def parse_wayland_native_captures(server_log: str) -> list[dict[str, Any]]:
             # This route deliberately does not acquire/export DMA-BUF metadata.
             if "native_fourcc" in state:
                 continue
+        elif publication := memory_line.match(body):
+            source_type, source_fourcc = sources.get(wid, (None, None))
+            if "native_fourcc" in state or source_type != "shm":
+                continue
+            kind = "memory"
+            emitted_wid, pixel_format = int(publication[1]), publication[2]
+            x, y, width, height, depth = map(int, publication.groups()[2:])
+            state["source_fourcc"] = source_fourcc
         else:
             publication = legacy_line.match(body)
             if not publication:
@@ -15336,16 +15387,26 @@ def lifecycle_boundary_checks(
     }
 
 
+def zed_graphics_checks(application_gpu: dict[str, Any], render_node: Path | None) -> dict[str, bool]:
+    """Zed draws with the driver of the GPU, or with the one which Mesa has for a computer without a GPU."""
+    def mapped(library: str) -> bool:
+        return any(library in mapping for mapping in application_gpu["gpu_mappings"])
+
+    if render_node is None:
+        return {"no_render_node_open": not application_gpu["render_nodes"], "software_vulkan_mapped": mapped("libvulkan_lvp")}
+    return {"render_node_open": str(render_node) in application_gpu["render_nodes"], "radv_mapped": mapped("libvulkan_radeon")}
+
+
 def application_boundary_checks(
     *,
     application: str,
     application_activity: dict[str, Any],
     application_gpu: dict[str, Any],
     log_evidence: dict[str, Any],
-    render_node: Path,
+    render_node: Path | None,
 ) -> dict[str, bool]:
     """Return checks observable for the selected tracked application."""
-    render_node_open = str(render_node) in application_gpu["render_nodes"]
+    render_node_open = render_node is not None and str(render_node) in application_gpu["render_nodes"]
     if application in MULTIWINDOW_HARDWARE_APPLICATIONS:
         fixture = hardware_fixture_spec(application)
         checks = {
@@ -15413,16 +15474,29 @@ def application_boundary_checks(
             )
         }
     return {
-        "render_node_open": render_node_open,
-        "radv_mapped": radv_mapped,
+        **zed_graphics_checks(application_gpu, render_node),
         "wayland_ack_configure": log_evidence["wayland_protocol"]["ack_configure"] > 0,
         "wayland_damage": log_evidence["wayland_protocol"]["damage_buffer"] > 0,
         "wayland_commit": log_evidence["wayland_protocol"]["commits"] > 0,
     }
 
 
+OPAQUE_FOURCC = {"0x34325258", "0x34324258"}
+
+
+def opaque_native_capture(record: dict[str, Any], *, gpu: bool) -> bool:
+    """The server took an opaque picture the way which this computer has for it: from the GPU, or from memory."""
+    packed = record.get("pixel_format") in {"RGBX", "BGRX"}
+    if not gpu:
+        return record.get("kind") == "memory" and packed and record.get("source_fourcc") in OPAQUE_FOURCC
+    return (
+        record.get("kind") == "normalized-texture" and packed
+        or record.get("kind") == "legacy-dmabuf" and record.get("native_fourcc") in OPAQUE_FOURCC
+    )
+
+
 def wayland_capture_checks(
-    log_evidence: dict[str, Any], updates: dict[str, Any],
+    log_evidence: dict[str, Any], updates: dict[str, Any], *, gpu: bool = True,
 ) -> dict[str, bool]:
     wid = _exact_int(updates.get("window_id"), positive=True)
     canvases = set()
@@ -15443,12 +15517,7 @@ def wayland_capture_checks(
         isinstance(record, dict)
         and record.get("window_id") == wid
         and tuple(record.get("logical_size", ())) in canvases
-        and (
-            record.get("kind") == "normalized-texture"
-            and record.get("pixel_format") in {"RGBX", "BGRX"}
-            or record.get("kind") == "legacy-dmabuf"
-            and record.get("native_fourcc") in {"0x34325258", "0x34324258"}
-        )
+        and opaque_native_capture(record, gpu=gpu)
         for record in records
     )
     return {
@@ -15482,7 +15551,7 @@ def classify_boundaries(
         log_evidence=log_evidence,
         render_node=args.render_node,
     )
-    wayland_checks = wayland_capture_checks(log_evidence, updates) if args.application == "zed" else {
+    wayland_checks = wayland_capture_checks(log_evidence, updates, gpu=args.render_node is not None) if args.application == "zed" else {
         "nonempty_commit": log_evidence["nonempty_wayland_commits"] > 0,
     }
     positive_payloads = updates["count"] > 0 and all(
@@ -16052,7 +16121,7 @@ def run_scenario(
             "XDG_RUNTIME_DIR=/tmp/server-runtime",
         ]
         if group_order is None:
-            server_run.extend(["--device", f"{args.render_node}:{args.render_node}", "--group-add", "keep-groups"])
+            server_run.extend(render_node_options(args.render_node))
         server_run.append(server_image_id)
         if persistent:
             server_run.append("/usr/lib/systemd/systemd")
@@ -16098,14 +16167,7 @@ def run_scenario(
             "XDG_RUNTIME_DIR=/tmp/client-runtime",
         ]
         if args.encoding == "h264":
-            client_run.extend(
-                [
-                    "--device",
-                    f"{args.render_node}:{args.render_node}",
-                    "--group-add",
-                    "keep-groups",
-                ]
-            )
+            client_run.extend(render_node_options(args.render_node))
         client_run.append(client_image_id)
         containers.append(client)
         client_created = run(client_run).stdout.strip()
@@ -16634,13 +16696,9 @@ def run_scenario(
             client_graphics = process_gpu_evidence(client, client_pid)
 
         if args.application == "zed":
-            if str(args.render_node) not in application_gpu["render_nodes"]:
-                raise LabFailure("Zed has no open DRM render-node descriptor")
-            if not any(
-                "libvulkan_radeon" in mapping
-                for mapping in application_gpu["gpu_mappings"]
-            ):
-                raise LabFailure("Zed did not map the RADV Vulkan driver")
+            graphics = zed_graphics_checks(application_gpu, args.render_node)
+            if not all(graphics.values()):
+                raise LabFailure(f"Zed does not draw with the expected driver: {graphics}")
 
         # The subsurface fixture completes and closes the server during its
         # interaction phase. Its process ownership must be captured beforehand.
@@ -17136,7 +17194,7 @@ def run_scenario(
         elif args.application == "programs":
             interaction = {
                 "attempted": True,
-                **programs.evaluate(scenario.name, directory, xpra_wid),
+                **programs.evaluate(scenario.name, directory, xpra_wid, gpu=args.render_node is not None),
             }
         elif args.application == "subsurface":
             interaction = finalize_wayland_subsurface_evidence(
@@ -17292,7 +17350,7 @@ def run_scenario(
             ]
         hardware: dict[str, Any] = {
             "application": application_gpu,
-            "render_node": str(args.render_node),
+            "render_node": render_node_name(args.render_node),
         }
         recovery = None
         if decoder_loss:
@@ -17632,9 +17690,9 @@ def main() -> int:
     )
     parser.add_argument(
         "--render-node",
-        type=Path,
+        type=render_node_argument,
         default=DEFAULT_RENDER_NODE,
-        help="DRM render node passed to the server and, for H.264, the client",
+        help=f"DRM render node passed to the server and, for H.264, the client; {NO_RENDER_NODE!r} runs without a GPU",
     )
     parser.add_argument(
         "--libva-driver",
@@ -17710,12 +17768,7 @@ def main() -> int:
 
     if shutil.which("podman") is None:
         raise LabFailure("podman is not available")
-    if not args.render_node.is_char_device():
-        raise LabFailure(f"render node is unavailable: {args.render_node}")
-    if not os.access(args.render_node, os.R_OK | os.W_OK):
-        raise LabFailure(
-            f"render node is not readable and writable: {args.render_node}"
-        )
+    require_render_node(args.render_node, args.encoding)
     if args.application == "zed" and args.bound_inputs is None:
         zed_binary = args.zed_directory / "libexec" / "zed-editor"
         if not zed_binary.is_file() or not os.access(zed_binary, os.X_OK):
@@ -17944,7 +17997,7 @@ def main() -> int:
             "lifecycle": args.lifecycle,
             "libva_driver": args.libva_driver,
             "network_profile": args.network_profile,
-            "render_node": str(args.render_node),
+            "render_node": render_node_name(args.render_node),
             "run_id": result_name,
             "selection": server_selection.name,
             "source_variant_alias": args.source_variant,

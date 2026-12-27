@@ -20,13 +20,14 @@ TREE = HOME / "xpra-tree"
 RECORD = HOME / "xpra-runtime.json"
 CORE_MODULES = (
     "xpra.seccomp._native", "xpra.platform.posix._landlock",
-    "xpra.codecs.libva.encoder", "xpra.codecs.libva.decoder",
     "xpra.codecs.libyuv.converter", "xpra.codecs.jph.encoder", "xpra.codecs.jph.decoder",
     "xpra.net.rencodeplus.rencodeplus", "xpra.x11.bindings.core",
 )
+# hardware video exists in the build for this architecture only:
+ARCHITECTURE_MODULES = {"amd64": ("xpra.codecs.libva.encoder", "xpra.codecs.libva.decoder"), "arm64": ()}
 SERVER_MODULES = ("xpra.wayland.server.compositor", "xpra.wayland.server.clipboard")
 CLIENT_MODULES = ("xpra.client.gtk3.client_base", "xpra.x11.gtk.bindings")
-FIELDS = ("distro", "version", "commit", "base_commit", "product_tree_sha256", "executable")
+FIELDS = ("distro", "architecture", "version", "commit", "base_commit", "product_tree_sha256", "executable")
 
 
 def sha256(path: Path) -> str:
@@ -34,8 +35,8 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def required_modules(role: str) -> tuple[str, ...]:
-    return CORE_MODULES + (SERVER_MODULES if role == "server" else CLIENT_MODULES)
+def required_modules(role: str, architecture: str) -> tuple[str, ...]:
+    return CORE_MODULES + ARCHITECTURE_MODULES[architecture] + (SERVER_MODULES if role == "server" else CLIENT_MODULES)
 
 
 def verify_tree(tree: Path, manifest: dict) -> int:
@@ -56,7 +57,7 @@ def observe(manifest: dict, role: str) -> dict:
         raise ValueError("the cache does not hold exactly one version")
     code = ("import importlib, json, sys; "
             "print(json.dumps({name: importlib.import_module(name).__file__ for name in sys.argv[1:]}))")
-    output = subprocess.run([TREE / "python/bin/python3.14", "-c", code, *required_modules(role)],
+    output = subprocess.run([TREE / "python/bin/python3.14", "-c", code, *required_modules(role, manifest["architecture"])],
                             check=True, capture_output=True, text=True).stdout
     modules = {}
     for name, value in json.loads(output.splitlines()[-1]).items():
@@ -105,7 +106,7 @@ def validate_evidence(record: dict, expected: dict, role: str) -> None:
     if record.get("files_verified") != expected["files"]:
         raise ValueError("the runtime files were not verified completely")
     modules = record.get("modules", {})
-    if set(modules) != set(required_modules(role)):
+    if set(modules) != set(required_modules(role, expected["architecture"])):
         raise ValueError("runtime critical module inventory is incomplete")
     for name, value in modules.items():
         if expected["modules"].get(value["path"]) != value["sha256"]:
