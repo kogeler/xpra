@@ -9,7 +9,7 @@ import package_version as versions
 class PackageVersionTest(unittest.TestCase):
     def test_downstream_revision_does_not_change_upstream_identity(self):
         for revision in (1, 2, 3):
-            with self.subTest(revision=revision), patch.object(versions, "DEBIAN_REVISION", revision):
+            with self.subTest(revision=revision), patch.object(versions, "FORK_REVISION", revision):
                 self.assertEqual(versions.package_version("8.0", 43272), f"8.0-r43272-{revision}")
 
     def test_invalid_versions_and_boolean_revisions_are_rejected(self):
@@ -18,7 +18,7 @@ class PackageVersionTest(unittest.TestCase):
             with self.subTest(base=base, revision=revision), self.assertRaises(ValueError):
                 versions.package_version(base, revision)
         for revision in (False, 0, -1):
-            with patch.object(versions, "DEBIAN_REVISION", revision), self.assertRaises(ValueError):
+            with patch.object(versions, "FORK_REVISION", revision), self.assertRaises(ValueError):
                 versions.package_version("8.0", 43272)
 
 

@@ -63,7 +63,7 @@ interpreter. The live suite uses the same executables.
 `<upstream version>-r<upstream revision>-<number of the fork>`. The upstream
 version comes from `xpra/__init__.py`, the revision is the first-parent commit
 count of the embedded upstream base plus 5014, as upstream numbers its own.
-`DEBIAN_REVISION` holds the number of the fork: raise it before a release with
+`FORK_REVISION` holds the number of the fork: raise it before a release with
 another content on the same upstream base. Builds which are not published share
 the next number; do not raise it for each of them.
 
