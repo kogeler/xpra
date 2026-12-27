@@ -1,0 +1,32 @@
+schema = 3
+slug = "libyuv-i8mm-colours"
+kind = "production"
+title = "Avoid the wrong colours of libyuv 1904 on arm64"
+dependencies = []
+
+[upstream]
+promotion = "forbidden"
+reason = "The defect belongs to libyuv, which has fixed it"
+
+[tests]
+list = [
+  "unit.codecs.csc_colorspace_test",
+  "focused",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-rgb",
+  "live-h264",
+  "live-xpra-detach",
+  "live-xpra-transport-loss",
+  "live-wayland-keyboard",
+  "live-x11-clipboard",
+  "live-wayland-subsurface",
+  "live-wayland-programs",
+  "live-wayland-h264-hardware",
+  "live-wayland-opengl-h264-hardware",
+]
