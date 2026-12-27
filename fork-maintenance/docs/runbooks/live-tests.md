@@ -3,7 +3,7 @@
 Use [`validation.md`](validation.md) to schedule these fixed positive gates.
 During development, start the live loop below after the nearest focused/native
 checks; all three full upstream suites are not a prerequisite. Final acceptance
-requires one complete pass of all ten current full-stack results after
+requires one complete pass of all eleven current full-stack results after
 candidate freeze. Never rerun the whole set just to test a fix: follow
 [the live loop](#the-live-loop-fix-and-continue-then-one-complete-pass).
 
@@ -11,28 +11,24 @@ candidate freeze. Never rerun the whole set just to test a fix: follow
 
 Follow the canonical
 [runtime acceptance rule](validation.md#runtime-acceptance-represents-the-shipped-product).
-Before starting live work, build/collect/remove the matching complete-stack
-Ubuntu 26.04 and Debian 13 packages through the [DEB lifecycle](deb-packages.md#local-lifecycle),
-then select those exact retained results (shell exports apply to every example
-below):
+Before starting live work, build the executables of the complete stack for Ubuntu
+26.04 and Debian 13 ([standalone runbook](standalone.md#build)) and select these
+exact results (shell exports apply to every example below):
 
 ```bash
-export DEB_SERVER_RUN=<successful-removed-ubuntu-job>
-export DEB_CLIENT_RUN=<successful-removed-debian-job>
+export STANDALONE_SERVER_RUN=<collected-ubuntu-build>
+export STANDALONE_CLIENT_RUN=<collected-debian-build>
 ```
 
-Live input freeze rejects missing, failed, still-owned, wrong-distribution,
-wrong-source/queue or changed package output. Both full package inventories and
-archive checksums are frozen into the shared context and input manifest.
-Build-time native tests and live endpoints install these exact package bytes;
-there is no second `setup.py install --minimal`. The final clean runtime
-installs only the role's required DEBs and normal distribution dependencies.
-The container package owner verifies the complete installed payload; the actual
-non-root runtime user independently imports required codec/security/backend
-modules and verifies their configured versions, paths, owners and hashes.
-Root-only CUPS files remain private, not a reason to ignore package changes or
-run Xpra itself as root. Each scenario records both observations; collection
-reparses them and binds native hashes independently to the accepted DEB bytes.
+Live input freeze rejects a missing or failed build, one for another distribution,
+one which was not made from the current product, and changed files. The runtime
+images have only the documented APT packages of the role and the fixtures;
+nothing of Xpra is compiled or installed there. The ordinary user puts the
+executable into the home directory and starts it, as any user does. The harness
+compares the executable and every unpacked file with the manifest of the build,
+imports the required codec, security and backend modules, and records their
+digests for each scenario. Collection checks these records again against the
+frozen build.
 After peer exit and the independent product-child reaping checks, the harness
 stops its own desktop log writers before final artifact transfer. Fixture PIDs
 and birth times are captured at desktop startup and signalled through verified
@@ -114,7 +110,7 @@ shell code:
 make -C fork-maintenance live-profile-list
 ```
 
-Pass any listed name to the full suite or to its ten member wrappers:
+Pass any listed name to the full suite or to its eleven member wrappers:
 
 ```bash
 make -C fork-maintenance live-h264 \
@@ -151,12 +147,9 @@ tag names. The final report and status bind the source, both selections and
 resolution digests, context archives/trees, Zed and harness/input digests, and
 the actual image IDs with their complete ownership labels.
 
-The server and client build stages install the selected DEBs and run their existing native
-checks before copying/compiling independent C fixtures. A fixture-only edit
-still changes the complete context/image identity, but need not invalidate the
-unchanged package-install layer. Do not move fixture inputs ahead of that layer or
-drop them from context hashes. Native flags, output paths and runtime checks
-remain mandatory; record an actual cache hit before claiming a measured saving.
+The build stages compile only the C fixtures and the trace library. The executable
+is the last layer, so that a new build of Xpra does not repeat them. Do not drop
+any input from the context hashes.
 
 Live image build contexts use the common validated stdin tar transport. The
 optional Zed directory is first frozen into the run-owned input snapshot and
@@ -185,7 +178,7 @@ stack first and then runs everything which remains on both endpoints; it is a
 negative control and accepts nothing.
 
 For validation of any case change, including an unchanged-base repair, all
-ten must pass in one complete pass:
+eleven must pass in one complete pass:
 
 ```bash
 make -C fork-maintenance live-all STACK=develop RUN=<fresh-prefix>
@@ -197,14 +190,20 @@ collection) and `live-remove` for each member serially, in this fixed order:
 
 1. `live-x11-clipboard`
 2. `live-wayland-subsurface`
-3. `live-xpra-detach`
-4. `live-xpra-transport-loss`
-5. `live-wayland-h264-hardware` (the Vulkan `live-xpra-hardware` profile)
-6. `live-wayland-keyboard`
-7. `live-wayland-opengl-h264-hardware` (the `live-xpra-opengl-hardware` profile)
-8. `live-wayland-programs`
-9. `live-h264`
-10. `live-rgb`
+3. `live-debian-server`
+4. `live-xpra-detach`
+5. `live-xpra-transport-loss`
+6. `live-wayland-h264-hardware` (the Vulkan `live-xpra-hardware` profile)
+7. `live-wayland-keyboard`
+8. `live-wayland-opengl-h264-hardware` (the `live-xpra-opengl-hardware` profile)
+9. `live-wayland-programs`
+10. `live-h264`
+11. `live-rgb`
+
+`live-debian-server` is the OpenGL hardware profile with the systems exchanged:
+the server runs on Debian 13 and the client on Ubuntu 26.04, with the same two
+executables. The suite check rejects any other executables there. This member
+belongs to the suite, so no case lists it in its `required_gates`.
 
 The run name is `<prefix>-<gate>`, where the gate is defined in
 `infra/live/profiles.py` (hardware gate names retain their `live-wayland-*`
@@ -249,7 +248,7 @@ appears, and the walk continues from that gate:
    repairs; every active `case-check` and the complete `stack-check` must pass.
    Do not defer these structural checks or a planned case rewrite until after
    acceptance. Start a complete `live-all` from the first gate under a fresh
-   prefix. If it passes all ten without any change in between, it is the
+   prefix. If it passes all eleven without any change in between, it is the
    acceptance pass: run `live-suite-check` on its prefix.
 3. **Around again.** If a gate of the complete pass fails, fix it and continue
    from that gate exactly as in step 1 until the last gate has passed, then go
@@ -277,13 +276,14 @@ launch a new complete pass while any gate is still failing.
 
 The exact set is `live-rgb`, `live-h264`, `live-xpra-detach`,
 `live-xpra-transport-loss`, `live-xpra-hardware`,
-`live-xpra-opengl-hardware`, `live-wayland-keyboard`,
+`live-xpra-opengl-hardware`, `live-debian-server`, `live-wayland-keyboard`,
 `live-x11-clipboard`, `live-wayland-subsurface` and `live-wayland-programs`.
 Per-profile wrappers are
 member-level lifecycle interfaces, not independent case acceptance.
-`live-suite-check` recomputes all ten retained reports, checks the current
+`live-suite-check` recomputes all eleven retained reports, checks the current
 complete queue and harness, and rejects missing, failed, stale or mixed inputs.
-The executed immutable server/client image IDs must also match across members;
+The executed immutable server/client image IDs must also match across members
+(those of `live-debian-server` differ, its executables must not);
 equal source context digests alone do not prove equal runtime dependencies.
 After each collected/removed member, and again during suite verification, the
 controller scans complete report-bound server/client stdout/stderr and required
@@ -404,7 +404,7 @@ make -C fork-maintenance live-status \
 ```
 
 The wrapper fixes RGB, application-exit, strict H.264 policy, and the default
-alpha scenario. Like every live profile, it installs the exact complete-queue DEB packages on both
+alpha scenario. Like every live profile, it runs the exact complete-stack executables on both
 the Debian 13 X11 client and Ubuntu 26.04 native-Wayland server. Input freeze and final
 collection require identical selection, resolution, and source context at both
 endpoints. The Ubuntu and Debian images have independently bound immutable
@@ -761,7 +761,7 @@ Both image IDs and all three build inputs remain bound to the frozen run.
 The parser still reads every native trace file and the adaptive-alpha Zed gate
 still requires a complete VA encoder/decoder context for **every** H.264 stream,
 including startup. Missing traces or initial frames are never excluded to make
-the gate pass. Revalidate this boundary through the full ten-profile suite.
+the gate pass. Revalidate this boundary through the full eleven-profile suite.
 
 ## H.264 packet-sequence authority
 
@@ -1055,6 +1055,9 @@ cleanup; otherwise its seat has no pointer capability. The device helper
 receives six bounded, ordered private commands and emits ordinary protocol
 wheel steps, retaining the stimulus ledger in `sway-pointer.stdout`. Do not use
 Sway 1.10.1's cursor-button emulation, which sends value-120 of 1 rather than 120.
+The click and the key of these clients also go through Sway (`swaymsg ... cursor
+press` and `wtype`): under Sway 1.11 with Xwayland 24.1.10, as on Ubuntu 26.04, XTEST
+moves the pointer, but its clicks and keys reach no program, with or without Xpra.
 Only for the pre-Xpra baseline, the test compositor hides its idle cursor after
 100 ms; bounded capture readiness still requires a completely black frame.
 The runner restores `hide_cursor 0` before Xpra startup, since Sway hiding also
@@ -1073,7 +1076,7 @@ checks all six visible client responses from retained RGB captures. Late extra
 input, wrong directions, scale, targets, inconsistent
 fixture counters and unchanged pixels fail. Collection independently rebuilds
 the evidence from the raw artifacts; report booleans are not an authority.
-This is part of the same mandatory ten-profile complete-stack suite, not an
+This is part of the same mandatory eleven-profile complete-stack suite, not an
 isolated scroll product or a gate of its own.
 
 ### Multi-window hardware profiles

@@ -66,7 +66,7 @@ drafts.
 `ci-layout-check` must show that every workflow from the embedded source is a
 byte-identical disabled rename and that the only executable workflows are the
 full-SHA-pinned thin `develop` and `master-sync` callers plus the manual,
-branch-agnostic `deb-packages` caller. Resolve this boundary before push; an
+`standalone-release` caller. Resolve this boundary before push; an
 inherited newly active upstream workflow is a publication blocker.
 
 ## No known defect is left behind
@@ -100,10 +100,10 @@ The handoff states:
 - after every upstream rebase, the complete offline suite, production
   tests-only controls or documented no-test semantic substitutes,
   focused/native gates and both real resulting-stack package builds, all three
-  full author-test legs and all ten fixed positive live jobs with the
+  full author-test legs and all eleven fixed positive live jobs with the
   complete stack selection actually completed on this base;
 - any required gates still outstanding;
-- for any case validation, the complete current ten-profile live suite with
+- for any case validation, the complete current eleven-profile live suite with
   all case commits on both endpoints, never case-only or clean-endpoint live
   evidence;
 - that agent-created commits are unsigned by operator policy;

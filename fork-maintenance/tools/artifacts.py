@@ -156,11 +156,10 @@ def suffix_identity(name: str, suffixes: tuple[str, ...]) -> str | None:
 
 def podman_identities() -> dict[str, set[str]]:
     """Read-only: even exited containers protect their records until removal."""
-    result: dict[str, set[str]] = {"upstream": set(), "live": set(), "deb": set(), "standalone": set()}
+    result: dict[str, set[str]] = {"upstream": set(), "live": set(), "standalone": set()}
     for owner, group in (
         (contrib.UPSTREAM_TEST_OWNER, "upstream"),
         ("live", "live"),
-        (contrib.DEB_PACKAGE_OWNER, "deb"),
         (contrib.STANDALONE_OWNER, "standalone"),
     ):
         listed = contrib.run(
@@ -205,7 +204,7 @@ def protections(root: Path, *, inspect_runtime: bool = True) -> dict[Path, str]:
     names = (
         podman_identities()
         if inspect_runtime
-        else {"upstream": set(), "live": set(), "deb": set(), "standalone": set()}
+        else {"upstream": set(), "live": set(), "standalone": set()}
     )
     # Ownership is an unconditional safety boundary, even if a future policy
     # edit accidentally omits a runtime/lock namespace from recursive keep.
@@ -238,11 +237,6 @@ def protections(root: Path, *, inspect_runtime: bool = True) -> dict[Path, str]:
             names["live"].add(name)
         elif suffix_identity(path.name, FINAL_SUFFIXES) is None:
             contrib.fail(f"unrecognized live runtime state; use its lifecycle: {path}")
-    for path in entries(root, "deb-packages/runs"):
-        name = suffix_identity(path.name, (".prelaunch.json", ".abort.json"))
-        names["deb"].add(name or identity(path.name))
-        protected[path.relative_to(root)] = f"DEB runtime not removed: {name or path.name}"
-
     for path in entries(root, "standalone/runs"):
         names["standalone"].add(identity(path.name))
         protected[path.relative_to(root)] = f"standalone runtime not removed: {path.name}"
@@ -257,7 +251,6 @@ def protections(root: Path, *, inspect_runtime: bool = True) -> dict[Path, str]:
     for group, directory, suffixes in (
         ("upstream", "upstream-tests/logs", FINAL_SUFFIXES),
         ("live", "jobs/live", LIVE_RUNTIME_SUFFIXES + FINAL_SUFFIXES),
-        ("deb", "deb-packages/results", FINAL_SUFFIXES),
     ):
         for path in entries(root, directory):
             if path.name == ".lifecycle.lock":
@@ -270,14 +263,6 @@ def protections(root: Path, *, inspect_runtime: bool = True) -> dict[Path, str]:
             protected[path.relative_to(root)] = "live staging: use live-abort/remove"
         elif path.name in names["live"]:
             protected[path.relative_to(root)] = f"live runtime not removed: {path.name}"
-    for path in entries(root, "deb-packages/outputs"):
-        if path.name.startswith("."):
-            # Validation staging may refer to the neighbouring tar; preserve
-            # the complete output boundary until its owner finishes recovery.
-            protected[Path("deb-packages/outputs")] = "DEB validation staging: use deb-remove/abort"
-        for name in names["deb"]:
-            if path.name.startswith(f"{name}-"):
-                protected[path.relative_to(root)] = f"DEB runtime not removed: {name}"
     return protected
 
 

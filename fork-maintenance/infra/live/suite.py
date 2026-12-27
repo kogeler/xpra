@@ -124,6 +124,19 @@ def validate_member(run: str, record: dict[str, object]) -> str:
     return digest
 
 
+EXCHANGED_GATE = "live-debian-server"
+EXCHANGED_PROFILE = ("opengl", "application-exit", "h264", "adaptive-alpha", "default")
+
+
+def exchanged(run: str) -> bool:
+    """This member has its server on Debian 13 and its client on Ubuntu 26.04."""
+    return run.endswith(f"-{EXCHANGED_GATE}")
+
+
+def gate(run: str, profile: tuple[str, str, str, str, str]) -> str:
+    return EXCHANGED_GATE if exchanged(run) else LIVE_PROFILE_REQUIRED_GATES[profile]
+
+
 def members(prefix: str) -> list[tuple[str, tuple[str, str, str, str, str]]]:
     job.validate_name(prefix)
     # Exercise the shared clipboard/draw queue first, then the other profiles.
@@ -131,7 +144,9 @@ def members(prefix: str) -> list[tuple[str, tuple[str, str, str, str, str]]]:
         LIVE_PROFILE_REQUIRED_GATES,
         key=lambda profile: (profile[0] not in {"clipboard", "subsurface"}, profile),
     )
-    return [(f"{prefix}-{LIVE_PROFILE_REQUIRED_GATES[profile]}", profile) for profile in profiles]
+    result = [(f"{prefix}-{LIVE_PROFILE_REQUIRED_GATES[profile]}", profile) for profile in profiles]
+    result.insert(2, (f"{prefix}-{EXCHANGED_GATE}", EXCHANGED_PROFILE))
+    return result
 
 
 def runtime_images(run: str, digest: str) -> tuple[str, str]:
@@ -175,10 +190,11 @@ def retained_record(run: str) -> dict[str, object]:
 
 
 def check(prefix: str) -> dict[str, object]:
-    """Revalidate all ten retained named results, not a caller-supplied subset."""
+    """Revalidate all eleven retained named results, not a caller-supplied subset."""
     expected_inputs = current_inputs()
     common: tuple[object, ...] | None = None
     zed: tuple[object, object] | None = None
+    executables: dict[bool, tuple[str, str]] = {}
     results: dict[str, str] = {}
     for run, profile in members(prefix):
         record = retained_record(run)
@@ -196,11 +212,22 @@ def check(prefix: str) -> dict[str, object]:
         if identity != expected_inputs:
             raise job.JobError(f"live suite member does not bind the current candidate: {run}")
         # Application fixtures differ; source, queue, context and physical profile must not.
+        packages = provenance["packages"]
+        pair = packages["server"]["archive_sha256"], packages["client"]["archive_sha256"]
+        if (packages["server"]["distro"], packages["client"]["distro"]) != (
+            ("debian-13", "ubuntu-26.04") if exchanged(run) else ("ubuntu-26.04", "debian-13")
+        ) or executables.setdefault(exchanged(run), pair) != pair:
+            raise job.JobError(f"live suite member has the wrong executables: {run}")
         shared = tuple(provenance[key] for key in (
-            "source_archive_sha256", "source_workflow_sha256",
-            "server_context_sha256", "server_context_archive_sha256",
-            "server_selection_resolution_sha256",
-        )) + (record["render_node"], record["network_profile"], *runtime_images(run, digest))
+            "source_archive_sha256", "source_workflow_sha256", "server_selection_resolution_sha256",
+        )) + (record["render_node"], record["network_profile"])
+        if exchanged(run):
+            # its images and its context differ, everything else must not
+            if common is not None and shared != common[:len(shared)]:
+                raise job.JobError(f"live suite members have different frozen inputs: {run}")
+            results[run] = digest
+            continue
+        shared += (provenance["server_context_sha256"], provenance["server_context_archive_sha256"], *runtime_images(run, digest))
         if common is not None and shared != common:
             raise job.JobError(f"live suite members have different frozen inputs: {run}")
         common = shared
@@ -210,6 +237,8 @@ def check(prefix: str) -> dict[str, object]:
                 raise job.JobError("live suite Zed payload changed between RGB and H.264")
             zed = application
         results[run] = digest
+    if executables[True] != executables[False][::-1]:
+        raise job.JobError("live suite did not exchange the same two executables")
     if current_inputs() != expected_inputs:
         raise job.JobError("live suite inputs changed during verification")
     if found := [text for run, digest in results.items() for text in unexplained_diagnostics(run, digest)]:
@@ -222,15 +251,15 @@ def check(prefix: str) -> dict[str, object]:
     }
 
 
-def continuation(prefix: str, gate: str | None) -> list[tuple[str, tuple[str, str, str, str, str]]]:
-    """The ordered members to run: all ten, or those from one gate to the last."""
+def continuation(prefix: str, first: str | None) -> list[tuple[str, tuple[str, str, str, str, str]]]:
+    """The ordered members to run: all eleven, or those from one gate to the last."""
     runs = members(prefix)
-    if not gate:
+    if not first:
         return runs
-    gates = [LIVE_PROFILE_REQUIRED_GATES[profile] for _run, profile in runs]
-    if gate not in gates:
-        raise job.JobError(f"unknown live suite gate: {gate}")
-    return runs[gates.index(gate):]
+    gates = [gate(run, profile) for run, profile in runs]
+    if first not in gates:
+        raise job.JobError(f"unknown live suite gate: {first}")
+    return runs[gates.index(first):]
 
 
 def run_all(args: argparse.Namespace) -> int:
@@ -256,6 +285,9 @@ def run_all(args: argparse.Namespace) -> int:
             f"H264_CLIENT_POLICY={policy}", f"ALPHA_SCENARIOS={alpha}",
             f"NETWORK_PROFILE={args.network_profile}",
         ]
+        if exchanged(run):
+            command += [f"STANDALONE_{role}_RUN={os.environ.get(f'XPRA_FORK_STANDALONE_{other}_RUN', '')}"
+                        for role, other in (("SERVER", "CLIENT"), ("CLIENT", "SERVER"))]
         if args.render_node:
             command.append(f"RENDER_NODE={args.render_node}")
         if args.zed_directory:
@@ -307,7 +339,7 @@ def main() -> int:
         if args.action == "run":
             return run_all(args)
         if args.from_gate:
-            raise job.JobError("live suite check always verifies all ten profiles")
+            raise job.JobError("live suite check always verifies all eleven profiles")
         print(json.dumps(check(args.run), indent=2, sort_keys=True))
         return 0
     except (job.JobError, OSError, ValueError) as error:

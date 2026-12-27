@@ -132,7 +132,7 @@ def persistent_service_evidence(root: Path, server_pid: int) -> dict[str, object
 
     receipt = {"origin": "exit", "status": 0,
                "systemd": {"EXIT_CODE": "exited", "EXIT_STATUS": "0", "SERVICE_RESULT": "success"}}
-    evidence = {"schema": 1, "system_state": "degraded", "masked_system_units": ["xpra.socket", "xpra.service"],
+    evidence = {"schema": 1, "system_state": "degraded",
                 "started": snapshot("active"),
                 "before_detach": snapshot("active"), "after_detach": snapshot("active"),
                 "after_exit": snapshot("inactive"), "exit_receipt": receipt}
@@ -158,12 +158,13 @@ def interaction_identity(pid: int = 41) -> dict[str, object]:
     }
 
 
+# the executable replaces its command line with one title:
+XPRA_TITLE = f"/home/lab/.cache/xpra/{'a' * 64}/xpra.tar.gz/bin/xpra"
+
+
 def server_identity(pid: int = 8) -> dict[str, object]:
     argv = [
-        "/usr/bin/python3",
-        "/usr/bin/xpra",
-        "seamless",
-        live_run.SERVER_DISPLAY,
+        f"{XPRA_TITLE} seamless {live_run.SERVER_DISPLAY} "
         f"--start-child=python3 {live_run.INTERACTION_FIXTURE_SCRIPT}",
     ]
     return {
@@ -178,12 +179,7 @@ def server_identity(pid: int = 8) -> dict[str, object]:
 
 
 def client_identity(pid: int = 404) -> dict[str, object]:
-    argv = [
-        "/usr/bin/python3",
-        "/usr/bin/xpra",
-        "attach",
-        f"tcp://xpra-server:{live_run.SERVER_PORT}",
-    ]
+    argv = [f"{XPRA_TITLE} attach tcp://xpra-server:{live_run.SERVER_PORT}"]
     return {
         "argv": argv,
         "cmdline_sha256": hashlib.sha256(
@@ -1435,15 +1431,12 @@ class LiveJobTest(unittest.TestCase):
             expected, observed = package_fixture(role)
             expected.update({"distro": distro, "source_commit": provenance["source_commit"],
                              "selection_sha256": provenance[f"{role}_selection_sha256"]})
-            observed.update({key: expected[key] for key in ("distro", "source_commit", "selection_sha256")})
+            observed["distro"] = distro
             provenance["packages"][role] = expected
             packaged[role] = observed
             artifact = scenario_root / f"{role}-package-capabilities.json"
             artifact.write_text(json.dumps(observed))
             artifact.chmod(0o600)
-            integrity = scenario_root / f"{role}-package-integrity.json"
-            integrity.write_text(json.dumps(observed))
-            integrity.chmod(0o600)
         for role in ("client", "server"):
             status_path = scenario_root / f"{role}.exit"
             status_path.write_text(str(lifecycle[f"{role}_exit_status"]) + "\n")
@@ -2373,7 +2366,7 @@ class LiveJobTest(unittest.TestCase):
         self.assertEqual(status["exit_code"], 0)
         self.assertTrue(status["report_checks"]["background_supervisor_sha256"])
 
-    def test_collector_binds_modules_to_frozen_deb_bytes_not_report_claims(self):
+    def test_collector_binds_modules_to_the_frozen_build_not_report_claims(self):
         run = "packaged-runtime-binding"
         record = self.record(run)
         job.prepare_private_state()
@@ -2387,7 +2380,7 @@ class LiveJobTest(unittest.TestCase):
         module = next(iter(observed["modules"].values()))
         module["sha256"] = "d" * 64
         # Even refreshing the report's own observation cannot change the
-        # authority obtained independently from the accepted DEB payload.
+        # authority obtained independently from the accepted build.
         path.write_text(json.dumps(observed))
         scenario["client"]["packages"] = observed
         self.assertFalse(job.packaged_runtime_validation(payload, report))
@@ -5992,7 +5985,7 @@ class LiveSourceTest(unittest.TestCase):
             resolution = {"resolution_sha256": "2" * 64}
             context_manifest = {
                 "packages": {
-                    role: {"schema": 1, "distro": distro, "source_commit": "3" * 40,
+                    role: {"schema": 2, "distro": distro, "source_commit": "3" * 40,
                            "selection_sha256": selection.digest, "archive_sha256": "a" * 64}
                     for role, distro in (("server", "ubuntu-26.04"), ("client", "debian-13"))
                 },
@@ -7466,8 +7459,7 @@ class LiveTransportProfileTest(unittest.TestCase):
         server_argv = {
             **interaction_identity(pid=8),
             "argv": [
-                "/usr/bin/python3",
-                "/usr/local/bin/xpra",
+                XPRA_TITLE,
                 "seamless",
                 "--start-child=python3 " + live_run.INTERACTION_FIXTURE_SCRIPT,
             ],
@@ -7599,8 +7591,7 @@ class LiveTransportProfileTest(unittest.TestCase):
             )
             server_identity = interaction_identity(pid=8)
             server_identity["argv"] = [
-                "/usr/bin/python3",
-                "/usr/local/bin/xpra",
+                XPRA_TITLE,
                 "--start-child=python3 " + live_run.INTERACTION_FIXTURE_SCRIPT,
             ]
             path.write_text(json.dumps(server_identity) + "\n", encoding="utf-8")
@@ -7843,6 +7834,73 @@ class LiveTransportProfileTest(unittest.TestCase):
         probe = subprocess.run([sys.executable, "-c", captured[0], str(child.pid)], check=False,
                                capture_output=True, timeout=10)
         self.assertEqual(probe.returncode, 3, probe.stderr)
+
+    def test_identity_of_a_process_which_replaced_its_command_line_with_a_title(self) -> None:
+        # setproctitle writes the title over the arguments and fills the rest with NUL bytes.
+        captured: list[str] = []
+
+        def capture(_container: str, command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            captured.append(command[2])
+            return completed(command, returncode=3)
+
+        with patch.object(live_run, "podman_exec", side_effect=capture):
+            live_run.container_process_identity("server", 41)
+        child_script = (
+            "import ctypes, sys\n"
+            "fields = open('/proc/self/stat').read().rsplit(')', 1)[1].split()\n"
+            "start, end = int(fields[45]), int(fields[46])\n"
+            "ctypes.memset(start, 0, end - start)\n"
+            "ctypes.memmove(start, b'xpra seamless', 13)\n"
+            "print('titled', flush=True)\n"
+            "sys.stdin.read()\n"
+        )
+        with subprocess.Popen([sys.executable, "-c", child_script], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True) as child:
+            self.assertEqual(child.stdout.readline(), "titled\n")
+            self.assertTrue(Path(f"/proc/{child.pid}/cmdline").read_bytes().endswith(b"\0\0"))
+            probe = subprocess.run([sys.executable, "-c", captured[0], str(child.pid)], check=False,
+                                   capture_output=True, timeout=10)
+        self.assertEqual(probe.returncode, 0, probe.stderr)
+        identity = json.loads(probe.stdout)
+        self.assertEqual(identity["argv"], ["xpra seamless"])
+        self.assertTrue(live_run.valid_process_identity(identity))
+
+    def test_interaction_click_goes_through_the_compositor_when_there_is_one(self) -> None:
+        for socket_path, expected in (
+            ("/tmp/client-runtime/sway.sock", [["set", "410", "320"], ["press", "button1"], ["release", "button1"]]),
+            (None, None),
+        ):
+            commands: list[list[str]] = []
+            with (
+                self.subTest(sway_socket=socket_path),
+                patch.object(live_run, "window_geometry", return_value={"x": 10, "y": 20, "width": 800, "height": 600}),
+                patch.object(live_run, "capture_xwd"),
+                patch.object(live_run, "convert_xwd", return_value={}),
+                patch.object(live_run, "podman_exec", side_effect=lambda _name, argv, **_kwargs: commands.append(argv)),
+                patch.object(live_run, "wait_for", side_effect=live_run.LabFailure("stop here")),
+                self.assertRaisesRegex(live_run.LabFailure, "stop here"),
+            ):
+                live_run.exercise_interaction_fixture(
+                    "server", "client", "42", Path("/unused"),
+                    close_with_keyboard=False, xpra_wid=1, sway={"sway_socket": socket_path} if socket_path else {},
+                )
+            if expected:
+                self.assertEqual([argv[argv.index("cursor") + 1:] for argv in commands if "cursor" in argv], expected)
+                self.assertFalse([argv for argv in commands if "click" in argv])
+            else:
+                self.assertEqual(len(commands), 1)
+                self.assertEqual(commands[0][-4:], ["400", "300", "click", "1"])
+
+    def test_escape_goes_through_the_compositor_when_there_is_one(self) -> None:
+        for compositor, program in (
+            ({"sway_socket": "/tmp/client-runtime/sway.sock", "wayland_display": "wayland-1"}, "wtype"), ({}, "xdotool"),
+        ):
+            with self.subTest(program=program), patch.object(live_run, "podman_exec") as execute:
+                live_run.press_escape("client", "42", compositor)
+            last = execute.call_args.args[1]
+            self.assertIn(program, last)
+            self.assertIn("Escape", last)
+            self.assertIn("windowactivate", execute.call_args_list[0].args[1])
 
     def test_zombie_fixture_identity_is_treated_as_exited(self) -> None:
         probe_result = completed(["python3", "-c", "probe"], returncode=3)
@@ -9318,13 +9376,13 @@ class LiveTransportProfileTest(unittest.TestCase):
     def test_server_image_builds_native_empty_damage_fixture(self) -> None:
         source = (LIVE_DIRECTORY / "Containerfile").read_text(encoding="utf-8")
         server_build = source.split(
-            "FROM docker.io/library/ubuntu:26.04 AS server-build\n",
+            "FROM ${SERVER_SYSTEM} AS server-build\n",
             1,
-        )[1].split("FROM docker.io/library/ubuntu:26.04 AS server\n", 1)[0]
+        )[1].split("FROM ${SERVER_SYSTEM} AS server\n", 1)[0]
         server = source.split(
-            "FROM docker.io/library/ubuntu:26.04 AS server\n",
+            "FROM ${SERVER_SYSTEM} AS server\n",
             1,
-        )[1].split("FROM docker.io/library/debian:13-slim AS client-build\n", 1)[0]
+        )[1].split("FROM ${CLIENT_SYSTEM} AS client-build\n", 1)[0]
         self.assertIn("wayland-scanner client-header", server_build)
         self.assertIn("/tmp/xpra-empty-damage-fixture.c", server_build)
         self.assertIn(
@@ -9335,8 +9393,9 @@ class LiveTransportProfileTest(unittest.TestCase):
 
     def test_every_client_image_requires_the_clipboard_adapter(self) -> None:
         source = (LIVE_DIRECTORY / "Containerfile").read_text(encoding="utf-8")
-        client = source.split("FROM docker.io/library/debian:13-slim AS client\n", 1)[1]
+        client = source.split("FROM ${CLIENT_SYSTEM} AS client\n", 1)[1]
         self.assertIn('test "$XPRA_SELECTION" = stacks/develop', client)
+        self.assertIn("/home/lab/xpra-tree/python/bin/python3.14 -c", client)
         self.assertIn("from xpra.client.gtk3 import client_base", client)
         self.assertIn("from xpra.x11.gtk import bindings, display_source, gtk_get_pywindow", client)
         self.assertIn('assert error.Xenter == gi_import("Gdk").error_trap_push', client)
@@ -9756,9 +9815,9 @@ class LiveTransportProfileTest(unittest.TestCase):
     def test_server_image_makes_interaction_fixture_readable_by_runtime_user(self) -> None:
         source = (LIVE_DIRECTORY / "Containerfile").read_text(encoding="utf-8")
         server_stage = source.split(
-            "FROM docker.io/library/ubuntu:26.04 AS server\n",
+            "FROM ${SERVER_SYSTEM} AS server\n",
             1,
-        )[1].split("FROM docker.io/library/debian:13-slim AS client-build\n", 1)[0]
+        )[1].split("FROM ${CLIENT_SYSTEM} AS client-build\n", 1)[0]
         chmod = "chmod 0644 /opt/xpra-fork-maintenance/interaction_fixture.py"
         runtime_check = "test -r /opt/xpra-fork-maintenance/interaction_fixture.py"
         self.assertIn(chmod, server_stage)
@@ -12066,42 +12125,6 @@ class H264EvidenceTest(unittest.TestCase):
 
 
 class LiveFixtureBuildOrderTest(unittest.TestCase):
-    def test_public_source_permissions_precede_both_runtime_installs(self) -> None:
-        recipe = (LIVE_DIRECTORY / "Containerfile").read_text(encoding="utf-8")
-        source_stage = recipe.split("FROM xpra-source-base AS xpra-source", 1)[0]
-        normalization = "RUN chmod -R go+rX /src/xpra"
-        self.assertEqual(recipe.count(normalization), 1)
-        self.assertGreater(source_stage.index(normalization), source_stage.index("done < "))
-        for role in ("server", "client"):
-            stage = re.search(rf"(?ms)^FROM [^\n]+ AS {role}\n(.*?)(?=^FROM |\Z)", recipe)
-            self.assertIsNotNone(stage)
-            assert stage is not None
-            user_boundary = stage[1].index("USER lab\n")
-            for resource in ("css/10_header_bar.css", "icons/xpra.png"):
-                guard = f"test -r /usr/share/xpra/{resource}"
-                self.assertGreater(stage[1].index(guard), user_boundary)
-        with tempfile.TemporaryDirectory() as temporary:
-            source = Path(temporary) / "source"
-            resources = source / "fs" / "share"
-            resources.mkdir(parents=True, mode=0o700)
-            for directory in (source, source / "fs", resources):
-                directory.chmod(0o700)
-            data = resources / "style.css"
-            data.write_bytes(b"public resource\n")
-            data.chmod(0o600)
-            executable = source / "setup.py"
-            executable.write_bytes(b"#!/usr/bin/env python3\n")
-            executable.chmod(0o700)
-            result = subprocess.run(
-                ["chmod", "-R", "go+rX", str(source)], check=False, capture_output=True, text=True,
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(data.stat().st_mode & 0o777, 0o644)
-            self.assertEqual(executable.stat().st_mode & 0o777, 0o755)
-            for directory in (source, source / "fs", resources):
-                self.assertEqual(directory.stat().st_mode & 0o777, 0o755)
-            self.assertEqual(data.read_bytes(), b"public resource\n")
-
     FIXTURES = (
         (
             "server",
@@ -12128,44 +12151,32 @@ class LiveFixtureBuildOrderTest(unittest.TestCase):
             if line.strip() and not line.lstrip().startswith("#")
         ]
 
-    def assert_fixture_boundary(self, role: str, instructions: list[str]) -> None:
-        def position(prefix: str) -> int:
-            matches = [
-                index
-                for index, instruction in enumerate(instructions)
-                if instruction.startswith(prefix)
-            ]
-            self.assertEqual(len(matches), 1, (role, prefix))
-            return matches[0]
+    def test_c_fixtures_are_compiled_without_xpra(self) -> None:
+        for role, fixtures in self.FIXTURES:
+            instructions = self.build_instructions(role)
+            self.assertFalse([text for text in instructions if "packages/" in text or "/src/xpra" in text])
+            for filename, executable in fixtures:
+                with self.subTest(role=role, fixture=filename):
+                    copied = instructions.index(f"COPY {filename} /tmp/{executable}.c")
+                    compiled = [index for index, text in enumerate(instructions)
+                                if text.startswith("RUN ") and f"-o /opt/xpra-install/usr/local/bin/{executable}" in text]
+                    self.assertEqual(len(compiled), 1)
+                    self.assertLess(copied, compiled[0])
+                    self.assertIn("cc -std=c11 -O2 -Wall -Wextra -Werror", instructions[compiled[0]])
+                    self.assertIn(f"/tmp/{executable}.c", instructions[compiled[0]])
 
-        source = position("COPY --from=xpra-source /src/xpra /src/xpra")
-        install = position("COPY packages/")
-        native_tests = position("RUN package_dir=")
-        self.assertLess(source, install)
-        self.assertLess(install, native_tests)
-        for filename, executable in dict(self.FIXTURES)[role]:
-            copied = position(f"COPY {filename} /tmp/{executable}.c")
-            compiled = [
-                index
-                for index, instruction in enumerate(instructions)
-                if instruction.startswith("RUN ")
-                and f"-o /opt/xpra-install/usr/local/bin/{executable}" in instruction
-            ]
-            self.assertEqual(len(compiled), 1)
-            self.assertLess(
-                native_tests,
-                copied,
-                "fixture COPY must not invalidate Xpra install or native checks",
-            )
-            self.assertLess(copied, compiled[0])
-            self.assertIn("cc -std=c11 -O2 -Wall -Wextra -Werror", instructions[compiled[0]])
-            self.assertIn(f"/tmp/{executable}.c", instructions[compiled[0]])
-
-    def test_server_c_fixtures_follow_xpra_install_and_native_checks(self) -> None:
-        self.assert_fixture_boundary("server", self.build_instructions("server"))
-
-    def test_client_c_fixture_follows_xpra_install_and_native_checks(self) -> None:
-        self.assert_fixture_boundary("client", self.build_instructions("client"))
+    def test_the_user_installs_the_executable_without_root(self) -> None:
+        recipe = (LIVE_DIRECTORY / "Containerfile").read_text(encoding="utf-8")
+        for role, _fixtures in self.FIXTURES:
+            with self.subTest(role=role):
+                runtime = re.search(rf"(?ms)^FROM [^\n]+ AS {role}\n(.*?)(?=^FROM |\Z)", recipe)[1]
+                root, user = runtime.split("USER lab\n")
+                self.assertIn(f"COPY packages/{role}/apt-packages.txt /tmp/apt-packages.txt", root)
+                self.assertIn("! dpkg -l | grep xpra", root)
+                self.assertNotIn(f"packages/{role} ", root)
+                self.assertIn(f"COPY --chown=lab:lab packages/{role} /tmp/xpra-package", user)
+                self.assertIn(f"package_runtime.py install --directory /tmp/xpra-package --role {role}", user)
+                self.assertIn("package_runtime.py verify", user)
 
     def test_trace_repair_inputs_bound_to_context_and_both_harnesses(self) -> None:
         allowed = (LIVE_DIRECTORY / ".containerignore").read_text(encoding="utf-8").splitlines()
@@ -12179,11 +12190,9 @@ class LiveFixtureBuildOrderTest(unittest.TestCase):
         recipe = (LIVE_DIRECTORY / "Containerfile").read_text(encoding="utf-8")
         for role, _fixtures in self.FIXTURES:
             instructions = self.build_instructions(role)
-            native = next(i for i, text in enumerate(instructions) if text.startswith("RUN package_dir="))
             copied = next(i for i, text in enumerate(instructions) if text.startswith("COPY build_libva_trace.py "))
             compiled = next(i for i, text in enumerate(instructions) if "build_libva_trace.py build" in text)
             with self.subTest(role=role):
-                self.assertLess(native, copied)
                 self.assertLess(copied, compiled)
                 self.assertIn("meson ninja-build dpkg-dev", instructions[compiled])
                 runtime = re.search(rf"(?ms)^FROM [^\n]+ AS {role}\n(.*?)(?=^FROM |\Z)", recipe)
@@ -12199,32 +12208,6 @@ class LiveFixtureBuildOrderTest(unittest.TestCase):
         helper = (LIVE_DIRECTORY / "build_libva_trace.py").read_text(encoding="utf-8")
         self.assertIn('f"libva={identity[\'source_version\']}"', helper)
         self.assertNotIn("LD_PRELOAD", helper)
-
-    def test_rejects_fixture_input_or_compilation_before_native_checks(self) -> None:
-        for role, fixtures in self.FIXTURES:
-            for filename, executable in fixtures:
-                for moved_kind in ("COPY", "RUN"):
-                    with self.subTest(role=role, fixture=filename, moved=moved_kind):
-                        instructions = self.build_instructions(role)
-                        moved = next(
-                            instruction
-                            for instruction in instructions
-                            if (
-                                instruction.startswith(f"COPY {filename} ")
-                                if moved_kind == "COPY"
-                                else instruction.startswith("RUN ")
-                                and f"-o /opt/xpra-install/usr/local/bin/{executable}" in instruction
-                            )
-                        )
-                        instructions.remove(moved)
-                        install = next(
-                            index
-                            for index, instruction in enumerate(instructions)
-                            if instruction.startswith("COPY packages/")
-                        )
-                        instructions.insert(install, moved)
-                        with self.assertRaises(AssertionError):
-                            self.assert_fixture_boundary(role, instructions)
 
 
 class PerWindowPacketSequenceTest(unittest.TestCase):
@@ -12289,17 +12272,6 @@ class DecodeSeccompAcceptanceTest(unittest.TestCase):
         ):
             with self.subTest(log=log), self.assertRaises(live_run.LabFailure):
                 live_run.decode_seccomp_evidence(log, hardware=True)
-
-    def test_both_images_build_and_import_xpra_native_filter(self):
-        recipe = (LIVE_DIRECTORY / "Containerfile").read_text(encoding="utf-8")
-        for role in ("client", "server"):
-            with self.subTest(role=role):
-                build = re.search(rf"(?ms)^FROM [^\n]+ AS {role}-build\n(.*?)(?=^FROM |\Z)", recipe)[1]
-                runtime = re.search(rf"(?ms)^FROM [^\n]+ AS {role}\n(.*?)(?=^FROM |\Z)", recipe)[1]
-                self.assertIn("libseccomp-dev", build)
-                self.assertIn(f"COPY packages/{role} /tmp/xpra-debs", build)
-                self.assertNotIn("setup.py install", build)
-                self.assertIn("from xpra.seccomp import _native", runtime)
 
     def test_client_runtime_user_can_read_the_physical_probe(self):
         recipe = (LIVE_DIRECTORY / "Containerfile").read_text(encoding="utf-8")

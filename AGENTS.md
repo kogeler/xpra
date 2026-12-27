@@ -108,7 +108,7 @@ The directive is sufficient authorization for the whole local pass:
   restarting still-valid expensive gates unless their frozen semantic inputs
   changed;
 - run all required clean controls, quarantine, focused/native and fork-control
-  checks, both real DEB builds, all three full upstream legs, and all ten
+  checks, both real standalone builds, all three full upstream legs, and all eleven
   positive complete-stack live profiles;
 - store every case adaptation in its unsigned case commit and leave
   control-plane repairs uncommitted for operator review unless the operator
@@ -294,7 +294,9 @@ The currently retained active cases, in stack order, are:
 - `quic-info-floats`;
 - `quic-logger-growth`;
 - `top-curses-seccomp`;
-- `top-window-list`.
+- `top-window-list`;
+- `auth-dialog-arguments`;
+- `odd-size-video-refresh`.
 
 The quarantine duty case is currently active with one upstream module
 (`unit.auth.auth_email_test`, see its README), and
@@ -545,9 +547,8 @@ that notice and add the `kogeler` line.
 Every canonical upstream workflow is kept as a byte-identical, non-executable
 rename below `.github/upstream-workflows/`. The only executable workflows are
 `.github/workflows/develop.yml`, `.github/workflows/master-sync.yml`, and
-`.github/workflows/deb-packages.yml`. During every explicit upstream refresh,
-preserve upstream
-workflow edits through those renames, relocate any newly added upstream
+`.github/workflows/standalone-release.yml`. During every explicit upstream
+refresh, preserve upstream workflow edits through those renames, relocate any newly added upstream
 workflow, and run `make -C fork-maintenance ci-layout-check`.
 
 The executable `develop.yml` test workflow is a deliberately thin GitHub
@@ -572,72 +573,17 @@ remote fork `master` from `Xpra-org/xpra:master` through `gh repo sync` without
 merge, rebase, or publish `develop`. Agent dispatch requires a separate explicit
 operator request; ordinary case work and refresh do not authorize it.
 
-Package version identity follows the single
-[downstream-revision rule](fork-maintenance/docs/runbooks/deb-packages.md#package-version-identity).
-The package-release workflow is manual-only and branch-agnostic. Its six-hour
-job checks out full history for the operator-selected revision without
-persisting credentials and invokes only
-`make -C fork-maintenance ci-deb-release` on Ubuntu 26.04 with job-scoped
-`contents: write`. Package source discovery never fetches or names the current
-branch or a remote: it uses `HEAD` plus local or remote-tracking refs whose
-final component is exactly `master`, requires one uniquely latest clean merge
-base, rejects downstream merge commits, product changes outside valid case
-commits, and dirty product paths, and freezes the case commit diffs of `HEAD`
-as the complete stack. `stacks/develop` is the fixed stack slug, not a
-requirement that the selected revision be on a branch named `develop`. The
-amd64 builds require an x86-64 Podman host, network access, and sufficient
-disk space. They
-build only the frozen fork source and resolve build dependencies from the
-target Ubuntu or Debian archives. They do not enable the Xpra APT repository,
-trust its signing key, or consume prebuilt Xpra packages. They produce unsigned
-packages with `dpkg-buildpackage -us -uc`, force xz Debian members, disable
-automatic dbgsym generation with
-`DEB_BUILD_OPTIONS=noautodbgsym`, reject any debug-symbol package at both sides
-of the container boundary, and validate each xz stream with a 256 MiB decoder
-memory limit. The patched Debian packaging uses `dh_missing --fail-missing`, so
-every staged build result must be assigned to one binary package or to the
-small exact reviewed `not-installed` set. Before emit, the builder inventories
-every actual DEB, rejects duplicate package identities and overlapping regular
-payload paths, extracts the real `xpra-common` and `xpra-codecs` packages, and
-imports five required native modules with the distribution Python: the libva
-encoder/decoder, libyuv converter, and JPH encoder/decoder, all owned by ordinary
-`xpra-codecs` with one matching amd64 CPython ABI. The extracted JPH pair must
-complete a deterministic 32x32 quality-100 lossless RGB roundtrip. The builder
-also runs `dpkg-shlibdeps` over all five packaged ELF objects and proves that
-the resulting library dependencies are present in `xpra-codecs`, without
-guessing an OpenJPH SONAME. The host independently parses every returned
-ar/control/data archive and repeats package-set, payload ownership, filename
-ABI, and declared dependency-name checks. Native imports, pixel execution and
-ELF dependency resolution remain container-side checks. They build separate
-Ubuntu 26.04 and Debian 13 tar assets, then
-stage a draft with `prerelease=false`, upload and verify exactly those two
-assets, and publish an ordinary release whose title is exactly the Debian
-version, for example `6.6-r42479-1`. Its unique transaction tag points at the
-dispatched checkout commit. Publication binds the immutable GitHub release ID.
-On failure, the target may roll back only the release it just created and a tag
-that still points at that exact commit, deleting and verifying the tag before
-deleting the immutable release ID. The input-keyed builder cache is label-verified,
-every created package container executes the actual immutable builder image ID,
-and every accepted package result binds it. Source and complete-queue snapshots
-are immutable retained caches; the latter is stored as
-`selections/<selection-sha>-<metadata-sha>/{lab,selection.json}`, and every
-package owner binds its exact selection-state path and both digests. Local
-package start publishes a retained prelaunch owner before its run directory and
-main owner; removal publishes a retained result-bound transaction before its
-first destructive step. A rerun of one hosted Actions run may recover only an
-exact orphan draft from its own earlier failed attempt. Draft creation uses the
-authenticated releases REST endpoint and binds the immutable release ID from
-that response; draft discovery never uses the published-only tag endpoint.
-Current-tag absence and orphan recovery scan a bounded paginated release list
-and require one unique exact transaction. After publication, that same listing
-identifies only canonical ordinary DEB releases owned by this workflow, orders
-them by publication time with immutable-ID tie-breaking, retains the three
-newest, and deletes every older owned release in exact tag-first,
-release-ID-last order. Drafts and unrelated or manual releases are never
-retention targets; malformed or ambiguous owned state fails closed. A retry of
-the same hosted run may resume retention from an exact published release left
-by a failed or cancelled prior attempt without publishing a duplicate. Agent
-dispatch requires a separate explicit operator publication request.
+The release workflow is manual-only. Its six-hour job checks out full history of
+the operator-selected revision without persisting credentials and invokes only
+`make -C fork-maintenance ci-standalone-release` with job-scoped
+`contents: write`. The target builds the committed product of that revision as
+one executable for Ubuntu 26.04 and one for Debian 13, runs every check which
+needs no GPU on clean systems, and publishes both files with their manifests,
+`SHA256SUMS` and the user document as an ordinary release. The
+[standalone runbook](fork-maintenance/docs/runbooks/standalone.md#publish) is the
+single source for the version, the order of the publication, its rollback and
+the retention of three releases. Agent dispatch requires a separate explicit
+operator publication request.
 
 The hosted `ci-upstream-tests` path does not run `ci-layout-check`: GitHub has
 already selected the executable workflow, and this publication audit must not
@@ -655,7 +601,7 @@ Each matrix job in the `develop.yml` test workflow applies the complete
 `stacks/develop` case series and runs one upstream unit-test leg. The three test legs
 run on independent hosted runners with `max-parallel: 3` and matrix fail-fast
 disabled, so one failure does not cancel the other results. The master-sync and
-package-release workflows have no test matrix.
+release workflows have no test matrix.
 CI never starts live, display-hardware, render-node, or hardware-H.264 profiles.
 Those remain local physical acceptance gates.
 
@@ -685,7 +631,7 @@ gates define final coverage, not a sequence to repeat after every edit.
 Its [required order and entry gate](fork-maintenance/docs/runbooks/validation.md#required-order-and-entry-gate)
 are binding: nearest controls and live failure/`FROM` loop; close all known
 implementation, fixture ownership and documentation work; pass every active
-`case-check` and the complete `stack-check`; obtain one uninterrupted ten-profile
+`case-check` and the complete `stack-check`; obtain one uninterrupted eleven-profile
 pass plus `live-suite-check`; only then fill missing final upstream matrix legs.
 Do not put `full`, `full-cython`, or `full-no-compat` between live corrections.
 Never announce a final pass while structural checks or known repairs remain.
@@ -720,7 +666,7 @@ live runs. An
 [ablation](fork-maintenance/docs/runbooks/case-review.md#diagnostic-runs)
 changes the stack in `develop` first and then runs all of it on both endpoints;
 it is a negative control which accepts nothing. For validation of ANY case
-change, the entire ten-profile live
+change, the entire eleven-profile live
 suite must pass in one
 complete `make -C fork-maintenance live-all STACK=develop RUN=<fresh-prefix>`
 pass. Reach it through the live loop in `fork-maintenance/docs/runbooks/live-tests.md`
@@ -735,7 +681,7 @@ A single-profile pass or a continuation cannot accept a case change.
 An already accepted complete pass may satisfy the current requirement under the
 canonical exact-input/equivalence rule. History-only hunk redistribution with
 identical applied source/tests and unchanged exercised inputs does not require
-new DEBs or another full live pass. Preserve original reports and raw identities;
+new builds or another full live pass. Preserve original reports and raw identities;
 record the proof instead of relabeling results or bypassing runner guards.
 `live-suite-check` verifies complete coverage and matching current source, queue, harness and endpoint provenance.
 It also checks the complete report-bound stdout/stderr of both peers in every
@@ -762,13 +708,13 @@ for live diagnosis or acceptance.
 Stop escalation at the first unexplained failure and investigate its owner
 under [test ownership and defects](#test-ownership-and-defects).
 
-Do not automatically run the full upstream matrix or rebuild unchanged DEB
+Do not automatically run the full upstream matrix or rebuild unchanged standalone
 artifacts after an intermediate correction. Live uses the matching exact
 packages required by the canonical runtime rule. Freeze a reviewed candidate
 only when source, tests, fixtures/oracles and build inputs are stable; then fill
 missing or invalidated final gates. The full queue/rebase acceptance still
 requires clean controls/quarantine, focused/native and full fork-control checks,
-all three full upstream legs, both DEB builds and all ten complete-stack live
+all three full upstream legs, both standalone builds and all eleven complete-stack live
 profiles. Reuse exact valid development evidence rather than
 rerunning it merely because the phase changed. A defect which
 [showed itself](#a-defect-which-showed-itself-is-fixed) returns its owner to
@@ -870,11 +816,11 @@ recorded, no update may be sent for the minimized window, and the editor must
 receive the whole text and every letter as its client's layout has it. See
 [ordinary programs](fork-maintenance/docs/runbooks/live-tests.md#ordinary-programs-on-native-wayland).
 
-All ten gates belong to one mandatory complete-stack suite. The Make wrappers
+All eleven gates belong to one mandatory complete-stack suite. The Make wrappers
 fix every acceptance dimension and require exactly `STACK=develop`,
 `PATCH_MODE=patched`, and no `CASE`. The
 orthogonal client-only `NETWORK_PROFILE` is loaded from
-`fork-maintenance/profiles.yml`; its YAML default is used for the ten gates.
+`fork-maintenance/profiles.yml`; its YAML default is used for the eleven gates.
 Static Xpra arguments come only from `fork-maintenance/live-cli.yml`.
 Neither YAML value set may be duplicated in Python, Make, or unit-test
 assertions. A clean-source or picture-fallback diagnostic cannot publish live
@@ -882,7 +828,7 @@ acceptance. Negative unit cases only prevent a false pass; every public live
 target must finish with positive rendering, input, lifecycle, and owned-cleanup
 evidence.
 
-Upstream-test, DEB, and live runners keep their selectors and modes:
+Upstream-test, standalone, and live runners keep their selectors and modes:
 `CASE=<slug>` or `STACK=develop`, with `PATCH_MODE=clean`, `tests-only`, or
 `patched`. At start they freeze the selection into their private payload: the
 manifests plus, for every selected case, the diff of its commit in `HEAD`
@@ -906,12 +852,12 @@ failure to the case.
 
 Jobs expected to exceed two minutes use the named lifecycle interfaces in
 `fork-maintenance/Makefile`. Test jobs are detached Podman containers; standalone
-upstream-test image builds, live jobs, and DEB jobs use the owned Python process
-supervisor. Every test, live, or DEB run and retry uses a new `RUN`. Only a
+upstream-test image builds, live jobs, and standalone jobs use the owned Python process
+supervisor. Every test, live, or standalone run and retry uses a new `RUN`. Only a
 standalone upstream-test image build and retry uses a new `IMAGE_RUN`; image
-builds embedded in a live or DEB job belong to that parent `RUN`. No lifecycle
+builds embedded in a live or standalone job belong to that parent `RUN`. No lifecycle
 target creates a systemd unit or invokes `systemctl`.
-The dedicated `ci-upstream-tests` and `ci-deb-release` targets are the hosted
+The dedicated `ci-upstream-tests` and `ci-standalone-release` targets are the hosted
 exceptions: GitHub Actions owns their foreground job lifecycle and logs, while
 Make/Python still owns every Podman build and run. They are not substitutes for
 named local acceptance evidence.
@@ -930,7 +876,7 @@ after `develop-rebase`: every explicit
 upstream rebase requires the clean quarantine reassessment, all fork-control,
 tests-only clean controls or documented no-test semantic substitutes, patched
 focused/native gates, every durable package boundary on the resulting stack,
-all three full upstream legs and all ten positive complete-stack live profiles,
+all three full upstream legs and all eleven positive complete-stack live profiles,
 even when every retained case commit replays without textual changes.
 Complete this set on the stable new-base candidate, not after each
 intermediate edit. Any
@@ -965,28 +911,23 @@ and preserves the state for review. A legacy tokenless orphan is not signaled.
 A current completed job must be collected, and collected evidence uses its
 exact remove target. Detached upstream tests publish an inspectable prelaunch
 owner before container creation. Live start first publishes
-`jobs/live/<RUN>.freeze-prelaunch.json`, then the background input-freeze owner;
-local DEB start publishes `deb-packages/runs/<RUN>.prelaunch.json`. Their exact
-abort paths handle inactive/orphaned staging without guessing from a name. DEB
-abort publishes `deb-packages/runs/<RUN>.abort.json` before its first destructive
-step, resumes that exact transaction after interruption, and deletes it last.
+`jobs/live/<RUN>.freeze-prelaunch.json`, then the background input-freeze owner.
+Its exact abort path handles inactive/orphaned staging without guessing from a
+name. A standalone job is one directory below `standalone/runs/`; `collect`
+publishes its result with one rename, and an interrupted step is repeated.
 Before discarding a freeze-owned live input tree, `live-abort` publishes
 `jobs/live/<RUN>.freeze-abort.json`, atomically stages each exact directory at
 `live-results/.<RUN>.freeze-abort-{staging,result}`, and deletes the transaction
 only after both are gone. A standalone upstream image build likewise publishes
 `image-builds/.<IMAGE_RUN>.image-prelaunch.json`; status/abort route that exact
 boundary and normal remove/abort deletes it. Upstream-test and live terminal
-transitions each use one retained subsystem `.lifecycle.lock`; DEB terminal
-transitions use retained `deb-packages/locks/terminal.lock`. Upstream image
+and standalone transitions each use one retained subsystem `.lifecycle.lock`.
+Upstream image
 creation/use/removal is serialized by retained
-`upstream-tests/image-builds/.image-cache.lock`; each DEB builder-image key uses
-its retained `deb-packages/locks/images/<distro>-<input-sha>.lock`. Hosted
+`upstream-tests/image-builds/.image-cache.lock`. Hosted
 foreground test selection uses marker-owned
 `upstream-tests/.foreground-payload` under retained
-`.foreground-payload.lock`. Named local DEB output
-validation uses exact marker-owned `.<tar>.validate` /
-`..<tar>.validate.partial` siblings; only validation, `deb-remove`, or
-`deb-abort` may recover them.
+`.foreground-payload.lock`.
 
 `live-start` holds the live lifecycle lock from before input freeze through
 durable main-owner publication. Upstream `test-start` holds both lifecycle and
@@ -1003,7 +944,7 @@ workflow digest, and immutable image ID still match exactly. An unknown,
 unrelated, or future source is not removable, and this cleanup path cannot
 create acceptance evidence.
 
-Every collected test, standalone upstream image build, live run, and DEB build
+Every collected test, standalone upstream image build, live run, and standalone job
 publishes an immutable removal transaction before deleting runtime ownership.
 It binds the reviewed evidence and old ownership, makes interrupted removal an
 exact idempotent retry, and remains with the result until digest-confirmed cycle
@@ -1035,13 +976,12 @@ Use the session ID as the one common prefix for every named run in a work
 cycle. To discard one reviewed cycle's results while the session continues,
 run the two-phase `cycle-clean-plan` / digest-confirmed `cycle-clean`
 workflow. It may remove only exact owned collected results, must refuse active
-runtime state, and retains shared caches, including frozen source and DEB
-selection snapshots, images, ccache, and virtual environments;
+runtime state, and retains shared caches, including frozen source
+snapshots, images, ccache, and virtual environments;
 `artifacts-close` discards those filesystem caches when the session ends.
-Retained lock files are validated; source, selection, matching DEB validation
-scratch, a DEB abort transaction, or live-freeze prelaunch/abort
-transaction/partials block cleanup. Planning and removal acquire the upstream
-lifecycle, upstream image-cache, live lifecycle, and DEB terminal locks in
+Retained lock files are validated; source partials, a standalone job which was
+not removed, or live-freeze prelaunch/abort transaction/partials block cleanup. Planning and removal acquire the upstream
+lifecycle, upstream image-cache, live lifecycle, and standalone lifecycle locks in
 that fixed order. Before deleting the first reviewed target, `cycle-clean`
 publishes the schema-2 `cycle-cleanups/<CYCLE>.remove.json`, including the
 device, inode, and fingerprint of each directory target. It atomically stages
@@ -1111,22 +1051,12 @@ commits, case directories, or unrelated Podman objects.
   ([publication runbook](fork-maintenance/docs/runbooks/publish-develop.md)).
 - The scheduled `master-sync.yml` service identity may fast-forward only the
   existing fork `master` ref; agent dispatch requires an explicit request.
-- The manual `deb-packages.yml` service identity may create only its unique
-  draft, ordinary release, package tag, and two validated tar assets. The
-  release title is exactly its Debian version and `prerelease` is false. A
-  failed attempt validates its just-created release, deletes the exact tag
-  first only while it still targets the dispatched commit, verifies tag
-  absence, and deletes that immutable release ID last. A retry may apply the
-  same tag-first/release-last rollback to an exact draft left by an earlier
-  failed attempt of the same workflow run, but only after validating that
-  attempt, its transaction marker, assets, release ID, and unchanged tag
-  target. After one ordinary release is verified, it may retain the three
-  newest exact owned DEB releases and delete each older exact owned release in
-  tag-first/release-ID-last order. An exact published release left by a failed
-  or cancelled prior attempt may resume only that retention transaction;
-  drafts, unrelated or manual releases, tag-only state, and ambiguous state
-  are preserved.
-  Agent dispatch requires an explicit publication request.
+- The manual `standalone-release.yml` service identity may create only its own
+  draft, release, tag and files, take that same release back when a step fails,
+  and delete older releases of the same program beyond the newest three. A
+  marker in the release text decides what is its own; every other release,
+  draft and tag stays untouched. Agent dispatch requires an explicit
+  publication request.
 - Pull-request operations and default-branch changes require separate explicit
   operator instructions.
 - Local read-only Git inspection is part of ordinary investigation. Network

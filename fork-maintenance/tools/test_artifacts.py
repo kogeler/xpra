@@ -113,8 +113,6 @@ class ArtifactsTest(unittest.TestCase):
             "tmp/owner.py",
             "live-results/no-current-schema/data",
             "upstream-tests/logs/legacy.status",
-            "deb-packages/results/unbound.json",
-            "deb-packages/outputs/old.tar",
             "standalone/results/old/status.json",
         ):
             self.file(name)
@@ -126,14 +124,12 @@ class ArtifactsTest(unittest.TestCase):
                 "build-contexts/live/cache",
                 "source-archives/cache",
                 "upstream-tests/sources/cache",
-                "deb-packages/selections/cache",
-                "deb-packages/sources/cache",
                 "standalone/local/xpra",
                 "dev-venv/cache",
             )
         ]
         report = self.clean()
-        self.assertEqual(len(report.plan.targets), 8)
+        self.assertEqual(len(report.plan.targets), 6)
         self.assertTrue(all(path.is_file() for path in kept))
         self.assertEqual(self.operate().plan.targets, ())
         self.assertEqual(self.clean().plan.targets, ())
@@ -165,7 +161,6 @@ class ArtifactsTest(unittest.TestCase):
         self.file("upstream-tests/runs/a.b.owner", "old-format-owner")
         self.file("upstream-tests/image-builds/img/owner.json", "old-format-owner")
         self.file("jobs/live/live-a.owner.json", "old-format-owner")
-        self.file("deb-packages/runs/deb-a/owner.json", "old-format-owner")
         self.file("standalone/runs/one.a/owner.json", "old-format-owner")
         protected = [
             self.file(name)
@@ -174,8 +169,6 @@ class ArtifactsTest(unittest.TestCase):
                 "upstream-tests/logs/img.status",
                 "jobs/live/live-a.log",
                 "live-results/live-a/data",
-                "deb-packages/results/deb-a.status.json",
-                "deb-packages/outputs/deb-a-ubuntu-debs.tar",
                 "standalone/results/one.a/status.json",
                 "standalone/results/.one.a.partial/status.json",
             )
@@ -202,7 +195,6 @@ class ArtifactsTest(unittest.TestCase):
             return_value={
                 "live": {"runtime"},
                 "upstream": set(),
-                "deb": set(),
                 "standalone": set(),
             },
         ):
@@ -380,14 +372,12 @@ class ArtifactsTest(unittest.TestCase):
                 "dev-venv/bin/ruff",
                 "dev-venv/pyvenv.cfg",
                 "upstream-tests/sources/.cache.bundle.lock",
-                "deb-packages/selections/cache/selection.json",
-                "deb-packages/locks/images/ubuntu-cache.lock",
                 "upstream-tests/logs/old.log",
                 "live-results/old/report.json",
                 "legacy-report.md",
             )
         ]
-        lock = self.file("deb-packages/locks/terminal.lock", "")
+        lock = self.file("standalone/.lifecycle.lock", "")
         self.assertNotEqual(self.operate("check", scope=artifacts.CLOSE).plan.targets, ())
         self.close()
         self.assertFalse(any(path.exists() for path in session))
@@ -414,7 +404,6 @@ class ArtifactsTest(unittest.TestCase):
     def test_close_refuses_to_delete_anything_while_state_is_live(self) -> None:
         for name in (
             "upstream-tests/runs/run.owner",
-            "deb-packages/releases/run-1-attempt-1/publication.json",
             "knowledge/sessions/Bad Name.md",
         ):
             with self.subTest(name=name):

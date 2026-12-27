@@ -55,8 +55,17 @@ changed since, and never falls back to an installed Xpra.
 
 Do not run Xpra from its Python sources or from a virtual environment. Only the
 upstream tests and the unit tests of the cases execute them with an ordinary
-interpreter. The live suite still installs the DEB packages; this is the one
-exception until it is moved to the executable.
+interpreter. The live suite uses the same executables.
+
+## Version
+
+`tools/package_version.py` makes the version
+`<upstream version>-r<upstream revision>-<number of the fork>`. The upstream
+version comes from `xpra/__init__.py`, the revision is the first-parent commit
+count of the embedded upstream base plus 5014, as upstream numbers its own.
+`DEBIAN_REVISION` holds the number of the fork: raise it before a release with
+another content on the same upstream base. Builds which are not published share
+the next number; do not raise it for each of them.
 
 ## Build
 
@@ -101,6 +110,10 @@ distributions.
 | `static` | every module loads and finds its libraries; nothing comes from a Python of the system; JPH is lossless |
 | `cache` | one version stays, and a running session keeps its own |
 | `self-start` | the daemon, the commands, a client with default options, `upgrade`, the helpers, strict landlock |
+| `html5` | the bundled HTML5 client in a real browser |
+| `sound`, `printing` | a tone and a document of an application reach the client |
+| `logins` | file, PAM, OTP and the confirmation dialog accept the right answer and refuse a wrong one |
+| `proxy`, `ssh-start` | a session through the proxy server; one command starts a session on another computer |
 | `packages` | the required APT packages are enough for a session; every optional one is missed without it and works with it |
 | `left-out` | login modules which are not included answer with an error, not a crash |
 | `ssh`, `quic`, `quic-opengl` | window, input, detach, attach again, stop without leftovers, clean environment of the application |
@@ -111,3 +124,28 @@ distributions.
 The result directory holds the logs, pictures and `report.json`. A failure is
 never explained away: fix the product through a case, or the check when it is
 wrong.
+
+## Publish
+
+Publishing needs a command of the operator. The manual workflow
+`standalone-release.yml` runs `make -C fork-maintenance ci-standalone-release`,
+which works only there:
+
+1. build and check both executables, without the GPU scenarios;
+2. create a draft release with the tag `standalone-<version>` at the dispatched
+   commit: both executables, their manifests, `standalone.md` and `SHA256SUMS`;
+3. compare names, sizes and digests on GitHub with the local files;
+4. publish the draft, and compare once more;
+5. keep the three newest releases of this program and delete older ones.
+
+The text of each release carries a marker with its tag, commit and run. Nothing
+without that marker is changed or deleted, so older DEB releases and manual ones
+stay. When a step fails, the program takes its own release and tag back. A
+version is published once: an existing release or tag is never replaced, except a
+draft which an earlier attempt of the same workflow run left behind. Executables
+are not signed.
+
+Before asking for a release: raise the number of the fork if needed, run
+`standalone-outdated`, prove that both builds are reproducible, and finish the
+[acceptance](validation.md) with the GPU scenarios and the live suite. Afterwards
+download both files on clean systems and follow [`docs/standalone.md`](../standalone.md).

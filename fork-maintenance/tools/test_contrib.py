@@ -412,7 +412,7 @@ class CiMasterSyncTest(unittest.TestCase):
             contrib.ci_master_sync(self.repo)
 
 
-class CiDebReleaseCheckoutTest(unittest.TestCase):
+class CiReleaseCheckoutTest(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.repo = Path(self.temporary.name)
@@ -422,9 +422,9 @@ class CiDebReleaseCheckoutTest(unittest.TestCase):
         command(
             "git",
             "-c",
-            "user.name=DEB Release Test",
+            "user.name=Release Test",
             "-c",
-            "user.email=deb-release@example.invalid",
+            "user.email=release@example.invalid",
             "commit",
             "-q",
             "-m",
@@ -447,7 +447,7 @@ class CiDebReleaseCheckoutTest(unittest.TestCase):
             "GITHUB_REPOSITORY": contrib.FORK_REPOSITORY,
             "GITHUB_SHA": self.head,
             "GITHUB_WORKFLOW_REF": (
-                f"{contrib.FORK_REPOSITORY}/{contrib.DEB_RELEASE_WORKFLOW}"
+                f"{contrib.FORK_REPOSITORY}/{contrib.RELEASE_WORKFLOW}"
                 "@refs/heads/package-candidate"
             ),
             "GH_TOKEN": "test-token",
@@ -461,7 +461,7 @@ class CiDebReleaseCheckoutTest(unittest.TestCase):
             patch.dict(contrib.os.environ, self.environment),
             patch.object(contrib.shutil, "which", return_value="/usr/bin/tool"),
         ):
-            contrib.validate_deb_release_checkout(self.repo)
+            contrib.validate_release_checkout(self.repo)
 
     def test_accepts_a_manually_selected_tag_checkout(self) -> None:
         github_ref = "refs/tags/package-candidate"
@@ -469,14 +469,14 @@ class CiDebReleaseCheckoutTest(unittest.TestCase):
             **self.environment,
             "GITHUB_REF": github_ref,
             "GITHUB_WORKFLOW_REF": (
-                f"{contrib.FORK_REPOSITORY}/{contrib.DEB_RELEASE_WORKFLOW}@{github_ref}"
+                f"{contrib.FORK_REPOSITORY}/{contrib.RELEASE_WORKFLOW}@{github_ref}"
             ),
         }
         with (
             patch.dict(contrib.os.environ, environment),
             patch.object(contrib.shutil, "which", return_value="/usr/bin/tool"),
         ):
-            contrib.validate_deb_release_checkout(self.repo)
+            contrib.validate_release_checkout(self.repo)
 
     def test_does_not_require_a_named_remote(self) -> None:
         command("git", "remote", "remove", "origin", cwd=self.repo)
@@ -484,7 +484,7 @@ class CiDebReleaseCheckoutTest(unittest.TestCase):
             patch.dict(contrib.os.environ, self.environment),
             patch.object(contrib.shutil, "which", return_value="/usr/bin/tool"),
         ):
-            contrib.validate_deb_release_checkout(self.repo)
+            contrib.validate_release_checkout(self.repo)
 
     def test_rejects_push_event(self) -> None:
         environment = {**self.environment, "GITHUB_EVENT_NAME": "push"}
@@ -493,7 +493,7 @@ class CiDebReleaseCheckoutTest(unittest.TestCase):
             patch.object(contrib.shutil, "which", return_value="/usr/bin/tool"),
             self.assertRaisesRegex(contrib.ContribError, "GITHUB_EVENT_NAME"),
         ):
-            contrib.validate_deb_release_checkout(self.repo)
+            contrib.validate_release_checkout(self.repo)
 
 
 class DevelopRebaseTest(unittest.TestCase):
@@ -965,7 +965,7 @@ class CiCheckoutValidationTest(unittest.TestCase):
         environment = {
             **self.environment,
             "GITHUB_WORKFLOW_REF": (
-                f"{contrib.FORK_REPOSITORY}/{contrib.DEB_RELEASE_WORKFLOW}"
+                f"{contrib.FORK_REPOSITORY}/{contrib.RELEASE_WORKFLOW}"
                 "@refs/heads/develop"
             ),
         }
@@ -991,7 +991,7 @@ class CiPrepareTest(unittest.TestCase):
         makefile = (contrib.AUTOMATION_ROOT / "Makefile").read_text(encoding="utf-8")
         self.assertNotIn("merge-base", makefile)
         recipe = makefile.split("ci-upstream-tests:\n", 1)[1].split(
-            "\nci-deb-release:", 1
+            "\nci-standalone-release:", 1
         )[0]
         self.assertEqual(recipe.count("$(CONTRIB) ci-prepare"), 1)
         self.assertIn("sed -n 's/^source_commit=//p'", recipe)
@@ -1020,7 +1020,7 @@ class CiPrepareTest(unittest.TestCase):
         layout.assert_not_called()
         sync.assert_not_called()
 
-    def test_deb_prepare_uses_the_branch_agnostic_source_boundary(self) -> None:
+    def test_release_prepare_uses_the_branch_agnostic_source_boundary(self) -> None:
         repo = Path("/tmp/xpra-fork")
         state = contrib.CheckoutSourceState(
             head="1" * 40,
@@ -1030,11 +1030,11 @@ class CiPrepareTest(unittest.TestCase):
             worktree_status="",
         )
         with (
-            patch.object(contrib, "validate_deb_release_checkout") as validate,
+            patch.object(contrib, "validate_release_checkout") as validate,
             patch.object(contrib, "checkout_source_check", return_value=state) as source,
             patch.object(contrib, "ci_start_check") as old_start,
         ):
-            self.assertEqual(contrib.ci_deb_prepare(repo), state)
+            self.assertEqual(contrib.ci_standalone_prepare(repo), state)
 
         validate.assert_called_once_with(repo)
         source.assert_called_once_with(repo)
@@ -1243,7 +1243,7 @@ class CiLayoutTest(unittest.TestCase):
         (upstream / "test.yaml").rename(disabled / "test.yaml")
         for path, semantics in (
             (contrib.ACTIVE_FORK_WORKFLOW, contrib.fork_workflow_semantics()),
-            (contrib.DEB_RELEASE_WORKFLOW, contrib.deb_release_workflow_semantics()),
+            (contrib.RELEASE_WORKFLOW, contrib.release_workflow_semantics()),
             (contrib.MASTER_SYNC_WORKFLOW, contrib.master_sync_workflow_semantics()),
         ):
             workflow = list(semantics)
@@ -1323,15 +1323,15 @@ class CiLayoutTest(unittest.TestCase):
             contrib.ci_layout_check(self.repo, self.base)
 
     def test_rejects_release_logic_outside_the_make_target(self) -> None:
-        workflow = self.repo / contrib.DEB_RELEASE_WORKFLOW
+        workflow = self.repo / contrib.RELEASE_WORKFLOW
         workflow.write_text(
             workflow.read_text(encoding="utf-8").replace(
-                "        run: make -C fork-maintenance ci-deb-release\n",
+                "        run: make -C fork-maintenance ci-standalone-release\n",
                 "        run: gh release create unreviewed\n",
             ),
             encoding="utf-8",
         )
-        with self.assertRaisesRegex(contrib.ContribError, "DEB release workflow"):
+        with self.assertRaisesRegex(contrib.ContribError, "standalone release workflow"):
             contrib.ci_layout_check(self.repo, self.base)
 
 
@@ -1361,13 +1361,6 @@ class CycleCleanupTest(unittest.TestCase):
         self.runs = self.root / "upstream-tests" / "runs"
         self.image_builds = self.root / "upstream-tests" / "image-builds"
         self.sources = self.root / "upstream-tests" / "sources"
-        self.deb_root = self.root / "deb-packages"
-        self.deb_runs = self.deb_root / "runs"
-        self.deb_results = self.deb_root / "results"
-        self.deb_outputs = self.deb_root / "outputs"
-        self.deb_sources = self.deb_root / "sources"
-        self.deb_selections = self.deb_root / "selections"
-        self.deb_locks = self.deb_root / "locks"
         self.live_jobs = self.root / "jobs" / "live"
         self.live_results = self.root / "live-results"
         for path in (
@@ -1378,10 +1371,6 @@ class CycleCleanupTest(unittest.TestCase):
             self.runs,
             self.image_builds,
             self.sources,
-            self.deb_root,
-            self.deb_runs,
-            self.deb_results,
-            self.deb_outputs,
             self.root / "jobs",
             self.live_jobs,
             self.live_results,
@@ -1695,172 +1684,6 @@ class CycleCleanupTest(unittest.TestCase):
         )
         return status, log
 
-    def collected_deb_result(self, name: str) -> tuple[Path, Path]:
-        distro = "ubuntu-26.04"
-        output = self.deb_outputs / f"{name}-ubuntu-26.04-debs.tar"
-        output.write_bytes(b"packages\n")
-        output.chmod(0o600)
-        log = self.deb_results / f"{name}.log"
-        log.write_bytes(b"package log\n")
-        log.chmod(0o600)
-        run_root = self.deb_runs / name
-        source_root = self.deb_root / "sources" / f"{'1' * 40}-{'a' * 64}"
-        selection_cache_sha256 = "6" * 64
-        selection_sha256 = "b" * 64
-        selection_root = (
-            self.deb_root
-            / "selections"
-            / f"{selection_sha256}-{selection_cache_sha256}"
-        )
-        arguments = {
-            "build_id": "12345678-1234-4abc-8def-123456789abc",
-            "checkout_commit": "1" * 40,
-            "container_name": f"xpra-deb-{name}",
-            "container_state": str(run_root / "container.json"),
-            "distro": distro,
-            "output": str(output),
-            "output_partial": str(output.with_name(f".{output.name}.partial")),
-            "selection": "stacks/develop",
-            "selection_cache_sha256": selection_cache_sha256,
-            "selection_sha256": selection_sha256,
-            "selection_snapshot": str(selection_root / "lab"),
-            "selection_state": str(selection_root / "selection.json"),
-            "source": "2" * 40,
-            "source_bundle": str(source_root / "source.bundle"),
-            "source_ref": "refs/remotes/origin/master",
-            "source_ref_commit": "3" * 40,
-            "source_state": str(source_root / "source.json"),
-            "workflow_sha256": "c" * 64,
-        }
-        container = {
-            "base_image_id": "d" * 64,
-            "builder_image_input_sha256": "e" * 64,
-            "container_id": "f" * 64,
-            "image_id": "0" * 64,
-        }
-        manifest = {
-            "architecture": "amd64",
-            "base_version": "6.4",
-            "base_image_id": container["base_image_id"],
-            "builder_image_id": container["image_id"],
-            "builder_image_input_sha256": container["builder_image_input_sha256"],
-            "checkout_commit": arguments["checkout_commit"],
-            "debian_version": "6.4-r5115-1",
-            "distro": distro,
-            "packages": [
-                {
-                    "architecture": "amd64",
-                    "name": "xpra-test.deb",
-                    "package": "xpra-test",
-                    "sha256": "7" * 64,
-                    "size": 1024,
-                    "version": "6.4-r5115-1",
-                }
-            ],
-            "revision": 5115,
-            "revision_first_parent_count": 101,
-            "schema": 2,
-            "selection": arguments["selection"],
-            "selection_cache_sha256": arguments["selection_cache_sha256"],
-            "selection_resolution_sha256": "4" * 64,
-            "selection_sha256": arguments["selection_sha256"],
-            "source_commit": arguments["source"],
-            "source_ref": arguments["source_ref"],
-            "source_ref_commit": arguments["source_ref_commit"],
-            "workflow_sha256": arguments["workflow_sha256"],
-        }
-        status = self.deb_results / f"{name}.status.json"
-        status_payload = {
-            "arguments": arguments,
-            "container": container,
-            "exit_code": 0,
-            "finished_at": "2026-08-28T12:00:00Z",
-            "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
-            "manifest": manifest,
-            "name": name,
-            "output": str(output),
-            "output_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
-            "owner": contrib.DEB_PACKAGE_OWNER,
-            "process_pid": 12345,
-            "runner_sha256": "5" * 64,
-            "schema": 2,
-            "validation_error": "",
-            "validation_ok": True,
-        }
-        status.write_bytes(contrib.canonical_json_bytes(status_payload))
-        status.chmod(0o600)
-        self.write_deb_remove_transaction(name, status_payload)
-        return status, output
-
-    def write_deb_remove_transaction(
-        self,
-        name: str,
-        status: dict[str, object],
-    ) -> Path:
-        run_directory = self.deb_runs / name
-        log = self.deb_results / f"{name}.log"
-        status_path = self.deb_results / f"{name}.status.json"
-        arguments = status["arguments"]
-        self.assertIsInstance(arguments, dict)
-        record = {
-            "arguments": arguments,
-            "kind": "deb-build",
-            "name": name,
-            "owner": contrib.DEB_PACKAGE_OWNER,
-            "process": {
-                "completion": str(run_directory / "completion.json"),
-                "owner_token": "8" * 64,
-                "pid": status["process_pid"],
-                "process_group": status["process_pid"],
-                "runtime_log": str(run_directory / "runtime.log"),
-                "start_ticks": "12345",
-                "supervisor_sha256": "9" * 64,
-            },
-            "runner_sha256": status["runner_sha256"],
-            "schema": 2,
-        }
-        prelaunch = {
-            "arguments": arguments,
-            "kind": "deb-build-prelaunch",
-            "name": name,
-            "owner": contrib.DEB_PACKAGE_OWNER,
-            "runner_sha256": status["runner_sha256"],
-            "schema": 1,
-        }
-        marker = self.deb_results / f"{name}.remove.json"
-        marker.write_bytes(
-            contrib.canonical_json_bytes(
-                {
-                    "final_log": str(log),
-                    "final_status": str(status_path),
-                    "kind": "deb-build-remove",
-                    "log_sha256": hashlib.sha256(log.read_bytes()).hexdigest(),
-                    "name": name,
-                    "owner": contrib.DEB_PACKAGE_OWNER,
-                    "owner_record": record,
-                    "owner_sha256": hashlib.sha256(
-                        contrib.canonical_json_bytes(record)
-                    ).hexdigest(),
-                    "output": status["output"],
-                    "output_sha256": status["output_sha256"],
-                    "prelaunch_sha256": hashlib.sha256(
-                        contrib.canonical_json_bytes(prelaunch)
-                    ).hexdigest(),
-                    "run_device": 1,
-                    "run_directory": str(run_directory),
-                    "run_inode": 2,
-                    "schema": 1,
-                    "status": status,
-                    "status_sha256": hashlib.sha256(
-                        contrib.canonical_json_bytes(status)
-                    ).hexdigest(),
-                    "validation_ok": status["validation_ok"],
-                }
-            )
-        )
-        marker.chmod(0o600)
-        return marker
-
     def collected_live_result(self, name: str) -> tuple[Path, Path, Path]:
         result = self.live_results / name
         result.mkdir(mode=0o700)
@@ -1997,38 +1820,6 @@ class CycleCleanupTest(unittest.TestCase):
             (self.live_jobs / f"{name}.status.json").read_bytes()
         ).hexdigest()
         marker.write_text(json.dumps(payload) + "\n", encoding="utf-8")
-
-    def retained_deb_selection_cache(self) -> tuple[Path, str]:
-        self.deb_selections.mkdir(mode=0o700)
-        temporary = self.deb_selections / "cache-staging"
-        lab = temporary / "lab"
-        lab.mkdir(parents=True, mode=0o700)
-        temporary.chmod(0o700)
-        control = lab / "control.txt"
-        control.write_text("selection\n", encoding="utf-8")
-        control.chmod(0o600)
-        selection_sha256 = "b" * 64
-        state = temporary / "selection.json"
-        state.write_text(
-            json.dumps(
-                {
-                    "owner": contrib.DEB_SELECTION_OWNER,
-                    "schema": 1,
-                    "selection": "stacks/develop",
-                    "selection_sha256": selection_sha256,
-                    "snapshot_tree_sha256": contrib.deb_selection_tree_sha256(lab),
-                },
-                indent=2,
-                sort_keys=True,
-            )
-            + "\n",
-            encoding="utf-8",
-        )
-        state.chmod(0o600)
-        cache_sha256 = hashlib.sha256(state.read_bytes()).hexdigest()
-        cache = self.deb_selections / f"{selection_sha256}-{cache_sha256}"
-        temporary.rename(cache)
-        return cache, selection_sha256
 
     def test_digest_confirmed_cleanup_removes_only_the_named_cycle(self) -> None:
         self.collected_result("audit-focused-01")
@@ -2647,7 +2438,10 @@ class CycleCleanupTest(unittest.TestCase):
                 inspect_runtime=False,
             )
 
-    def test_pending_cleanup_refuses_new_live_prelaunch_and_deb_abort_state(self) -> None:
+    def test_pending_cleanup_refuses_new_live_prelaunch_and_standalone_state(self) -> None:
+        standalone = self.root / "standalone" / "runs"
+        for directory in (standalone.parent, standalone):
+            directory.mkdir(mode=0o700)
         blockers = (
             (
                 "live-race",
@@ -2660,15 +2454,9 @@ class CycleCleanupTest(unittest.TestCase):
                 },
             ),
             (
-                "deb-race",
-                self.deb_runs / "deb-race-ubuntu-01.abort.json",
-                {
-                    "kind": "deb-build-abort",
-                    "mode": "prelaunch",
-                    "name": "deb-race-ubuntu-01",
-                    "owner": contrib.DEB_PACKAGE_OWNER,
-                    "schema": 1,
-                },
+                "build-race",
+                standalone / "build-race-ubuntu-01",
+                {"kind": "build", "name": "build-race-ubuntu-01", "owner": contrib.STANDALONE_OWNER, "schema": 1},
             ),
         )
         for cycle, blocker, payload in blockers:
@@ -2817,7 +2605,6 @@ class CycleCleanupTest(unittest.TestCase):
                 self.logs / ".lifecycle.lock",
                 self.image_builds / ".image-cache.lock",
                 self.live_jobs / ".lifecycle.lock",
-                self.deb_locks / "terminal.lock",
                 self.root / "standalone" / ".lifecycle.lock",
             ),
         )
@@ -2852,26 +2639,6 @@ class CycleCleanupTest(unittest.TestCase):
                     ),
                 )
                 self.assertEqual(removed, len(plan.targets))
-
-
-    def test_digest_confirmed_cleanup_removes_a_finalized_deb_result(self) -> None:
-        status, output = self.collected_deb_result("package-ubuntu-01")
-        plan = contrib.build_cleanup_plan(
-            self.repo,
-            "package",
-            inspect_runtime=False,
-        )
-        log = self.deb_results / "package-ubuntu-01.log"
-        remove = self.deb_results / "package-ubuntu-01.remove.json"
-        self.assertEqual(
-            {target.path for target in plan.targets},
-            {status, remove, log, output},
-        )
-        self.assertEqual(contrib.remove_cleanup_plan(self.repo, plan, plan.digest), 4)
-        self.assertFalse(status.exists())
-        self.assertFalse(remove.exists())
-        self.assertFalse(log.exists())
-        self.assertFalse(output.exists())
 
     def test_cleanup_transaction_recovers_every_upstream_file_kill_point(self) -> None:
         for removed_count in range(4):
@@ -3057,28 +2824,6 @@ class CycleCleanupTest(unittest.TestCase):
         self.assertTrue(marker.exists())
         self.assertTrue(staging.is_symlink())
 
-    def test_cleanup_transaction_recovers_every_deb_file_kill_point(self) -> None:
-        for removed_count in range(5):
-            cycle = f"crash-deb-{removed_count}"
-            self.collected_deb_result(f"{cycle}-ubuntu-01")
-            plan = contrib.build_cleanup_plan(
-                self.repo,
-                cycle,
-                inspect_runtime=False,
-            )
-            self.assertEqual(len(plan.targets), 4)
-            self.assertEqual(
-                {
-                    suffix
-                    for target in plan.targets
-                    for suffix in (".status.json", ".remove.json", ".log", ".tar")
-                    if target.path.name.endswith(suffix)
-                },
-                {".status.json", ".remove.json", ".log", ".tar"},
-            )
-            marker = self.leave_cleanup_transaction(plan, removed_count)
-            self.assert_cleanup_transaction_resumes(plan, marker, removed_count)
-
     def test_cleanup_transaction_rejects_tampering_and_unknown_state(self) -> None:
         self.collected_result("tampered-cycle-focused-01")
         plan = contrib.build_cleanup_plan(
@@ -3149,97 +2894,6 @@ class CycleCleanupTest(unittest.TestCase):
             contrib.remove_cleanup_plan(self.repo, plan, plan.digest)
         self.assertIsNone(contrib.load_pending_cleanup_transaction(self.repo))
 
-    def test_cleanup_rejects_deb_manifest_provenance_tampering(self) -> None:
-        status_path, _output = self.collected_deb_result("package-ubuntu-01")
-        status = json.loads(status_path.read_text(encoding="utf-8"))
-        status["manifest"]["source_commit"] = "9" * 40
-        status_path.write_text(json.dumps(status) + "\n", encoding="utf-8")
-        with self.assertRaisesRegex(contrib.ContribError, "provenance is inconsistent"):
-            contrib.build_cleanup_plan(
-                self.repo,
-                "package",
-                inspect_runtime=False,
-            )
-
-    def test_cleanup_accepts_a_current_failed_deb_result(self) -> None:
-        status_path, output = self.collected_deb_result("package-ubuntu-01")
-        output.unlink()
-        status = json.loads(status_path.read_text(encoding="utf-8"))
-        status.update(
-            {
-                "container": {},
-                "exit_code": 1,
-                "manifest": {},
-                "output_sha256": "",
-                "validation_error": "worker failed",
-                "validation_ok": False,
-            }
-        )
-        status_path.write_bytes(contrib.canonical_json_bytes(status))
-        self.write_deb_remove_transaction("package-ubuntu-01", status)
-        plan = contrib.build_cleanup_plan(
-            self.repo,
-            "package",
-            inspect_runtime=False,
-        )
-        self.assertEqual(
-            {target.path for target in plan.targets},
-            {
-                status_path,
-                self.deb_results / "package-ubuntu-01.log",
-                self.deb_results / "package-ubuntu-01.remove.json",
-            },
-        )
-
-    def test_cleanup_rejects_a_noncurrent_deb_status_schema(self) -> None:
-        status_path, _output = self.collected_deb_result("package-ubuntu-01")
-        status = json.loads(status_path.read_text(encoding="utf-8"))
-        status["unexpected"] = True
-        status_path.write_text(json.dumps(status) + "\n", encoding="utf-8")
-        with self.assertRaisesRegex(contrib.ContribError, "current owned schema"):
-            contrib.build_cleanup_plan(
-                self.repo,
-                "package",
-                inspect_runtime=False,
-            )
-
-    def test_cleanup_requires_the_deb_removal_transaction(self) -> None:
-        self.collected_deb_result("package-ubuntu-01")
-        marker = self.deb_results / "package-ubuntu-01.remove.json"
-        marker.unlink()
-
-        with self.assertRaisesRegex(contrib.ContribError, "DEB removal transaction"):
-            contrib.build_cleanup_plan(
-                self.repo,
-                "package",
-                inspect_runtime=False,
-            )
-
-    def test_cleanup_rejects_a_tampered_deb_removal_transaction(self) -> None:
-        self.collected_deb_result("package-ubuntu-01")
-        marker = self.deb_results / "package-ubuntu-01.remove.json"
-        transaction = json.loads(marker.read_text(encoding="utf-8"))
-        transaction["owner_record"]["runner_sha256"] = "0" * 64
-        marker.write_bytes(contrib.canonical_json_bytes(transaction))
-
-        with self.assertRaisesRegex(contrib.ContribError, "digest is inconsistent"):
-            contrib.build_cleanup_plan(
-                self.repo,
-                "package",
-                inspect_runtime=False,
-            )
-
-    def test_cleanup_refuses_deb_runtime_state(self) -> None:
-        self.collected_result("package-focused-01")
-        runtime = self.deb_runs / "package-ubuntu-01"
-        runtime.mkdir(mode=0o700)
-        with self.assertRaisesRegex(contrib.ContribError, "runtime state"):
-            contrib.build_cleanup_plan(
-                self.repo,
-                "package",
-                inspect_runtime=False,
-            )
-
     def test_cleanup_covers_standalone_jobs(self) -> None:
         results = self.root / "standalone" / "results"
         results.mkdir(mode=0o700, parents=True)
@@ -3258,138 +2912,6 @@ class CycleCleanupTest(unittest.TestCase):
         self.assertEqual([target.path for target in plan.targets], [results / "audit-ubuntu-01"])
         contrib.remove_cleanup_plan(self.repo, plan, plan.digest)
         self.assertEqual([path.name for path in results.iterdir()], ["other-ubuntu-01"])
-
-    def test_cleanup_retains_validated_deb_cache_and_terminal_lock(self) -> None:
-        self.collected_result("audit-focused-01")
-        cache, selection_sha256 = self.retained_deb_selection_cache()
-        self.deb_sources.mkdir(mode=0o700)
-        legacy = self.deb_sources / f"{'1' * 40}-checkout.bundle"
-        legacy.write_bytes(b"legacy cache\n")
-        legacy.chmod(0o600)
-        self.deb_locks.mkdir(mode=0o700)
-        terminal_lock = self.deb_locks / "terminal.lock"
-        terminal_lock.touch(mode=0o600)
-        image_locks = self.deb_locks / "images"
-        image_locks.mkdir(mode=0o700)
-        image_lock = image_locks / f"ubuntu-26.04-{'8' * 64}.lock"
-        image_lock.touch(mode=0o600)
-        with patch.object(
-            contrib,
-            "deb_selection_semantic_digest",
-            return_value=selection_sha256,
-        ):
-            plan = contrib.build_cleanup_plan(
-                self.repo,
-                "audit",
-                inspect_runtime=False,
-            )
-            retained = contrib.cleanup_plan_payload(self.repo, plan)["retained"]
-            self.assertIn("deb-packages/selections/", retained)
-            self.assertIn("deb-packages/locks/terminal.lock", retained)
-            self.assertIn("deb-packages/locks/images/", retained)
-            self.assertEqual(
-                contrib.remove_cleanup_plan(self.repo, plan, plan.digest),
-                3,
-            )
-        self.assertTrue(cache.exists())
-        self.assertTrue(terminal_lock.exists())
-        self.assertTrue(image_lock.exists())
-        self.assertTrue(legacy.exists())
-
-    def test_cleanup_does_not_reparse_an_incompatible_historical_deb_cache(
-        self,
-    ) -> None:
-        self.collected_result("audit-focused-01")
-        cache, historical_sha256 = self.retained_deb_selection_cache()
-        active_sha256 = "c" * 64
-        self.assertNotEqual(historical_sha256, active_sha256)
-        with patch.object(
-            contrib,
-            "deb_selection_semantic_digest",
-            return_value=active_sha256,
-        ) as semantic_digest:
-            plan = contrib.build_cleanup_plan(
-                self.repo,
-                "audit",
-                inspect_runtime=False,
-            )
-        semantic_digest.assert_called_once_with(contrib.AUTOMATION_ROOT)
-        self.assertTrue(cache.exists())
-        self.assertEqual(
-            contrib.remove_cleanup_plan(self.repo, plan, plan.digest),
-            3,
-        )
-
-    def test_cleanup_rejects_tampered_retained_deb_selection_cache(self) -> None:
-        self.collected_result("audit-focused-01")
-        cache, selection_sha256 = self.retained_deb_selection_cache()
-        (cache / "lab" / "control.txt").write_text("tampered\n", encoding="utf-8")
-        with (
-            patch.object(
-                contrib,
-                "deb_selection_semantic_digest",
-                return_value=selection_sha256,
-            ),
-            self.assertRaisesRegex(contrib.ContribError, "provenance is inconsistent"),
-        ):
-            contrib.build_cleanup_plan(
-                self.repo,
-                "audit",
-                inspect_runtime=False,
-            )
-
-    def test_cleanup_refuses_incomplete_deb_selection_publication(self) -> None:
-        self.collected_result("audit-focused-01")
-        self.deb_selections.mkdir(mode=0o700)
-        marker = self.deb_selections / ".selection-cache.partial.owner.json"
-        marker.write_text("{}\n", encoding="utf-8")
-        marker.chmod(0o600)
-        with self.assertRaisesRegex(contrib.ContribError, "runtime state"):
-            contrib.build_cleanup_plan(
-                self.repo,
-                "audit",
-                inspect_runtime=False,
-            )
-
-    def test_cleanup_refuses_incomplete_deb_source_publication(self) -> None:
-        self.collected_result("audit-focused-01")
-        self.deb_sources.mkdir(mode=0o700)
-        marker = self.deb_sources / ".source-snapshot.partial.owner.json"
-        marker.write_text("{}\n", encoding="utf-8")
-        marker.chmod(0o600)
-        with self.assertRaisesRegex(contrib.ContribError, "runtime state"):
-            contrib.build_cleanup_plan(
-                self.repo,
-                "audit",
-                inspect_runtime=False,
-            )
-
-    def test_cleanup_rejects_unrecognized_deb_terminal_lock(self) -> None:
-        self.collected_result("audit-focused-01")
-        self.deb_locks.mkdir(mode=0o700)
-        unexpected = self.deb_locks / "other.lock"
-        unexpected.touch(mode=0o600)
-        with self.assertRaisesRegex(contrib.ContribError, "unrecognized entry"):
-            contrib.build_cleanup_plan(
-                self.repo,
-                "audit",
-                inspect_runtime=False,
-            )
-
-    def test_cleanup_rejects_unrecognized_deb_image_lock(self) -> None:
-        self.collected_result("audit-focused-01")
-        self.deb_locks.mkdir(mode=0o700)
-        image_locks = self.deb_locks / "images"
-        image_locks.mkdir(mode=0o700)
-        unexpected = image_locks / "ubuntu-26.04-current.lock"
-        unexpected.touch(mode=0o600)
-
-        with self.assertRaisesRegex(contrib.ContribError, "unrecognized entry"):
-            contrib.build_cleanup_plan(
-                self.repo,
-                "audit",
-                inspect_runtime=False,
-            )
 
     def test_cleanup_refuses_a_target_changed_after_planning(self) -> None:
         self.collected_result("audit-focused-01")

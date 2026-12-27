@@ -56,7 +56,7 @@ LIVE_CONFIG_MODULE = INFRA_ROOT / "live_config.py"
 NETWORK_PROFILES_CONFIG = MAINTENANCE_ROOT / "profiles.yml"
 LIVE_CLI_CONFIG = MAINTENANCE_ROOT / "live-cli.yml"
 SELECTION_TOOL = MAINTENANCE_ROOT / "infra" / "upstream-tests" / "selection.py"
-DEB_JOB = MAINTENANCE_ROOT / "infra" / "deb-packages" / "job.py"
+STANDALONE_JOB = MAINTENANCE_ROOT / "infra" / "standalone" / "job.py"
 DEVELOPMENT_LOCK = dev_environment.PROJECT / "uv.lock"
 HARNESS_INPUTS = (
     INFRA_ROOT / ".containerignore",
@@ -99,7 +99,8 @@ HARNESS_INPUTS = (
     INFRA_ROOT / "wlr-virtual-pointer-v1.xml",
     INFRA_ROOT / "xwd_to_png.py",
     SELECTION_TOOL,
-    DEB_JOB,
+    STANDALONE_JOB,
+    STANDALONE_JOB.with_name("distros.toml"),
     TOOLS_ROOT / "package_version.py",
     TOOLS_ROOT / "dev_environment.py",
     TOOLS_ROOT / "contrib.py",
@@ -2617,10 +2618,6 @@ def packaged_runtime_validation(payload: dict[str, Any], report: Path) -> bool:
                     return False
                 record = json.loads(path.read_text())
                 runner.package_runtime.validate_evidence(record, packages[role], role)
-                integrity = report.parent / scenario["name"] / f"{role}-package-integrity.json"
-                ensure_private_regular(integrity)
-                if integrity.stat().st_size > 1024 * 1024 or json.loads(integrity.read_text()) != record:
-                    return False
                 if scenario[role]["packages"] != record:
                     return False
         return bool(payload["scenarios"])

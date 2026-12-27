@@ -19,8 +19,8 @@ import shutdown_fixture as fixture
 ABORT_REPORT = """Fatal Python error: Aborted
 
 Current thread 0x00007f09d83ec200 [python3] (most recent call first):
-  File "/usr/lib/python3/dist-packages/xpra/server/glib_server.py", line 42 in do_run
-  File "/usr/bin/xpra", line 21 in <module>
+  File "/home/lab/.cache/xpra/0123/xpra.tar.gz/python/lib/python3.14/site-packages/xpra/server/glib_server.py", line 42 in do_run
+  File "/home/lab/.cache/xpra/0123/xpra.tar.gz/bin/xpra", line 21 in <module>
 
 Current thread's C stack trace (most recent call first):
   Binary file "python3", at _Py_DumpStack+0x4a [0x47728a]

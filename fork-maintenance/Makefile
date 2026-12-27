@@ -15,7 +15,6 @@ LIVE_SUITE := $(LIVE_PYTHON) $(AUTOMATION_ROOT)/infra/live/suite.py
 LIVE_LOG_AUDIT := $(LIVE_PYTHON) $(AUTOMATION_ROOT)/infra/live/log_audit.py
 LIVE_CONFIG := $(PYTHON) $(AUTOMATION_ROOT)/infra/live/live_config.py
 UPSTREAM_TESTS := $(AUTOMATION_ROOT)/infra/upstream-tests
-DEB_PACKAGES := $(AUTOMATION_ROOT)/infra/deb-packages
 STANDALONE := $(AUTOMATION_ROOT)/infra/standalone
 STANDALONE_JOB := $(PYTHON) $(STANDALONE)/job.py
 RUFF := $(DEV_VENV)/bin/ruff
@@ -39,8 +38,9 @@ NETWORK_PROFILE ?= $(shell $(LIVE_CONFIG) default-profile)
 RENDER_NODE ?=
 ZED_DIRECTORY ?=
 FROM ?=
-DEB_SERVER_RUN ?=
-DEB_CLIENT_RUN ?=
+STANDALONE_SERVER_RUN ?=
+STANDALONE_CLIENT_RUN ?=
+DISTRO ?=
 BUILD ?=
 ONLY ?=
 SCRATCH ?=
@@ -61,8 +61,8 @@ export XPRA_FORK_NETWORK_PROFILE := $(NETWORK_PROFILE)
 export XPRA_FORK_RENDER_NODE := $(RENDER_NODE)
 export XPRA_FORK_ZED_DIRECTORY := $(ZED_DIRECTORY)
 export XPRA_FORK_LIVE_FROM := $(FROM)
-export XPRA_FORK_DEB_SERVER_RUN := $(DEB_SERVER_RUN)
-export XPRA_FORK_DEB_CLIENT_RUN := $(DEB_CLIENT_RUN)
+export XPRA_FORK_STANDALONE_SERVER_RUN := $(STANDALONE_SERVER_RUN)
+export XPRA_FORK_STANDALONE_CLIENT_RUN := $(STANDALONE_CLIENT_RUN)
 export XPRA_FORK_SELECTOR := $(SELECTOR)
 export XPRA_FORK_BUILD := $(BUILD)
 export XPRA_FORK_ONLY := $(ONLY)
@@ -83,14 +83,13 @@ AUTOMATION_SHELL := infra/live/start_hardware_fixture.sh infra/live/start_waylan
 
 .PHONY: help check lint typecheck contributor-tests clean artifact-boundary doctor \
 	dev-venv dev-venv-check dev-venv-upgrade list repo-status repo-sync master-update develop-rebase objects-backfill \
-	patch-start-check isolated-start-check develop-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-deb-release \
+	patch-start-check isolated-start-check develop-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-standalone-release \
 	case-list case-new case-show case-commit case-check case-promotable case-drop develop-squash stack-check \
 	case-name-check stack-name-check selector-check optional-selector-check \
 	cycle-name-check cycle-clean-plan cycle-clean \
 	artifacts-clean-plan artifacts-clean artifacts-check artifact-tests \
 	knowledge-new knowledge-index knowledge-check artifacts-close-plan artifacts-close artifacts-close-check \
 	run-name-check image-run-name-check test-target-check live-options-check \
-	deb-policy-check \
 	test-image test-image-start test-image-status test-image-logs test-image-wait \
 	test-image-collect test-image-remove test-image-abort test-image-cache-remove test-versions \
 	test-start test-status test-logs test-wait test-collect test-remove test-abort \
@@ -100,9 +99,8 @@ AUTOMATION_SHELL := infra/live/start_hardware_fixture.sh infra/live/start_waylan
 	test-full test-full-cython test-full-no-compat \
 	live-all live-suite-check live-log-audit live-profile-list live-start live-status live-logs live-wait live-collect live-remove live-abort \
 	live-rgb live-h264 live-xpra-detach live-xpra-transport-loss live-xpra-hardware \
-	live-xpra-opengl-hardware live-wayland-keyboard live-x11-clipboard \
+	live-xpra-opengl-hardware live-debian-server live-wayland-keyboard live-x11-clipboard \
 	live-wayland-subsurface live-wayland-programs live-stack-policy-check \
-	deb-start deb-status deb-logs deb-wait deb-collect deb-remove deb-abort \
 	standalone-start standalone-check standalone-compare standalone-status standalone-logs standalone-wait \
 	standalone-collect standalone-remove standalone-abort standalone-local standalone-lock \
 	standalone-lock-upgrade standalone-outdated standalone-build-check standalone-document
@@ -158,8 +156,8 @@ help:
 		'make -C fork-maintenance ci-upstream-tests' \
 		'    With XPRA_CI_TARGET=full|full-cython|full-no-compat, apply stacks/develop' \
 		'    and run that one Ubuntu 26.04 unit-test leg' \
-		'make -C fork-maintenance ci-deb-release' \
-		'    Hosted manual workflow: build patched Ubuntu 26.04 and Debian 13 DEB tars and publish a release' \
+		'make -C fork-maintenance ci-standalone-release' \
+		'    Hosted manual workflow: build, check and publish both executables' \
 		'make -C fork-maintenance case-check CASE=name' \
 		'    One case commit applies alone on the base and can be removed from develop' \
 		'make -C fork-maintenance case-promotable CASE=name' \
@@ -183,7 +181,7 @@ help:
 		'make -C fork-maintenance live-all STACK=develop RUN=unique-prefix FROM=live-h264' \
 		'    After a fix, continue with the failed gate and the ones after it (never acceptance)' \
 		'make -C fork-maintenance live-suite-check STACK=develop RUN=unique-prefix' \
-		'    Every patch validation requires all ten profiles with all patches on both endpoints' \
+		'    Every patch validation requires all eleven profiles with all patches on both endpoints' \
 		'make -C fork-maintenance live-log-audit RUN=unique-name' \
 		'    List the errors and warnings of one collected live run which nothing explains' \
 		'make -C fork-maintenance typecheck' \
@@ -194,9 +192,6 @@ help:
 		'make -C fork-maintenance live-wait RUN=unique-name' \
 		'make -C fork-maintenance live-abort RUN=unique-name' \
 		'    Run or abort a durable physical-GPU profile; outputs stay below .artifacts/' \
-		'make -C fork-maintenance deb-start DISTRO=ubuntu-26.04 RUN=unique-name' \
-		'make -C fork-maintenance deb-{status,logs,wait,collect,remove,abort} RUN=unique-name' \
-		'    Build one patched DEB tar as an owned mount-free background job' \
 		'make -C fork-maintenance standalone-local [DISTRO=ubuntu-26.04]' \
 		'    Build HEAD as one executable for this computer; fork-maintenance/bin/xpra starts it' \
 		'make -C fork-maintenance standalone-start DISTRO=ubuntu-26.04 RUN=unique-name [SCRATCH=1]' \
@@ -230,9 +225,9 @@ check: dev-venv-check artifact-boundary ci-layout-check
 	@$(PYTHON) tools/test_runtime_audit.py
 	@PYTHONPATH="$(AUTOMATION_ROOT)/tools" $(PYTHON) tools/test_container_payload.py
 	@PYTHONPATH="$(AUTOMATION_ROOT)/tools" $(PYTHON) tools/test_podman_policy.py
-	@$(MAKE) --no-print-directory -C "$(DEB_PACKAGES)" check
 	@PYTHONPATH="$(AUTOMATION_ROOT)/tools" $(PYTHON) tools/test_package_version.py
 	@PYTHONPATH="$(AUTOMATION_ROOT)/tools:$(STANDALONE)" $(PYTHON) infra/standalone/test_standalone.py
+	@PYTHONPATH="$(AUTOMATION_ROOT)/tools:$(STANDALONE)" $(PYTHON) infra/standalone/test_release.py
 	@$(PYTHON) tools/test_dev_environment.py
 	@"$(LIVE_PYTHON)" -m unittest discover -s infra/live -p 'test_*.py'
 	@$(PYTHON) -m unittest discover -s infra/upstream-tests -p 'test_*.py'
@@ -342,10 +337,9 @@ ci-upstream-tests:
 			SELECTION=stacks/develop PATCH_MODE=patched \
 			SOURCE_REMOTE=origin SOURCE_COMMIT="$$source_commit"
 
-ci-deb-release:
-	@$(CONTRIB) ci-deb-prepare
-	@$(MAKE) --no-print-directory -C "$(DEB_PACKAGES)" ci-release \
-		SELECTION=stacks/develop
+ci-standalone-release:
+	@$(CONTRIB) ci-standalone-prepare
+	@$(PYTHON) $(STANDALONE)/release.py
 
 develop-check:
 	@$(CONTRIB) develop-check
@@ -528,6 +522,10 @@ live-xpra-hardware:
 		APPLICATION=hardware LIFECYCLE=application-exit ENCODING=h264 \
 		H264_CLIENT_POLICY=adaptive-alpha ALPHA_SCENARIOS=default
 
+live-debian-server:
+	@$(MAKE) --no-print-directory live-xpra-opengl-hardware \
+		STANDALONE_SERVER_RUN="$(STANDALONE_CLIENT_RUN)" STANDALONE_CLIENT_RUN="$(STANDALONE_SERVER_RUN)"
+
 live-xpra-opengl-hardware:
 	@$(MAKE) --no-print-directory live-start \
 		APPLICATION=opengl LIFECYCLE=application-exit ENCODING=h264 \
@@ -552,21 +550,6 @@ live-wayland-programs:
 	@$(MAKE) --no-print-directory live-start \
 		APPLICATION=programs LIFECYCLE=application-exit ENCODING=rgb \
 		H264_CLIENT_POLICY=strict ALPHA_SCENARIOS=default
-
-deb-policy-check:
-	@test -z "$(CASE)" && test "$(STACK)" = develop || { \
-		printf '%s\n' 'DEB packages must apply the complete stacks/develop queue' >&2; \
-		exit 2; \
-	}
-
-deb-start: deb-policy-check run-name-check
-	@$(MAKE) --no-print-directory -C "$(DEB_PACKAGES)" start \
-		RUN="$${XPRA_FORK_RUN}" DISTRO="$(DISTRO)" \
-		SELECTION=stacks/develop
-
-deb-status deb-logs deb-wait deb-collect deb-remove deb-abort: run-name-check
-	@$(MAKE) --no-print-directory -C "$(DEB_PACKAGES)" \
-		$(patsubst deb-%,%,$@) RUN="$${XPRA_FORK_RUN}"
 
 standalone-build-check:
 	@[[ "$${XPRA_FORK_BUILD}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$$ ]] || { \

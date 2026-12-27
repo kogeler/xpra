@@ -45,7 +45,7 @@ read-only review before implementing known corrections.
 After completing these iterations, review the resulting composed code and
 record the runbook's manual-review exit gate before any new Xpra test,
 clean/quarantine control, native/compiled regression,
-live profile or real DEB build; upstream-test image preparation waits too.
+live profile or real standalone build; upstream-test image preparation waits too.
 Applicability, static and offline fork-control/safety checks remain allowed.
 This is a reasoning checkpoint, not a Make target or a green-test certificate.
 
@@ -98,7 +98,7 @@ still uses the loop below without imposing a new whole-queue refresh review.
    case or neither, follows
    [test ownership and defects](../../../AGENTS.md#test-ownership-and-defects).
 
-Do not run all three full upstream legs or both DEB builds automatically after
+Do not run all three full upstream legs or both standalone builds automatically after
 each edit, and never rerun the whole live set to test a fix. Live validation
 follows [the live loop](live-tests.md#the-live-loop-fix-and-continue-then-one-complete-pass):
 every live profile runs with all case commits on both endpoints; at a failure,
@@ -161,9 +161,8 @@ lease, or force a stale image to pass validation.
 Focused does not mean build-free. The current runner creates fresh source and
 `setup.py unittests` installs Xpra before running the selected modules. Broad
 native/Cython compilation can still dominate a narrow run. The dependency image
-and ccache are not an incremental installed-Xpra cache. Live and DEB runners
-have their own input keys; a DEB builder image alone does not freeze packages
-resolved later from distribution archives. Record actual dependency versions
+and ccache are not an incremental installed-Xpra cache. The live and
+standalone runners have their own input keys. Record actual dependency versions
 when comparing failures. Do not promise a cache optimization before its
 invalidation, installed-module and real-run behavior are implemented and tested.
 
@@ -179,10 +178,10 @@ The local acceptance order is binding:
 2. Walk the complete-stack live gates. At failure, stop escalation, diagnose,
    fix under [test ownership and defects](../../../AGENTS.md#test-ownership-and-defects)
    and prove the fix narrowly, then continue from that same gate with
-   `FROM=<gate>` and a fresh prefix. Build matching DEBs only when actual
-   package inputs changed; reuse unchanged validated packages.
+   `FROM=<gate>` and a fresh prefix. Build new executables only when their
+   inputs changed; reuse unchanged validated ones.
 3. After the walk reaches `live-rgb`, close the implementation and structural
-   review below. Only then start one complete ten-profile pass and its
+   review below. Only then start one complete eleven-profile pass and its
    `live-suite-check`.
 4. After that pass succeeds and functional work is closed, fill missing final
    `full`, `full-cython`, and `full-no-compat` evidence. Do not run this matrix
@@ -217,14 +216,15 @@ necessary but does not prove equivalent installed features or active policies.
 For every affected boundary:
 
 1. Run the positive live suite from the exact validated Ubuntu server and
-   Debian client DEBs, supplied by successful, collected and removed named
-   package jobs through `DEB_SERVER_RUN` and `DEB_CLIENT_RUN`. Freeze their
-   archive/package checksums with the live context. Never substitute a second
-   source build, extracted imports alone, an equal version string or image tag.
-   A source change needs new matching package bytes before its live check;
-   a harness-only change may reuse exact still-valid packages.
+   Debian client executables, supplied by successful, collected standalone
+   builds through `STANDALONE_SERVER_RUN` and `STANDALONE_CLIENT_RUN`. Freeze
+   their digests and manifests with the live context. Never substitute a second
+   source build, an equal version string or image tag. A source change needs new
+   executables before its live check; a harness-only change may reuse exact
+   still-valid ones.
 2. Prove required capabilities at the actual unprivileged runtime boundary:
-   configured package versions, package-owned module paths and hashes, native
+   the digest of the executable, every unpacked file, the loaded module paths
+   and hashes, native
    security modules, role-specific backends and codec modules. Required means
    fail on absence, not skip, silently disable or fall back. Verify active
    policy and the subsequent exercised operation, not just a requested option.
@@ -302,7 +302,7 @@ digests and errors. Do not relabel old evidence with new candidate identities.
 Before launching expensive final work, list the missing or invalidated gates.
 Reuse a valid development-stage named result when it already proves the exact
 final requirement. A change of phase or a later date is not invalidation.
-For each proposed full leg, DEB build or complete live pass, record the
+For each proposed full leg, standalone build or complete live pass, record the
 requirement, last valid named result, exact changed exercised inputs (or missing
 coverage), why reuse cannot satisfy it, and the narrower check already completed.
 For a live continuation also record the failed gate and `FROM` value. If that
@@ -338,7 +338,7 @@ Fill the ledger's gaps on the reviewed stable candidate:
 1. Required non-vacuous clean controls, case/dependency and composed focused
    checks, affected native/subsystem gates, current clean quarantine proof and
    complete offline fork-control checks.
-2. All ten positive live profiles with the complete `stacks/develop` stack on
+2. All eleven positive live profiles with the complete `stacks/develop` stack on
    both endpoints, for every case validation, including an unchanged-base fix.
    Reach it through the live loop; the acceptance is one complete
    `live-all STACK=develop RUN=<fresh-prefix>` pass without a fix in between,
@@ -346,8 +346,8 @@ Fill the ledger's gaps on the reviewed stable candidate:
    stale results and mixed candidate inputs.
    Developing or accepting case-only, partial-stack or clean-endpoint live tests
    is forbidden. Case ownership describes the regression oracle, never a live
-   selection. The runtime rule requires both matching real DEB artifacts;
-   reuse unchanged validated artifacts rather than rebuilding at phase changes.
+   selection. The runtime rule requires both matching executables;
+   reuse unchanged validated ones rather than rebuilding at phase changes.
 3. After own live acceptance and functional closure, all three missing full
    Ubuntu upstream legs: `full`, `full-cython`, `full-no-compat`. Retain any
    already valid result with equivalent inputs; this is not an instruction to
@@ -392,13 +392,13 @@ or an assumption that a small diff is harmless.
 | Change | Required decision |
 | --- | --- |
 | Embedded source changes | Old-base results cannot accept the new base; complete the new-base final set. |
-| Exercised production behavior changes | Recheck its regression and affected native consumers and composed stack. All ten live results bind the entire applied product: a semantic product change invalidates the complete live suite, not merely its topical profile. Resume the development walk before another full pass. |
-| Case history/ownership changes, applied product and tests unchanged | Check affected case owners/dependencies and the whole stack. Prove old/new applied-tree equality and unchanged test inventories, assertions, harness, build/runtime inputs. Retain completed full, package and live results under the exact equivalence rule below; do not rebuild merely to obtain new provenance IDs. |
+| Exercised production behavior changes | Recheck its regression and affected native consumers and composed stack. All eleven live results bind the entire applied product: a semantic product change invalidates the complete live suite, not merely its topical profile. Resume the development walk before another full pass. |
+| Case history/ownership changes, applied product and tests unchanged | Check affected case owners/dependencies and the whole stack. Prove old/new applied-tree equality and unchanged test inventories, assertions, harness, build/runtime inputs. Retain completed full, standalone and live results under the exact equivalence rule below; do not rebuild merely to obtain new provenance IDs. |
 | Regression or oracle changes | Recheck that assertion against its subject; redo the clean control if its trigger/assertion changes. Do not reuse the old weaker assertion as proof of the new one. |
 | Production-only edit with identical clean control | Retain the clean result only with exact tests-only applied-tree, commands, mode, image and relevant environment equivalence; equality of the case diff alone is not the criterion. |
 | Runner preflight guard only | Narrow runner regression and direct preflight reproduction; no full Xpra run when the downstream source, selection, entrypoint, image inputs and commands are unchanged. |
-| Live harness only | Test the affected control behavior (replay an oracle change on the retained evidence), continue the live loop from the affected gate, then finish with one complete pass. Do not rerun upstream suites or DEBs when their inputs are unchanged. Rebuild an image only when its actual input key changes. |
-| Non-semantic source/documentation refresh | Resolve, check whitespace and affected fork controls. Reuse unchanged focused/native/full/package/live evidence under the strict rule. Complete ten-profile coverage remains mandatory, but an equivalent already accepted pass satisfies it. |
+| Live harness only | Test the affected control behavior (replay an oracle change on the retained evidence), continue the live loop from the affected gate, then finish with one complete pass. Do not rerun upstream suites or standalone builds when their inputs are unchanged. Rebuild an image only when its actual input key changes. |
+| Non-semantic source/documentation refresh | Resolve, check whitespace and affected fork controls. Reuse unchanged focused/native/full/standalone/live evidence under the strict rule. Complete eleven-profile coverage remains mandatory, but an equivalent already accepted pass satisfies it. |
 | Build/ABI/toolchain/installed-module composition | Exercise the actual affected build/import boundary; image tag equality alone cannot justify reuse. |
 
 Raw provenance and semantic equivalence are distinct. If a raw digest changes,

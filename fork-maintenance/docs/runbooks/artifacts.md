@@ -9,14 +9,6 @@ Xpra repository root:
 .artifacts/fork-maintenance/
 ├── build-contexts/
 ├── cycle-cleanups/
-├── deb-packages/
-│   ├── locks/
-│   ├── outputs/
-│   ├── releases/
-│   ├── results/
-│   ├── runs/
-│   ├── selections/
-│   └── sources/
 ├── dev-venv/
 ├── jobs/
 ├── knowledge/
@@ -76,8 +68,7 @@ are storage classes, never current run/cycle/session names or dates:
   generated registry. The policy loader rejects any other permanent class;
 - `infrastructure`: lifecycle/recovery authorities and their lock files;
 - `task`: session work (`work/`) and every reusable filesystem cache (build
-  contexts, source archives and bundles, DEB sources/selections/image-key
-  locks, the development environment, the local standalone build).
+  contexts, source archives and bundles, the development environment, the local standalone build).
 
 Structural `containers` remain; their other safe children are disposable. The
 same policy applies to yesterday's log and a newly generated log. No age
@@ -105,13 +96,13 @@ targets. A changed target, new disposable file, policy change or newly owned
 result invalidates the old confirmation. Filesystem allocation, compression and
 shared extents can make actual freed disk space differ from apparent bytes.
 
-Both planning and removal hold the same four lifecycle locks as `cycle-clean`.
+Both planning and removal hold the same lifecycle locks as `cycle-clean`.
 An existing runtime record protects its exact job family even when the owner
 is old, exited or not collectable by today's schema. Read-only Podman inspection
 also protects owned containers/networks without a local owner. Remaining job
-state is finished through `test-*`, `test-image-*`, `live-*` or `deb-*`; the
+state is finished through `test-*`, `test-image-*`, `live-*` or `standalone-*`; the
 housekeeping command neither signals processes nor unlinks their authority.
-Runtime/recovery authorities and the four locks remain protected even if an
+Runtime/recovery authorities and the locks remain protected even if an
 accidental policy edit omits their keep entry. Unknown runtime layouts fail
 closed. Recovery state is retained. Symlinks inside a disposable tree,
 including absolute ones such as a virtual environment's interpreter link, are
@@ -192,25 +183,9 @@ The durable and transient subtrees have these exact ownership boundaries:
   `live-results/.<RUN>.freeze-abort-{staging,result}` directories; collection
   and removal retain the result tree plus
   `jobs/live/<RUN>.{log,status.json,remove.json}`;
-- DEB source caches use
-  `deb-packages/sources/<checkout-sha>-<snapshot-sha>/{source.bundle,source.json}`;
-  immutable queue caches use
-  `deb-packages/selections/<selection-sha>-<metadata-sha>/{lab,selection.json}`;
-  a local start first owns `deb-packages/runs/<RUN>.prelaunch.json`, and an abort
-  publishes `deb-packages/runs/<RUN>.abort.json` until its exact transaction
-  completes; finalized local results are the status/log/removal-transaction set
-  in `results/` plus the output tar in `outputs/` only for a validated success;
-- DEB output validation owns only the siblings
-  `.<tar>.validate`, `..<tar>.validate.partial`, and
-  `.<tar>.validate.owner.json` in that output's parent; the marker binds the
-  exact output inode and size. Local output scratch blocks cleanup of its
-  matching cycle, while hosted scratch remains inside release staging for
-  operator review;
-- a completed hosted release tree is
-  `deb-packages/releases/run-<run-id>-attempt-<n>/` and retains the two tar
-  assets, `release-notes.md`, `publication.json`, and the two hidden
-  distribution container ownership records; it is review state outside local
-  cycle cleanup;
+- a standalone job owns `standalone/runs/<RUN>/`; `collect` publishes
+  `standalone/results/<RUN>/` with one rename, with `status.json`, `job.log`, and
+  for a successful build the executable and its `manifest.json`;
 - cycle cleanup owns schema-2 `cycle-cleanups/<CYCLE>.remove.json` and may
   temporarily stage a live result tree at
   `cycle-cleanups/.<CYCLE>.<index>.remove`; the transaction binds its exact
@@ -221,16 +196,13 @@ The durable and transient subtrees have these exact ownership boundaries:
 `dev-venv/` is the one virtual environment, for development tools only, from
 `infra/dev/uv.lock`; session close discards it and `make dev-venv` makes it again.
 
-Upstream-test and live terminal transitions each use one retained subsystem
-`.lifecycle.lock`; DEB start/collect/remove/abort transitions use the retained
-`deb-packages/locks/terminal.lock`, and those of the standalone jobs
-`standalone/.lifecycle.lock`. These files are validated mode-`0600`
+Upstream-test, live and standalone transitions each use one retained subsystem
+`.lifecycle.lock`. These files are validated mode-`0600`
 holders for crash-releasing kernel locks, not run identities and not disposable
-cycle results. Selection/source cache lock files are retained for the same
+cycle results. Source cache lock files are retained for the same
 reason. Upstream image handoff uses retained
-`upstream-tests/image-builds/.image-cache.lock`, and each DEB image key uses
-`deb-packages/locks/images/<distro>-<input-sha>.lock`; their Podman children
-inherit the open locks. A partial directory or owner marker is runtime state,
+`upstream-tests/image-builds/.image-cache.lock`; its Podman children
+inherit the open lock. A partial directory or owner marker is runtime state,
 not a cache.
 
 Do not create tracked `evidence/`, `runs/`, `results/`, or `communications/`
@@ -268,9 +240,9 @@ Stop and let the owner inspect it.
 
 ## Immutable run identities
 
-Every upstream-test, live, or DEB job uses a unique validated `RUN`. Only a
+Every upstream-test, live, or standalone job uses a unique validated `RUN`. Only a
 standalone upstream-test image build uses a separate unique `IMAGE_RUN`. Image
-builds embedded in live and DEB jobs are owned by their parent `RUN`. Names are
+builds embedded in live and standalone jobs are owned by their parent `RUN`. Names are
 no-clobber identities and are never reused for a retry.
 
 An acceptance-capable completed local result binds the exact source commit,
@@ -311,12 +283,12 @@ make -C fork-maintenance test-image-logs IMAGE_RUN=name
 make -C fork-maintenance test-image-collect IMAGE_RUN=name
 ```
 
-DEB package job:
+Standalone build or check:
 
 ```bash
-make -C fork-maintenance deb-status RUN=name
-make -C fork-maintenance deb-logs RUN=name
-make -C fork-maintenance deb-collect RUN=name
+make -C fork-maintenance standalone-status RUN=name
+make -C fork-maintenance standalone-logs RUN=name
+make -C fork-maintenance standalone-collect RUN=name
 ```
 
 Keep failed runs until their first failed boundary and logs have been reviewed.
@@ -330,11 +302,11 @@ After review, remove only the named owned transient state:
 make -C fork-maintenance test-remove RUN=name
 make -C fork-maintenance live-remove RUN=name
 make -C fork-maintenance test-image-remove IMAGE_RUN=name
-make -C fork-maintenance deb-remove RUN=name
+make -C fork-maintenance standalone-remove RUN=name
 make -C fork-maintenance test-abort RUN=running-or-lost-name
 make -C fork-maintenance live-abort RUN=running-or-lost-live-name
 make -C fork-maintenance test-image-abort IMAGE_RUN=running-or-lost-image-name
-make -C fork-maintenance deb-abort RUN=running-or-lost-package-name
+make -C fork-maintenance standalone-abort RUN=running-or-lost-build-name
 ```
 
 Cleanup verifies owner records, PID/start-time/process-group identity plus the
@@ -377,21 +349,11 @@ marker before populating the context. `test-image-status` can inspect it and
 `test-image-abort` is its only recovery path after an interrupted starter;
 collection is unavailable until the durable main owner exists.
 
-A local DEB start publishes `deb-packages/runs/<RUN>.prelaunch.json` before its
-run directory or main owner. `deb-status` and `deb-logs` expose it. Before
-changing owned state, `deb-abort` publishes
-`deb-packages/runs/<RUN>.abort.json`; status exposes the aborting phase and a
-retry completes the exact transaction before deleting that marker last.
-Output-validation scratch is recovered only by a later validation, `deb-remove`,
-or `deb-abort` after its external marker proves the exact tar inode and scratch
-paths.
-
-Each collected test, standalone-image, live, or DEB remove target publishes a
+Each collected test, standalone-image or live remove target publishes a
 retained transaction before its first destructive step. Reinvoke the same target
 after interruption: the transaction revalidates the original owner and evidence
 and completes only that exact deletion. Test and image transactions live in
-`upstream-tests/logs/`, live transactions in `jobs/live/`, and DEB transactions
-in `deb-packages/results/`; all remain with the collected result until cycle
+`upstream-tests/logs/`, live transactions in `jobs/live/`; all remain with the collected result until cycle
 cleanup.
 
 When a live main owner is absent, its exact schema-1 removal transaction is the
@@ -435,12 +397,11 @@ make -C fork-maintenance cycle-clean \
 Every `RUN` and `IMAGE_RUN` in that cycle must begin with `cycle-prefix-`. The
 planner blocks on transient owner/partial/abort records, unsafe retained lock
 files, owned process records or Podman objects, incomplete or modified
-evidence, and foreground payload or DEB validation scratch. It preserves
-content-verified frozen source bundles and archives, immutable DEB selection
-snapshots, input-keyed build contexts and label-verified images, ccache, and
+evidence, and foreground payload or a standalone job which was not removed. It preserves
+content-verified frozen source bundles and archives, input-keyed build contexts and label-verified images, ccache, and
 virtual environments by default.
 Plan and execution acquire the retained upstream-test lifecycle, upstream
-image-cache, live lifecycle, and DEB terminal locks in that fixed order.
+image-cache, live lifecycle, and standalone lifecycle locks in that fixed order.
 Before its first deletion, `cycle-clean` publishes
 schema-2 `cycle-cleanups/<CYCLE>.remove.json`. It binds directory target
 device/inode/fingerprint state and atomically stages those targets at
@@ -449,13 +410,6 @@ schema-1 `.<CYCLE>.<index>.rmtree.json`; a retry validates that phase and the
 staging device/inode instead of re-hashing a partial tree. After interruption,
 rerun the same cycle with the same confirmation digest to resume the exact
 transaction.
-Every `deb-remove` retains an immutable finalized status, matching hashed log,
-and removal transaction; a validated success also retains its tar, while a
-failed result must not. Cycle cleanup removes that exact set and rejects an
-incomplete result set or orphaned/changed output.
-Hosted `deb-packages/releases/` staging is not named by a local cycle and is
-retained for operator review; cycle cleanup never treats it as a reusable DEB
-result or deletes it implicitly.
 
 See [`cycle-cleanup.md`](cycle-cleanup.md) for the completion boundary and full
 review sequence. Caches preserved by cycle cleanup still belong to the session

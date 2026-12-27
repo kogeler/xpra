@@ -51,7 +51,7 @@ candidate-freeze, and final-acceptance phases in [`validation.md`](validation.md
 only after the manual-review exit gate. During the initial review, finish all
 review-driven adaptations, removals and regression-ownership migrations before
 starting any new Xpra test, quarantine run, native/compiled regression, live
-profile, or real package build. The per-case range-diff and `case-check`
+profile, or real standalone build. The per-case range-diff and `case-check`
 inventory, static inspection, whitespace/lint and offline fork-control/safety
 checks are not runtime validation and remain allowed. Review and implement
 incrementally, one atomic case at a time. Do not accumulate a whole-queue
@@ -106,8 +106,8 @@ reviews the quarantine duty in the same incremental pass. It resolves and
 reviews the complete resulting queue before runtime tests.
 It then confirms or revisits those conclusions through every available
 tests-only control, the clean quarantine reassessment, focused/native tests,
-both real distribution package builds, all three full upstream legs, and all
-ten complete-stack live profiles. Every case requires the same detailed
+both real standalone builds, all three full upstream legs, and all
+eleven complete-stack live profiles. Every case requires the same detailed
 correctness and necessity analysis, including cases whose commit replayed
 without conflict and whose diff did not change.
 
@@ -164,7 +164,7 @@ authority:
    [`test-quarantine.md`](test-quarantine.md),
    [`upstream-tests.md`](upstream-tests.md),
    [`live-tests.md`](live-tests.md), and, when applicable,
-   [`deb-packages.md`](deb-packages.md);
+   [`standalone.md`](standalone.md);
 8. [`cycle-cleanup.md`](cycle-cleanup.md),
    [`session-close.md`](session-close.md) and
    [`publish-develop.md`](publish-develop.md).
@@ -314,7 +314,7 @@ it is absent; a symlink, non-directory root, or unreadable root is a hard stop:
 
 First establish exclusive maintenance coordination for this checkout and its
 artifact tree: no other operator, agent, or automation may commit to or
-rewrite `develop`, or start a test, live, DEB, image, standalone, or
+rewrite `develop`, or start a test, live, standalone, image, or
 cleanup lifecycle from this point through the rebase and initial post-rebase
 resolution. The per-subsystem locks serialize individual transitions but this
 cross-subsystem scan cannot hold them as one atomic lease; without that
@@ -352,15 +352,6 @@ for state_path in \
   "$state_root/build-contexts" \
   "$state_root/build-contexts/live" \
   "$state_root/source-archives" \
-  "$state_root/deb-packages" \
-  "$state_root/deb-packages/runs" \
-  "$state_root/deb-packages/results" \
-  "$state_root/deb-packages/sources" \
-  "$state_root/deb-packages/selections" \
-  "$state_root/deb-packages/outputs" \
-  "$state_root/deb-packages/releases" \
-  "$state_root/deb-packages/locks" \
-  "$state_root/deb-packages/locks/images" \
   "$state_root/standalone" \
   "$state_root/standalone/runs" \
   "$state_root/standalone/results"; do
@@ -391,12 +382,6 @@ for state_path in \
   "$state_root/upstream-tests/sources" \
   "$state_root/jobs/live" \
   "$state_root/live-results" \
-  "$state_root/deb-packages/runs" \
-  "$state_root/deb-packages/results" \
-  "$state_root/deb-packages/sources" \
-  "$state_root/deb-packages/selections" \
-  "$state_root/deb-packages/outputs" \
-  "$state_root/deb-packages/releases" \
   "$state_root/standalone/runs"; do
   if test -L "$state_path"; then
     printf 'unsafe state root: %s\n' "$state_path" >&2
@@ -424,11 +409,7 @@ done
 
 for state_path in \
   "$state_root/upstream-tests/.foreground-payload" \
-  "$state_root/upstream-tests/.foreground-payload.owner.json" \
-  "$state_root/deb-packages/sources/.source-snapshot.partial" \
-  "$state_root/deb-packages/sources/.source-snapshot.partial.owner.json" \
-  "$state_root/deb-packages/selections/.selection-cache.partial" \
-  "$state_root/deb-packages/selections/.selection-cache.partial.owner.json"; do
+  "$state_root/upstream-tests/.foreground-payload.owner.json"; do
   if test -L "$state_path"; then
     printf 'unsafe runtime state: %s\n' "$state_path" >&2
     exit 1
@@ -439,26 +420,13 @@ done
 
 for state_path in \
   "$state_root/upstream-tests/image-builds" \
-  "$state_root/deb-packages/runs"; do
+  "$state_root/standalone/runs"; do
   if test -e "$state_path"; then
     find "$state_path" -xdev -mindepth 1 -maxdepth 1 -type d -print
   fi
 done
-
-release_root="$state_root/deb-packages/releases"
-if test -e "$release_root"; then
-  find "$release_root" -xdev -mindepth 1 -maxdepth 2 -print
-fi
 )
 ```
-
-Treat every entry printed below `deb-packages/releases/` separately from local
-DEB run state. It is hosted publication staging, has no local cleanup or resume
-authority, and is not cycle-owned. Review it against the exact completed or
-interrupted structure in [`deb-packages.md`](deb-packages.md). A nonempty
-release tree stops this agent-run refresh for operator review; never invoke the
-hosted publication target, mutate GitHub, or remove that tree locally to make
-the inventory pass.
 
 The filesystem inventory is not sufficient because an interrupted runtime can
 leave an owned Podman object after losing its filesystem owner, or a damaged
@@ -477,7 +445,7 @@ Inspect every listed container and network by immutable ID because the network
 listing need not expose labels. From those inspections and the complete
 image/volume listings, select every object which has any
 `io.xpra.fork-maintenance.*` or `io.xpra.lab.*` label; whose name has a known
-maintenance prefix such as `xpra-fork-maintenance-live-` or `xpra-deb-`; or
+maintenance prefix such as `xpra-fork-maintenance-live-` or `xpra-standalone-`; or
 whose name/ID occurs in a current record or retained removal transaction.
 Inspect each selected image or volume too.
 Every selected runtime object must map one-to-one to the exact identity and
@@ -529,13 +497,13 @@ test image is disposable by the same bounded rule. Do not invent replacement
 owner/migration records or resurrect retired tooling. The ccache volume and
 other persistent data remain outside automatic image-cache disposal.
 
-Derive each candidate identifier only from its canonical path shape: for DEB
+Derive each candidate identifier only from its canonical path shape: for standalone
 and image-build `owner.json`, the run name is the validated parent directory,
 not the basename. Before invoking a lifecycle reader for a removal
 transaction, inspect its safe bounded `owner`, `kind`, and schema. Then let the
 matching current lifecycle command validate every current-namespace record.
-Inspect a test, live, DEB, or image-build owner with the corresponding
-`test-status`, `live-status`, `deb-status`, or `test-image-status` target.
+Inspect a test, live, standalone, or image-build owner with the corresponding
+`test-status`, `live-status`, `standalone-status`, or `test-image-status` target.
 Route a current-owner `*.remove.json` by subsystem instead of assuming one
 common status protocol:
 
@@ -545,13 +513,10 @@ common status protocol:
   load a retained removal transaction after its owner is gone;
 - below `jobs/live`, repeat the idempotent `live-remove` first—even when the
   main owner has not yet been deleted—then require `live-status` to report
-  validated `phase=removed`;
-- below `deb-packages/results`, repeat `deb-remove` to validate and finish the
-  transaction, then use `deb-status` for the retained result.
+  validated `phase=removed`.
 
 Run that validation route for every printed transaction owned by
-`xpra-fork-maintenance-upstream-tests`, `xpra-fork-maintenance-live-job`, or
-`xpra-deb-packages`, even if its name belongs to an older cycle. Historical
+`xpra-fork-maintenance-upstream-tests` or `xpra-fork-maintenance-live-job`, even if its name belongs to an older cycle. Historical
 output is not current proof, and a current transaction can be the only
 remaining authority for a bound runtime object. After the idempotent current
 validation completes, the transaction remains as retained evidence; never
@@ -608,9 +573,8 @@ there is no legacy-evidence validation gate to manufacture.
 ### Route the remaining state
 
 A pending cycle-clean transaction must be resumed with its original reviewed
-`CYCLE` and confirmation digest. For an upstream foreground/bundle partial or a DEB
-source, selection, or validation partial, use only the exact recovery route in
-the owning upstream/live/DEB runbook; if no unambiguous public route applies,
+`CYCLE` and confirmation digest. For an upstream foreground/bundle partial, use only the exact recovery route in
+the owning runbook; if no unambiguous public route applies,
 stop. Use a matching collect, remove, or abort interface only after its owning
 runbook authorizes that transition. The image-cache boundary above is the only
 narrow direct cleanup exception; never delete a marker, process, or container
@@ -1253,7 +1217,7 @@ contract and live runbook together, and prove the moved gate with
 
 Record this gate explicitly in the ignored cycle ledger before the first new
 Xpra test, quarantine run, native/compiled regression, live profile or real
-DEB build. Preparing the test image below also waits for this gate. Offline
+standalone build. Preparing the test image below also waits for this gate. Offline
 fork-control checks, static analysis and ownership/lifecycle preflight are
 allowed during review, but prove neither case correctness nor necessity.
 
@@ -1497,14 +1461,11 @@ packaging case of this kind, inspect the
 clean new upstream packaging, dependency resolution, install ownership and
 import paths by reading the code during manual review to justify the necessity
 decision. A patched focused run still covers the existing codec helper, but
-passing it is not proof that package manifests contain the compiled modules.
+passing it is not proof that the executable contains the compiled modules.
 The durable proof is
-always the two real package builds below against the complete resulting stack:
+always the two real standalone builds below against the complete resulting stack:
 the retained/adapted stack for keep, or the whole reviewed retirement candidate
-for remove. The current DEB runner has no `PATCH_MODE=clean`; if a
-clean package comparison is needed, provide that mode and its
-provenance/fork-control tests in the review phase rather than bypassing
-`deb-policy-check`. If no durable control observes the disputed behavior,
+for remove. If no durable control observes the disputed behavior,
 reopen review and strengthen or migrate its test/runner boundary. Do not
 present an ad hoc probe as acceptance.
 
@@ -1715,7 +1676,7 @@ green.
 
 Before the full live suite, create the development
 environment, inspect the host boundary and prove that the complete stack is
-committed and composes. All ten scenarios apply that full queue, the diff of
+committed and composes. All eleven scenarios apply that full queue, the diff of
 every case commit in `HEAD`, to both endpoints; `CASE`, partial queues and
 clean endpoints are forbidden.
 
@@ -1729,7 +1690,7 @@ make -C fork-maintenance stack-check STACK=develop
 Do not start a live wrapper if this preflight fails. `doctor` reports optional
 hardware and input-path availability, but a selected live gate which requires
 one of those paths still fails closed when it is unavailable. Reuse this
-verified environment for all ten complete-stack profiles;
+verified environment for all eleven complete-stack profiles;
 do not recreate it between otherwise unchanged runs.
 
 ### Case-owned real boundaries, complete-stack execution
@@ -1766,9 +1727,9 @@ pass. Only a complete pass without a fix is validated by `live-suite-check`;
 never combine results from different source/queue/harness candidates. Record
 every prefix, failure, classification and fix in the cycle ledger.
 
-### All ten positive live profiles
+### All eleven positive live profiles
 
-The complete `live-all` pass above is the mandatory ten-profile matrix. Do not
+The complete `live-all` pass above is the mandatory eleven-profile matrix. Do not
 repeat it as a separate case-selected ladder or count a subset as full coverage.
 Every member must have positive application, transport, hardware, lifecycle and
 owned-cleanup evidence. Missing hardware, application input or environment
@@ -1837,7 +1798,7 @@ The handoff must state:
 - the subsequent clean-control or documented no-test evidence, and how runtime
   results confirmed or changed the earlier manual conclusions;
 - quarantine reassessment and any assignment changes;
-- focused/native, package, full-leg, all ten complete-stack live
+- focused/native, package, full-leg, all eleven complete-stack live
   run identities/results;
 - any incomplete gate or missing authority;
 - the exact final staged, unstaged, and untracked status and why

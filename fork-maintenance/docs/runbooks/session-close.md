@@ -118,7 +118,7 @@ the record and says so in its handoff. It still closes.
 
 Prerequisites, all through their owning targets:
 
-1. collect every upstream-test, image-build, live and DEB job, review it, and
+1. collect every upstream-test, image-build, live and standalone job, review it, and
    run its exact `*-remove` (or `*-abort`) target;
 2. fold every accepted product change into its case commit (no dirty product
    path, no pending `fixup!` commit), and finish any pending `cycle-clean` or

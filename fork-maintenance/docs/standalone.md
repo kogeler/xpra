@@ -28,7 +28,7 @@ version: after an update the first start removes the old one, as soon as no
 session uses it. You can delete the cache while no Xpra runs.
 
 If the home directory is mounted without the permission to run programs
-(`noexec`), put the cache elsewhere: `SCIE_BASE=/some/directory ~/bin/xpra ...`.
+(`noexec`, the error is `Failed to exec`), put the cache elsewhere: `SCIE_BASE=/some/directory ~/bin/xpra ...`.
 
 ## APT packages
 

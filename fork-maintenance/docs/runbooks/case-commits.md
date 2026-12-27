@@ -200,7 +200,7 @@ tree or create a branch.
 
 ## Runners
 
-Upstream tests, DEB builds and live profiles keep their selectors and modes:
+Upstream tests, standalone builds and live profiles keep their selectors and modes:
 `CASE=<slug>` or `STACK=develop`, with `PATCH_MODE=clean`, `tests-only` or
 `patched` (see [`upstream-tests.md`](upstream-tests.md)). At start they freeze
 the selection into their private payload: the manifests plus one diff per

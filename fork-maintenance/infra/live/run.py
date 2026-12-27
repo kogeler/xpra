@@ -68,7 +68,7 @@ MAINTENANCE_ROOT = INFRA_ROOT.parent.parent
 MAIN_REPOSITORY_ROOT = MAINTENANCE_ROOT.parent
 SOURCE_REPOSITORY = MAIN_REPOSITORY_ROOT
 SELECTION_TOOL = INFRA_ROOT.parent / "upstream-tests" / "selection.py"
-DEB_JOB = INFRA_ROOT.parent / "deb-packages" / "job.py"
+STANDALONE_JOB = INFRA_ROOT.parent / "standalone" / "job.py"
 DEVELOPMENT_LOCK = dev_environment.PROJECT / "uv.lock"
 BACKGROUND_SUPERVISOR = MAINTENANCE_ROOT / "tools" / "background_job.py"
 PAYLOAD_HELPER = MAINTENANCE_ROOT / "tools" / "container_payload.py"
@@ -89,6 +89,12 @@ WAIT_SECONDS = 60.0
 CLIPBOARD_MONITOR_SECONDS = 120.0
 CLIPBOARD_JSONL_BYTES = 1024 * 1024
 CLIPBOARD_JSONL_EVENTS = 128
+SYSTEM_IMAGES = {"ubuntu-26.04": "docker.io/library/ubuntu:26.04", "debian-13": "docker.io/library/debian:13-slim"}
+# the ordinary direction, and the exchanged one of live-debian-server:
+SYSTEM_PAIRS = (("ubuntu-26.04", "debian-13"), ("debian-13", "ubuntu-26.04"))
+# where a user has the executable, and the interpreter inside of its unpacked files:
+XPRA_EXECUTABLE = str(package_runtime.EXECUTABLE)
+XPRA_PYTHON = str(package_runtime.TREE / "python/bin/python3.14")
 EXPECTED_PILLOW_VERSION = dev_environment.locked()["pillow"]
 INTERACTION_READY_TITLE = "Xpra Hardware Interaction Ready"
 INTERACTION_CLICKED_TITLE = "Xpra Hardware Interaction Clicked"
@@ -359,7 +365,8 @@ HARNESS_INPUTS = (
     INFRA_ROOT / "wlr-virtual-pointer-v1.xml",
     INFRA_ROOT / "xwd_to_png.py",
     SELECTION_TOOL,
-    DEB_JOB,
+    STANDALONE_JOB,
+    STANDALONE_JOB.with_name("distros.toml"),
     TOOLS_ROOT / "package_version.py",
     TOOLS_ROOT / "dev_environment.py",
     TOOLS_ROOT / "contrib.py",
@@ -816,19 +823,11 @@ def start_persistent_manager(server: str) -> dict[str, Any]:
                    check=False, announce=False).stdout.strip()
 
     wait_for("server systemd boot", lambda: system_state() in {"running", "degraded"})
-    # The packaged system-wide Xpra proxy socket is enabled at boot and owns
-    # the same TCP port; it is not the service under test.
-    packaged = ("xpra.socket", "xpra.service")
-    run(["podman", "exec", "--user", "0", server, "systemctl", "mask", "--now", *packaged])
-    states = run(["podman", "exec", "--user", "0", server, "systemctl", "is-active", *packaged],
-                 check=False, announce=False).stdout.split()
-    if states != ["inactive", "inactive"]:
-        raise LabFailure(f"the packaged system Xpra units are still active: {states}")
     run(["podman", "exec", "--user", "0", server, "systemctl", "start", "xpra-live-user-manager.service"])
     wait_for("persistent systemd user manager", lambda: podman_exec(
         server, ["python3", PERSISTENT_FIXTURE_HELPER, "manager-ready"], check=False, announce=False,
     ).returncode == 0)
-    return {"schema": 1, "system_state": system_state(), "masked_system_units": list(packaged)}
+    return {"schema": 1, "system_state": system_state()}
 
 
 def persistent_state(server: str, directory: Path, phase: str) -> dict[str, Any]:
@@ -856,7 +855,6 @@ def persistent_service_checks(evidence: Any, server_pid: Any, server_exit_status
     return {
         "persistent_service_receipts": all(key in evidence for key in (
             "started", "before_detach", "after_detach", "after_exit", "exit_receipt")),
-        "persistent_packaged_proxy_masked": evidence.get("masked_system_units") == ["xpra.socket", "xpra.service"],
         "persistent_service_started_by_user_manager": owned(evidence.get("started")),
         "persistent_service_owned_before_detach": owned(evidence.get("before_detach")),
         "persistent_service_survived_detach": owned(evidence.get("after_detach"))
@@ -2633,6 +2631,8 @@ try:
         try:
             stat_before = (root / 'stat').read_text(encoding='ascii')
             cmdline = (root / 'cmdline').read_bytes()
+            # a process title is filled up with NUL bytes:
+            cmdline = cmdline and cmdline.rstrip(b'\0') + b'\0'
             stat_after = (root / 'stat').read_text(encoding='ascii')
         except FileNotFoundError:
             if poller.poll(0):
@@ -2797,6 +2797,8 @@ def snapshot(process_pid):
     root = pathlib.Path('/proc') / str(process_pid)
     stat_before = (root / 'stat').read_text(encoding='ascii')
     cmdline = (root / 'cmdline').read_bytes()
+    # a process title is filled up with NUL bytes:
+    cmdline = cmdline and cmdline.rstrip(b'\0') + b'\0'
     stat_after = (root / 'stat').read_text(encoding='ascii')
     end_before = stat_before.rfind(')')
     end_after = stat_after.rfind(')')
@@ -3128,6 +3130,8 @@ def interaction_state(expected_script):
     try:
         stat_before = (root / 'stat').read_text(encoding='ascii')
         cmdline = (root / 'cmdline').read_bytes()
+        # a process title is filled up with NUL bytes:
+        cmdline = cmdline and cmdline.rstrip(b'\0') + b'\0'
         stat_after = (root / 'stat').read_text(encoding='ascii')
     except (FileNotFoundError, ProcessLookupError):
         return False
@@ -4015,18 +4019,20 @@ def prepare_build_context(
         }
         if package_runs is not None:
             if set(package_runs) != {"server", "client"}:
-                raise LabFailure("live acceptance requires both exact DEB jobs")
+                raise LabFailure("live acceptance requires both exact standalone builds")
             packages_directory = temporary / "packages"
             packages_directory.mkdir(mode=0o700)
             manifest["packages"] = {}
-            for role, distro in (("server", "ubuntu-26.04"), ("client", "debian-13")):
+            for role in ("server", "client"):
                 result = run([
-                    sys.executable, str(DEB_JOB), "live-input", package_runs[role],
-                    "--distro", distro, "--source", snapshot.commit,
+                    sys.executable, str(STANDALONE_JOB), "live-input", package_runs[role],
+                    "--role", role, "--source", snapshot.commit,
                     "--selection-sha256", selection.digest,
                     "--destination", str(packages_directory / role),
                 ])
                 manifest["packages"][role] = json.loads(result.stdout)
+            if tuple(manifest["packages"][role]["distro"] for role in ("server", "client")) not in SYSTEM_PAIRS:
+                raise LabFailure("one endpoint runs on Ubuntu 26.04 and the other one on Debian 13")
             if manifest["packages"]["server"]["version"] != manifest["packages"]["client"]["version"]:
                 raise LabFailure("live endpoint packages have different versions")
         (temporary / "manifest.json").write_text(
@@ -4357,13 +4363,19 @@ def freeze_owned_inputs(
     }
 
 
+def system_build_arguments(manifest: dict[str, Any]) -> list[str]:
+    """The base images follow from the systems for which the two executables were built."""
+    return [value for role in ("server", "client") for value in (
+        "--build-arg", f"{role.upper()}_SYSTEM={SYSTEM_IMAGES[manifest['packages'][role]['distro']]}")]
+
+
 def configured_package_runs() -> dict[str, str]:
     runs = {
-        role: os.environ.get(f"XPRA_FORK_DEB_{role.upper()}_RUN", "")
+        role: os.environ.get(f"XPRA_FORK_STANDALONE_{role.upper()}_RUN", "")
         for role in ("server", "client")
     }
     if not all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) for name in runs.values()):
-        raise LabFailure("set DEB_SERVER_RUN and DEB_CLIENT_RUN to successful removed package jobs")
+        raise LabFailure("set STANDALONE_SERVER_RUN and STANDALONE_CLIENT_RUN to collected standalone builds")
     return runs
 
 
@@ -4499,15 +4511,16 @@ def _bound_context(inputs: Path, role: str, manifest: dict[str, Any]) -> BuildCo
         raise LabFailure(f"frozen {role} context manifest is not an object")
     packages = context_manifest.get("packages")
     if not isinstance(packages, dict) or set(packages) != {"server", "client"} or packages != manifest.get("packages"):
-        raise LabFailure("frozen live context does not bind both accepted DEB artifacts")
-    for endpoint, distro in (("server", "ubuntu-26.04"), ("client", "debian-13")):
+        raise LabFailure("frozen live context does not bind both accepted executables")
+    if tuple(isinstance(packages[role], dict) and packages[role].get("distro") for role in ("server", "client")) not in SYSTEM_PAIRS:
+        raise LabFailure("frozen runtime provenance has the wrong systems")
+    for endpoint in ("server", "client"):
         record = packages[endpoint]
-        if (not isinstance(record, dict) or record.get("schema") != 1
-                or record.get("distro") != distro
+        if (not isinstance(record, dict) or record.get("schema") != 2
                 or record.get("source_commit") != manifest.get("source_commit")
                 or record.get("selection_sha256") != manifest.get(f"{endpoint}_selection_sha256")
                 or not re.fullmatch(r"[0-9a-f]{64}", str(record.get("archive_sha256", "")))):
-            raise LabFailure("frozen runtime DEB provenance is inconsistent")
+            raise LabFailure("frozen runtime provenance is inconsistent")
     selection_value = context_manifest.get("selection")
     if not isinstance(selection_value, dict):
         raise LabFailure(f"frozen {role} selection provenance is missing")
@@ -5410,6 +5423,8 @@ fields = stat_value[end + 2:].split()
 if len(fields) < 20:
     raise SystemExit(70)
 cmdline = (root / 'cmdline').read_bytes()
+# a process title is filled up with NUL bytes:
+cmdline = cmdline and cmdline.rstrip(b'\0') + b'\0'
 if not cmdline or len(cmdline) > 1024 * 1024:
     raise SystemExit(70)
 process = {
@@ -7688,7 +7703,7 @@ def physical_libva_seccomp_probe(client: str, directory: Path, *, driver: str, r
             client,
             ["env", f"LIBVA_DRIVER_NAME={driver}", f"XPRA_LIBVA_DEVICE={render_node}",
              "strace", "-f", "-qq", "-o", f"/artifacts/client-libva-seccomp-{action}.strace",
-             "python3", "/opt/xpra-fork-maintenance/libva_seccomp_probe.py", action],
+             XPRA_PYTHON, "/opt/xpra-fork-maintenance/libva_seccomp_probe.py", action],
             directory / f"client-libva-seccomp-{action}.log",
         )
         records = [line.removeprefix("libva-seccomp-probe=")
@@ -11797,6 +11812,18 @@ def exercise_interaction_scroll(
     return record
 
 
+def press_escape(client: str, window_id: str, compositor: dict[str, Any]) -> None:
+    """Like a real keyboard: through the compositor, when the desktop of the client has one."""
+    activate = ["env", f"DISPLAY={CLIENT_DISPLAY}", "xdotool", "windowactivate", "--sync", window_id]
+    if not compositor.get("sway_socket"):
+        podman_exec(client, [*activate, "key", "Escape"])
+        return
+    podman_exec(client, activate)
+    # the keymap of this new virtual keyboard has to reach Xwayland before its key
+    podman_exec(client, ["env", "XDG_RUNTIME_DIR=/tmp/client-runtime", f"WAYLAND_DISPLAY={compositor['wayland_display']}",
+                         "wtype", "-s", "300", "-k", "Escape", "-s", "300"])
+
+
 def exercise_interaction_fixture(
     server: str,
     client: str,
@@ -11805,9 +11832,10 @@ def exercise_interaction_fixture(
     *,
     close_with_keyboard: bool,
     xpra_wid: int,
-    sway_socket: str | None,
+    sway: dict[str, Any],
 ) -> dict[str, Any]:
     """Forward pointer and optional keyboard input through the real Xpra client."""
+    sway_socket = sway.get("sway_socket")
     geometry = window_geometry(client, window_id)
     click_x = geometry["width"] // 2
     click_y = geometry["height"] // 2
@@ -11819,25 +11847,20 @@ def exercise_interaction_fixture(
         announce=False,
     )
     before = convert_xwd(directory, "interaction-before")
-    podman_exec(
-        client,
-        [
-            "env",
-            f"DISPLAY={CLIENT_DISPLAY}",
-            "xdotool",
-            "windowactivate",
-            "--sync",
-            window_id,
-            "mousemove",
-            "--sync",
-            "--window",
-            window_id,
-            str(click_x),
-            str(click_y),
-            "click",
-            "1",
-        ],
-    )
+    activate = ["env", f"DISPLAY={CLIENT_DISPLAY}", "xdotool", "windowactivate", "--sync", window_id]
+    if sway_socket:
+        # like a real mouse: through the compositor. An XTEST click does not get out of
+        # Xwayland 24.1.10 under Sway 1.11 (Ubuntu 26.04), also without Xpra.
+        podman_exec(client, activate)
+        for action in (
+            ["set", str(geometry["x"] + click_x), str(geometry["y"] + click_y)], ["press", "button1"], ["release", "button1"],
+        ):
+            podman_exec(client, ["env", "XDG_RUNTIME_DIR=/tmp/client-runtime", "swaymsg", "-s", sway_socket,
+                                 "seat", "seat0", "cursor", *action])
+    else:
+        podman_exec(client, [
+            *activate, "mousemove", "--sync", "--window", window_id, str(click_x), str(click_y), "click", "1",
+        ])
     wait_for(
         "GTK pointer marker",
         lambda: (
@@ -11872,19 +11895,7 @@ def exercise_interaction_fixture(
     scroll = exercise_interaction_scroll(server, client, window_id, xpra_wid, directory, geometry, sway_socket)
     keyboard = False
     if close_with_keyboard:
-        podman_exec(
-            client,
-            [
-                "env",
-                f"DISPLAY={CLIENT_DISPLAY}",
-                "xdotool",
-                "windowactivate",
-                "--sync",
-                window_id,
-                "key",
-                "Escape",
-            ],
-        )
+        press_escape(client, window_id, sway)
         wait_for(
             "GTK keyboard marker",
             lambda: (
@@ -16084,13 +16095,6 @@ def run_scenario(
         }
         package_evidence = {}
         for role, container in (("server", server), ("client", client)):
-            integrity = run([
-                "podman", "exec", "--user", "0", container,
-                "python3", "/opt/xpra-fork-maintenance/package_runtime.py", "verify-payload",
-            ])
-            (directory / f"{role}-package-integrity.json").write_text(integrity.stdout)
-            if integrity.stderr:
-                raise LabFailure(f"unexpected diagnostic during {role} package-owner verification")
             result = write_command_output(
                 container, ["python3", "/opt/xpra-fork-maintenance/package_runtime.py", "verify"],
                 directory / f"{role}-package-capabilities.json",
@@ -16098,12 +16102,10 @@ def run_scenario(
             if result.stderr:
                 raise LabFailure(f"unexpected diagnostic during {role} package verification")
             record = json.loads(result.stdout)
-            if json.loads(integrity.stdout) != record:
-                raise LabFailure(f"{role} package-owner and runtime-user observations differ")
             try:
                 package_runtime.validate_evidence(record, args.package_provenance[role], role)
             except (KeyError, TypeError, ValueError) as error:
-                raise LabFailure(f"{role} runtime package capabilities do not match frozen DEBs") from error
+                raise LabFailure(f"{role} runtime package capabilities do not match the frozen executable") from error
             package_evidence[role] = record
         if args.application in {"zed", "hardware", "vkcube"}:
             write_command_output(
@@ -16225,7 +16227,7 @@ def run_scenario(
             assert persistent_evidence is not None
             started = podman_exec(server, ["python3", PERSISTENT_FIXTURE_HELPER, "start", json.dumps({
                 "environment": [*server_environment, "XDG_RUNTIME_DIR=/tmp/server-runtime"],
-                "command": ["/usr/bin/xpra", *server_command[1:]],
+                "command": [XPRA_EXECUTABLE, *server_command[1:]],
             })])
             persistent_evidence["started"] = json.loads(started.stdout)
             replace_private_json(directory / "server.persistent-started.json", persistent_evidence["started"])
@@ -16236,7 +16238,7 @@ def run_scenario(
             podman_exec(server, ["install", "-d", "-m", "0700", "/tmp/server-runtime/xpra-sockets",
                                 "/tmp/server-runtime/xpra-sessions", "/artifacts/screen-updates"])
             remote_command = ["env", *server_environment, "python3", SHUTDOWN_FIXTURE_HELPER, "supervise",
-                              group_order, "/usr/bin/python3", "/usr/bin/xpra", *server_command[1:]]
+                              group_order, XPRA_EXECUTABLE, *server_command[1:]]
             lease_pid = launch_ssh_fixture(client, directory, "client.shutdown-lease", [
                 "python3", SHUTDOWN_FIXTURE_HELPER, "heartbeat", *ssh_fixture.ssh_command(),
                 ssh_fixture.HOST, format_command(remote_command),
@@ -16327,7 +16329,7 @@ def run_scenario(
             *static_cli_options("client", "diagnostics"),
         ]
         if decoder_loss:
-            client_command[:1] = ["python3", "/opt/xpra-fork-maintenance/decoder_loss_fixture.py"]
+            client_command[:1] = [XPRA_PYTHON, "/opt/xpra-fork-maintenance/decoder_loss_fixture.py"]
         if ssh_transport:
             client_command.extend(ssh_transport["options"])
         if args.application == "clipboard":
@@ -16685,7 +16687,7 @@ def run_scenario(
                 directory,
                 close_with_keyboard=False,
                 xpra_wid=interaction_xpra_wid,
-                sway_socket=compositor.get("sway_socket"),
+                sway=compositor,
             )
             if decoder_loss:
                 write_command_output(server, ["xpra", "info", *command_cli_options("server", "info")],
@@ -16699,19 +16701,7 @@ def run_scenario(
                     xpra_wid,
                     hardware_h264_interval,
                 )
-            podman_exec(
-                client,
-                [
-                    "env",
-                    f"DISPLAY={CLIENT_DISPLAY}",
-                    "xdotool",
-                    "windowactivate",
-                    "--sync",
-                    interaction_window[0],
-                    "key",
-                    "Escape",
-                ],
-            )
+            press_escape(client, interaction_window[0], compositor)
             wait_for(
                 "GTK keyboard marker",
                 lambda: (
@@ -16733,7 +16723,7 @@ def run_scenario(
                 directory,
                 close_with_keyboard=args.lifecycle == "application-exit",
                 xpra_wid=xpra_wid,
-                sway_socket=compositor.get("sway_socket"),
+                sway=compositor,
             )
         elif args.application == "keyboard":
             assert keyboard_scenario is not None
@@ -16810,38 +16800,14 @@ def run_scenario(
             raise LabFailure("lifecycle profile requires fixture-owned application identity")
         if args.lifecycle == "application-exit":
             if args.application in MULTIWINDOW_HARDWARE_APPLICATIONS | {"vkcube"}:
-                podman_exec(
-                    client,
-                    [
-                        "env",
-                        f"DISPLAY={CLIENT_DISPLAY}",
-                        "xdotool",
-                        "windowactivate",
-                        "--sync",
-                        window_id,
-                        "key",
-                        "Escape",
-                    ],
-                )
+                press_escape(client, window_id, compositor)
             elif args.application == "zed":
                 time.sleep(0.5)
                 podman_exec(
                     server, ["kill", "-TERM", str(application_pid)], check=False
                 )
             elif args.application in {"clipboard", "keyboard", "programs"}:
-                podman_exec(
-                    client,
-                    [
-                        "env",
-                        f"DISPLAY={CLIENT_DISPLAY}",
-                        "xdotool",
-                        "windowactivate",
-                        "--sync",
-                        window_id,
-                        "key",
-                        "Escape",
-                    ],
-                )
+                press_escape(client, window_id, compositor)
             elif (
                 args.application == "subsurface"
                 and process_exit_status(directory, "subsurface-fixture") != 0
@@ -17866,6 +17832,7 @@ def main() -> int:
                 f"XPRA_COMMIT={commit}",
                 "--build-arg",
                 f"XPRA_SELECTION={context.selection.name}",
+                *system_build_arguments(context.manifest),
                 "--label",
                 "io.xpra.fork-maintenance.owner=live",
                 "--label",

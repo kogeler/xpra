@@ -33,7 +33,7 @@ This small boundary is informed by the public capability checks of the parent
 product. Its
 Python-environment and installer tests belong to that application and are not
 copied. Package-owned native imports and shared CSS remain covered by the
-existing DEB and installed-package live checks. The new probe does not establish
+existing checks of the standalone executable and by the live suite. The new probe does not establish
 hardware acceleration, remote rendering, input or measured performance; the
 complete-stack live suite remains required for those claims.
 
@@ -176,7 +176,7 @@ The same installation runs after selected case handling for `clean`,
 `tests-only` and `patched`. A clean run applies no case patch and leaves Xpra
 production code unchanged, but still receives these independent test inputs.
 This creates no new patch mode or partial live product. No neutral fixture is
-copied into host Xpra source, the DEB package payload or a live endpoint.
+copied into host Xpra source, the standalone executable or a live endpoint.
 
 Offline `test_neutral_tests.py` checks exact staging and input bytes on clean
 and staged-production copies, frozen-source rejection, no-clobber behavior,
@@ -224,7 +224,7 @@ native axis, actual remote GTK displacement and visible feedback. Complete
 post-input logs and fixture tails reject late duplicates. Those application
 observations complement, rather than replace, native fractional/version checks.
 
-Require all ten profiles through `live-all STACK=develop RUN=<fresh-prefix>`
+Require all eleven profiles through `live-all STACK=develop RUN=<fresh-prefix>`
 and `live-suite-check`, with the complete queue on both endpoints. Final full
 upstream, package and fork-control obligations remain unchanged. Keep exact
 current result identities in the ignored cycle ledger, not here.
