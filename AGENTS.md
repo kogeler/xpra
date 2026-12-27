@@ -302,7 +302,12 @@ The currently retained active cases, in stack order, are:
 - `auth-dialog-arguments`;
 - `odd-size-video-refresh`;
 - `gi-notifier-service`;
-- `vanished-window-state`.
+- `vanished-window-state`;
+- `signalwatcher-kill-collect`;
+- `wayland-keyboard-cleanup`;
+- `disconnect-after-write-error`;
+- `ui-wakeup-timer-race`;
+- `libyuv-i8mm-colours`.
 
 The quarantine duty case is currently active with one upstream module
 (`unit.auth.auth_email_test`, see its README), and

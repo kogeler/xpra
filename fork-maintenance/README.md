@@ -58,7 +58,12 @@ The active case commits, in stack order, are:
 27. `auth-dialog-arguments`;
 28. `odd-size-video-refresh`;
 29. `gi-notifier-service`;
-30. `vanished-window-state`.
+30. `vanished-window-state`;
+31. `signalwatcher-kill-collect`;
+32. `wayland-keyboard-cleanup`;
+33. `disconnect-after-write-error`;
+34. `ui-wakeup-timer-race`;
+35. `libyuv-i8mm-colours`.
 
 The quarantine duty case is currently active: it skips two tests of the
 upstream `unit.auth.auth_email_test` module in all three legs (see
