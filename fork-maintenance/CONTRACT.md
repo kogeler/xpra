@@ -353,7 +353,12 @@ Only these case commits exist, in this stack order:
 27. `auth-dialog-arguments`;
 28. `odd-size-video-refresh`;
 29. `gi-notifier-service`;
-30. `vanished-window-state`.
+30. `vanished-window-state`;
+31. `signalwatcher-kill-collect`;
+32. `wayland-keyboard-cleanup`;
+33. `disconnect-after-write-error`;
+34. `ui-wakeup-timer-race`;
+35. `libyuv-i8mm-colours`.
 
 ## Stack contract
 
