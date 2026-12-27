@@ -65,8 +65,10 @@ them, with the versions which a user gets.
 ## Durable live or package boundary
 
 `quic-memory` of the standalone checks: an application repaints faster than a link of
-8 Mbit/s with 200 ms of delay takes, and the resident memory of the server may
-grow by less than 60 MiB in 40 seconds.
+8 Mbit/s with 200 ms of delay takes. The resident memory of the server is read
+every 8 seconds for two minutes, and the lowest of the last five values may be less
+than 100 MiB above the lowest of the first five. Single values say nothing: the frames
+which wait for the link lift them by up to 100 MiB, and they fall again.
 
 ## Invariants not to simplify
 

@@ -425,14 +425,14 @@ def quic_memory(lab: Lab) -> None:
         return int(server.sh(f"awk '/^VmRSS/ {{print $2}}' /proc/{pid}/status") or 0) // 1024
 
     server.sh("tc qdisc add dev eth0 root tbf rate 8mbit burst 64k latency 200ms", root=True)
-    time.sleep(8)
-    samples = [resident()]
-    for _ in range(5):
+    samples = []
+    for _ in range(16):
         time.sleep(8)
         samples.append(resident())
-    growth = samples[-1] - samples[0]
-    # without the leak the value moves by a few MiB; the logger added about 5 MiB per second
-    lab.report("the server does not collect memory", growth < 60, f"{samples} MiB, {growth} MiB in 40 s")
+    # The frames which wait for the link come and go: one value may be 100 MiB above the next one.
+    # The lowest values do not move, but a leak lifts them too: the logger added about 5 MiB per second.
+    growth = min(samples[-5:]) - min(samples[:5])
+    lab.report("the server does not collect memory", growth < 100, f"{samples} MiB, the lowest rose by {growth} MiB in 88 s")
     lab.report("the client is still connected", client.pid("xpra attach"))
 
 
