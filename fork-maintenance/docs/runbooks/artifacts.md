@@ -328,9 +328,8 @@ must be collected, and a collected job must use its remove target. All lifecycle
 mutations go through these Make targets; do not signal processes or call
 destructive Podman commands directly. If a lifecycle transition is missing,
 add and test its exact-owned Make target before acting. The explicit
-[upstream-refresh runbook](upstream-refresh.md#disposable-image-caches) has a
-separate narrow procedure for unreferenced obsolete test images outside those
-named-job lifecycles; it is not permission to remove a job or persistent data.
+[rule for old images](session-close.md#old-podman-images) covers unreferenced
+obsolete images outside those named-job lifecycles; it is not permission to remove a job or persistent data.
 
 A detached upstream test also has an inspectable prelaunch owner before
 `podman create`. `test-abort` refuses it while the recorded starter is active;

@@ -179,7 +179,8 @@ volume are engine objects and stay. The current upstream-test
 image has its own explicit, label-verified removal target. Persistent ccache
 has no ordinary automatic removal target. Removing ccache, live caches, or
 virtual environments is an owner-reviewed disk-maintenance action, not part of
-cycle finalization. An explicit upstream-refresh invocation separately
+cycle finalization; old images are deleted when the
+[session is closed](session-close.md#old-podman-images). An explicit upstream-refresh invocation separately
 preauthorizes disposal of unused obsolete maintenance/test image caches under
 its [exact image procedure](upstream-refresh.md#disposable-image-caches),
 without repeated operator questions. No persistent volume or unrelated project

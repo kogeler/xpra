@@ -1620,11 +1620,12 @@ owned group-writable input files are fingerprinted; other-writable or
 hard-linked files remain forbidden. Content-verified frozen source bundles and
 archives, input-keyed build contexts and
 images, ccache, and virtual environments are reusable state and remain outside
-ordinary cycle cleanup. An explicit upstream refresh additionally authorizes
-bounded disposal of obsolete/unverifiable maintenance test images, including
+ordinary cycle cleanup. Superseded images are deleted when a session is closed
+([rule](docs/runbooks/session-close.md#old-podman-images)). An explicit upstream
+refresh additionally authorizes bounded disposal of obsolete/unverifiable maintenance test images, including
 retired-namespace images, without repeated operator approval. Prefer a matching
 public cache target; otherwise prove the exact immutable image is unreferenced
-by containers and current lifecycle records, then use non-forced, no-prune
+by containers and current lifecycle records, then use non-forced
 single-ID image removal and verify absence. Rebuild required images from frozen
 current inputs only after the manual-review exit gate. Deleted historical
 migration reports are not current cache authority or a refresh prerequisite.

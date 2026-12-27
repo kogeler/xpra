@@ -471,7 +471,8 @@ whole-queue manual-review exit gate.
 
 Prefer the owning public cache-removal target when it supports that exact
 image. For an unused historical/legacy test image outside those targets, the
-agent may use this narrow direct removal boundary:
+agent may use this narrow direct removal boundary, which is the rule for
+[old images](session-close.md#old-podman-images) with the records of a refresh:
 
 - identify the maintenance/test purpose from inspected labels, tags, a
   current record, or the operator's explicit target; a familiar substring
@@ -481,8 +482,8 @@ agent may use this narrow direct removal boundary:
   transaction records to prove none still needs it;
 - under the already-established exclusive maintenance coordination, repeat
   the identity/reference check immediately before removal; run
-  `podman image rm --no-prune <full-immutable-id>` for that one image only,
-  without `--force`, `--all`, `--ignore`, tag-only deletion or broad pruning;
+  `podman image rm <full-immutable-id>` for that one image and its own nameless
+  layers, without `--force`, `--all`, `--ignore`, tag-only deletion or broad pruning;
 - require `podman image exists <full-immutable-id>` to return the documented
   absent status, then repeat the complete inventory and record the removal.
   If Podman reports a container or child-image dependency, inspect that exact
