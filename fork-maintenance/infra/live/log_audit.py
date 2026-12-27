@@ -73,10 +73,6 @@ EXPLAINED = (
         "the proxy command runs in an ssh session of a container, which no login manager prepares",
     ),
     Explained(
-        r"Warning: failed to load the GObject notifier", r"ssh-detach-churn-\d+/client\.churn-\d+\.stdout",
-        "the lab enables notifications but does not install the recommended gir1.2-notify-0.7",
-    ),
-    Explained(
         r"Warning: cannot handle window transparency", SECOND_DISPLAY,
         "the display has no compositor, so the client uses opaque windows",
     ),

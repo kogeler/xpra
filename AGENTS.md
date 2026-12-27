@@ -296,7 +296,8 @@ The currently retained active cases, in stack order, are:
 - `top-curses-seccomp`;
 - `top-window-list`;
 - `auth-dialog-arguments`;
-- `odd-size-video-refresh`.
+- `odd-size-video-refresh`;
+- `gi-notifier-service`.
 
 The quarantine duty case is currently active with one upstream module
 (`unit.auth.auth_email_test`, see its README), and
