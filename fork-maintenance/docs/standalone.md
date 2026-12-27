@@ -172,99 +172,27 @@ sudo apt-get install --no-install-recommends ca-certificates gir1.2-gtk-3.0 libe
 
 ## Use
 
-A session on this computer, and a client for it:
+The commands and options are those of Xpra, the fork does not change them:
 
 ```bash
 xpra start :100 --start=xterm
 xpra attach :100
 ```
 
-### Through SSH
+For everything else read the [documentation of Xpra](https://github.com/Xpra-org/xpra/tree/master/docs).
+Only this differs from an installed package:
 
-A command which SSH starts does not find programs in `~/bin`. Tell the client
-where the file is on the server:
-
-```bash
-xpra attach ssh://user@server/100 --remote-xpra='~/bin/xpra'
-xpra start ssh://user@server/ --start=xterm --remote-xpra='~/bin/xpra'
-```
-
-or once and for all in `~/.config/xpra/xpra.conf` of the client:
-
-```text
-remote-xpra = ~/bin/xpra
-```
-
-### Through QUIC
-
-QUIC needs a certificate for the name of the server:
-
-```bash
-xpra start :100 --start=xterm --bind-quic=0.0.0.0:14500 --ssl-cert=cert.pem --ssl-key=key.pem
-xpra attach quic://server:14500/ --ssl-ca-certs=ca.pem
-```
-
-A private CA needs the `keyUsage` extension: Python refuses its certificates
-otherwise (`CA cert does not include key usage extension`). With `openssl req -x509`
-add `-addext keyUsage=critical,keyCertSign,cRLSign`.
-
-### In a browser
-
-The HTML5 client is inside. Start a server which listens on a TCP port and open
-its address:
-
-```bash
-xpra start :100 --start=xterm --bind-tcp=127.0.0.1:14500 --html=on
-```
-
-### A Wayland session
-
-```bash
-xpra start --backend=wayland --start=some-wayland-program
-```
-
-### A session after every login
-
-A user service starts the session, without root. Create
-`~/.config/systemd/user/xpra.service`:
-
-```ini
-[Service]
-ExecStart=%h/bin/xpra seamless :100 --daemon=no --start=xterm
-# the server ends its own programs, and then itself with this status:
-KillMode=mixed
-SuccessExitStatus=143
-
-[Install]
-WantedBy=default.target
-```
-
-```bash
-systemctl --user enable --now xpra.service
-```
-
-`loginctl enable-linger` starts it with the computer, before a login.
-
-### Printing on the printers of the client
-
-Programs of the session print through the CUPS of the server, and CUPS accepts
-only a backend which belongs to root. This is the one file which an
-administrator has to add, once, and only for printing. It gives up its rights at
-once and starts your own file as you. Put your name and the place of the file
-into it:
-
-```bash
-sudo tee /usr/lib/cups/backend/xpraforwarder > /dev/null <<'END'
-#!/bin/sh
-[ $# = 0 ] && { echo 'direct xpraforwarder "Unknown" "Printer of an Xpra client"'; exit; }
-[ $# = 6 ] && exec < "$6"
-exec runuser -u USER -- env HOME=/home/USER SCIE_BOOT=cups-backend /home/USER/bin/xpra "$1" "$2" "$3" "$4" "$5"
-END
-sudo chmod 0700 /usr/lib/cups/backend/xpraforwarder
-sudo usermod -aG lpadmin USER
-```
-
-Then use `--printing=yes` on both sides.
+- **SSH**: a command which SSH starts does not find programs in `~/bin`. Name the
+  file on the server with `--remote-xpra='~/bin/xpra'`, or once and for all with
+  `remote-xpra = ~/bin/xpra` in `~/.config/xpra/xpra.conf` of the client.
+- **Settings** belong into `~/.config/xpra/xpra.conf`. `/etc/xpra/` is read before
+  the defaults inside of the file, so it does not change them.
+- **Services**: no systemd unit is installed. A user service of your own can start
+  `~/bin/xpra seamless :100 --daemon=no`; give it `KillMode=mixed` and
+  `SuccessExitStatus=143`.
+- **Logins**: LDAP, Kerberos, GSS, SCRAM, MySQL and U2F are not included; file,
+  PAM, OTP, OAuth, Keycloak and FIDO2 are.
+- **Printing** needs one file of root on the server, see [below](#printing).
 
 ## How it works
 
@@ -280,20 +208,30 @@ Then use `--printing=yes` on both sides.
   one, as soon as no session uses it. A running session keeps its version until
   it ends. You can delete the cache while no Xpra runs.
 - **No root and no fixed paths**: root is needed for the APT packages and, if
-  you want it, for [printing](#printing-on-the-printers-of-the-client).
+  you want it, for [printing](#printing).
 - **`noexec`**: if the home directory is mounted without the permission to run
   programs (the error is `Failed to exec`), put the cache elsewhere:
   `SCIE_BASE=/some/directory ~/bin/xpra ...`.
 
-## Settings
+## Printing
 
-Your settings belong into `~/.config/xpra/xpra.conf`, which wins over the defaults
-inside of the file. `/etc/xpra/` belongs to an installed package of Xpra: it
-is read before those defaults, so it does not change them.
+CUPS starts only backends which belong to root. An administrator adds this one
+once; it gives up its rights and starts your file as you. Replace `USER` and the
+path, then use `--printing=yes` on both sides:
+
+```bash
+sudo tee /usr/lib/cups/backend/xpraforwarder > /dev/null <<'END'
+#!/bin/sh
+[ $# = 0 ] && { echo 'direct xpraforwarder "Unknown" "Printer of an Xpra client"'; exit; }
+[ $# = 6 ] && exec < "$6"
+exec runuser -u USER -- env HOME=/home/USER SCIE_BOOT=cups-backend /home/USER/bin/xpra "$1" "$2" "$3" "$4" "$5"
+END
+sudo chmod 0700 /usr/lib/cups/backend/xpraforwarder
+sudo usermod -aG lpadmin USER
+```
 
 ## What was checked
 
 Hardware video was checked on AMD only. Intel uses the same interface with
-another driver and was not checked. NVIDIA is not supported: video is then
-processed by the CPU. LDAP, Kerberos, GSS, SCRAM, MySQL and U2F logins are not
-included; the file, PAM, OTP, OAuth, Keycloak and FIDO2 ones are.
+another driver and was not checked. NVIDIA is not supported: the CPU processes
+the video.
