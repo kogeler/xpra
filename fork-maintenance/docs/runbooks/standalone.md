@@ -109,7 +109,7 @@ distributions.
 |---|---|
 | `static` | every module loads and finds its libraries; nothing comes from a Python of the system; JPH is lossless |
 | `cache` | one version stays, and a running session keeps its own |
-| `self-start` | the daemon, the commands, a client with default options, `upgrade`, the helpers, strict landlock |
+| `self-start` | the daemon, the commands, a client with default options, `upgrade`, `top`, the helpers, strict landlock (its refusal on a kernel which is too old) |
 | `html5` | the bundled HTML5 client in a real browser |
 | `sound`, `printing` | a tone and a document of an application reach the client |
 | `logins` | file, PAM, OTP and the confirmation dialog accept the right answer and refuse a wrong one |

@@ -1,0 +1,21 @@
+schema = 3
+slug = "vanished-window-state"
+kind = "production"
+title = "Don't log an error when a window closes with the focus"
+dependencies = []
+
+[upstream]
+promotion = "allowed"
+
+[tests]
+list = [
+  "unit.x11.window_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-xpra-detach",
+]
