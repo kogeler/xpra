@@ -1172,9 +1172,12 @@ thresholds, but remain structurally validated. The complete H.264 context
 suffix through final quiescence must satisfy the exact VA-API encoder,
 saved-packet, client libva decoder, hardware OpenGL presentation,
 source-to-client pixel, and primary-motion checks. Normally client decoded
-frames equal transmitted H.264 packets. Ordered shutdown may leave exactly one
-received post-stimulus terminal packet incomplete on the client, or one
-additional completed server encode untransmitted. Both exceptions require an
+frames equal transmitted H.264 packets. When the program closes its window
+while the server encodes the last post-stimulus frame, that frame reaches a
+client which has already closed the window: its log must show the closing, then
+the packet, then the refusal `window not found`, and exactly this frame is
+missing in the decoder. Ordered shutdown may also leave one additional
+completed server encode untransmitted. Both exceptions require an
 otherwise exact complete packet sequence; larger or in-production differences
 fail.
 

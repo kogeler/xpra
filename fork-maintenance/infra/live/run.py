@@ -8341,9 +8341,9 @@ def match_h264_production_stream(
     *,
     allow_alpha_gaps: bool = False,
     allow_lossless_rgb_edges: bool = False,
-    allow_terminal_client_frame: bool = False,
     allow_terminal_server_frame: bool = False,
     allow_window_resize_gaps: bool = False,
+    closed_window_sequence: int | None = None,
     preceding_streams: list[dict[str, Any]] | None = None,
     cancelled_encoders: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
@@ -8417,12 +8417,10 @@ def match_h264_production_stream(
                 expected_frames,
                 expected_frames + 1,
             }
-        client_frames_match = client_frames == expected_frames
-        if allow_terminal_client_frame:
-            client_frames_match = client_frames in {
-                expected_frames - 1,
-                expected_frames,
-            }
+        after_close = any(
+            candidate["last_sequence"] == closed_window_sequence for candidate in grouped_candidates
+        )
+        client_frames_match = client_frames == expected_frames - int(after_close)
         group_complete = bool(
             all(candidate["structurally_complete"] for candidate in grouped_candidates)
             and server_matches
@@ -8444,10 +8442,7 @@ def match_h264_production_stream(
                 allow_terminal_server_frame
                 and server_frames == expected_frames + 1
             )
-            candidate["terminal_client_frame_inflight"] = bool(
-                allow_terminal_client_frame
-                and client_frames == expected_frames - 1
-            )
+            candidate["client_frame_after_window_close"] = after_close and client_frames_match
     complete = [candidate for candidate in candidates if candidate["complete"]]
     selected = max(
         complete,
@@ -8496,52 +8491,43 @@ def match_h264_production_stream(
     }
 
 
-def terminal_client_h264_frame_inflight(
-    directory: Path,
-    updates: dict[str, Any],
-) -> bool:
-    """Prove one received post-phase terminal frame may die with the client."""
+def h264_frame_after_window_close(directory: Path, updates: dict[str, Any]) -> int | None:
+    """Return the sequence of the last frame if the client had closed the window before it came.
+
+    A program may close its window while the server encodes one more frame.
+    The client refuses that frame with "window not found", so its decoder never sees it.
+    """
     packets = updates.get("updates")
-    interval = updates.get("h264_stimulus")
     window_id = _exact_int(updates.get("window_id"), positive=True)
-    last_phase_sequence = (
-        _exact_int(interval.get("last_sequence"), positive=True)
-        if isinstance(interval, dict)
-        else None
-    )
-    if (
-        not isinstance(packets, list)
-        or not packets
-        or not all(isinstance(packet, dict) for packet in packets)
-        or window_id is None
-        or last_phase_sequence is None
-    ):
-        return False
-    saved = [
-        (int(packet["sequence"]), str(packet.get("encoding")))
-        for packet in packets
-        if _exact_int(packet.get("sequence"), positive=True) is not None
-    ]
-    terminal = packets[-1]
-    terminal_sequence = _exact_int(terminal.get("sequence"), positive=True)
-    if (
-        len(saved) != len(packets)
-        or terminal.get("encoding") != "h264"
-        or terminal_sequence is None
-        or terminal_sequence <= last_phase_sequence
-        or _exact_int(terminal.get("payload_bytes"), positive=True) is None
-    ):
-        return False
     log_path = directory / "client.stdout"
-    if not log_path.is_file():
-        return False
+    if not isinstance(packets, list) or not packets or window_id is None or not log_path.is_file():
+        return None
     client_log = log_path.read_text(encoding="utf-8", errors="replace")
-    received = [
-        (int(match.group("sequence")), match.group("encoding"))
-        for match in H264_PROCESS_DRAW_RE.finditer(client_log)
+    closed = list(re.finditer(rf"(?m)^.*? destroy_window\({window_id}#x, ", client_log))
+    if len(closed) != 1:
+        return None
+    late = [
+        match for match in H264_PROCESS_DRAW_RE.finditer(client_log, closed[0].end())
         if int(match.group("window_id")) == window_id
     ]
-    return received == saved
+    if [match.group("encoding") for match in late].count("h264") != 1:
+        return None
+    if late[-1].group("encoding") != "h264":
+        return None
+    sent = [(packet.get("sequence"), packet.get("encoding")) for packet in packets[-len(late):]]
+    if sent != [(int(match.group("sequence")), match.group("encoding")) for match in late]:
+        return None
+    interval = updates.get("h264_stimulus")
+    if isinstance(interval, dict) and int(late[0].group("sequence")) <= int(interval["last_sequence"]):
+        return None
+    for match in late:
+        refusal = (
+            f"sending ack: ('window-ack', {window_id}, {match.group('width')}, {match.group('height')}, "
+            f"{match.group('sequence')}, -2, 'window not found')"
+        )
+        if client_log.count(refusal, match.end()) != 1:
+            return None
+    return int(late[-1].group("sequence"))
 
 
 def _typedict_literal(value: str) -> dict[str, Any]:
@@ -9048,12 +9034,9 @@ def h264_hardware_evidence(
         client_trace,
         allow_alpha_gaps=allow_alpha_gaps,
         allow_lossless_rgb_edges=allow_lossless_rgb_edges,
-        allow_terminal_client_frame=(
-            allow_terminal_server_frame
-            and terminal_client_h264_frame_inflight(directory, updates)
-        ),
         allow_terminal_server_frame=allow_terminal_server_frame,
         allow_window_resize_gaps=allow_window_resize_gaps,
+        closed_window_sequence=h264_frame_after_window_close(directory, updates),
         preceding_streams=preceding_h264_streams(history, updates),
         cancelled_encoders=cancelled_h264_encoders(
             (directory / "server.stderr").read_text(encoding="utf-8", errors="replace")
