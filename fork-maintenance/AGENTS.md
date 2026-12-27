@@ -536,8 +536,8 @@ building, case-diff application, target validation, and test implementation stay
 behind that Make target. Do not put apt, Podman, Python, retries, skips, dynamic
 test discovery, or test commands into the workflow. Matrix fail-fast remains
 disabled and `max-parallel` remains three so all three independent results are
-collected concurrently when hosted runners are available. CI never invokes
-`live-*` targets.
+collected concurrently when hosted runners are available. This workflow never
+invokes `live-*` targets.
 
 The separate thin `master-sync.yml` workflow may declare only its 12-hour
 schedule, operator `workflow_dispatch`, Ubuntu 26.04 runner, ten-minute timeout,
@@ -548,11 +548,14 @@ push-triggered, wrong-ref, wrong-repository, or wrong-workflow execution and may
 only perform an exact non-forced fast-forward of fork `master`; it never updates
 local refs or rebases, merges, commits, signs, or publishes `develop`.
 
-The thin `standalone-release.yml` workflow is manual-only, checks out the
-dispatched revision with full history and no persisted credentials and pins
-every action to its reviewed full SHA. Its two parallel build jobs are read-only
-and invoke only `make -C fork-maintenance ci-standalone-build`; the publishing
-job needs both, has job-scoped `contents: write` and invokes only
+The thin `standalone-release.yml` workflow is manual-only, runs from `develop`,
+checks out the dispatched revision with full history and no persisted credentials
+and pins every action to its reviewed full SHA. Its four parallel build jobs, one
+for each distribution and architecture, are read-only and invoke only
+`make -C fork-maintenance ci-standalone-build`. Its live jobs, one for each gate
+of `WITHOUT_GPU_GATES`, need the builds, are read-only, get no token and invoke
+only `make -C fork-maintenance ci-live-test` on arm64. The publishing
+job needs all of them, has job-scoped `contents: write` and invokes only
 `make -C fork-maintenance ci-standalone-release`. What that target may create and
 delete is defined in the [runbook](docs/runbooks/standalone.md#publish). Agent
 dispatch requires a separate explicit operator publication request.

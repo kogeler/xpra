@@ -443,12 +443,12 @@ class CiReleaseCheckoutTest(unittest.TestCase):
         self.environment = {
             "GITHUB_ACTIONS": "true",
             "GITHUB_EVENT_NAME": "workflow_dispatch",
-            "GITHUB_REF": "refs/heads/package-candidate",
+            "GITHUB_REF": "refs/heads/develop",
             "GITHUB_REPOSITORY": contrib.FORK_REPOSITORY,
             "GITHUB_SHA": self.head,
             "GITHUB_WORKFLOW_REF": (
                 f"{contrib.FORK_REPOSITORY}/{contrib.RELEASE_WORKFLOW}"
-                "@refs/heads/package-candidate"
+                "@refs/heads/develop"
             ),
             "GH_TOKEN": "test-token",
         }
@@ -456,7 +456,7 @@ class CiReleaseCheckoutTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
-    def test_accepts_manual_branch_agnostic_release_checkout(self) -> None:
+    def test_accepts_a_manual_release_of_develop(self) -> None:
         with (
             patch.dict(contrib.os.environ, self.environment),
             patch.object(contrib.shutil, "which", return_value="/usr/bin/tool"),
@@ -475,20 +475,22 @@ class CiReleaseCheckoutTest(unittest.TestCase):
             with self.assertRaisesRegex(contrib.ContribError, "requires the job-scoped GH_TOKEN"):
                 contrib.validate_release_checkout(self.repo)
 
-    def test_accepts_a_manually_selected_tag_checkout(self) -> None:
-        github_ref = "refs/tags/package-candidate"
-        environment = {
-            **self.environment,
-            "GITHUB_REF": github_ref,
-            "GITHUB_WORKFLOW_REF": (
-                f"{contrib.FORK_REPOSITORY}/{contrib.RELEASE_WORKFLOW}@{github_ref}"
-            ),
-        }
-        with (
-            patch.dict(contrib.os.environ, environment),
-            patch.object(contrib.shutil, "which", return_value="/usr/bin/tool"),
-        ):
-            contrib.validate_release_checkout(self.repo)
+    def test_rejects_every_other_branch_and_tags(self) -> None:
+        for github_ref in ("refs/tags/package-candidate", "refs/heads/package-candidate", "refs/heads/master", ""):
+            environment = {
+                **self.environment,
+                "GITHUB_REF": github_ref,
+                "GITHUB_WORKFLOW_REF": (
+                    f"{contrib.FORK_REPOSITORY}/{contrib.RELEASE_WORKFLOW}@{github_ref}"
+                ),
+            }
+            with (
+                self.subTest(github_ref=github_ref),
+                patch.dict(contrib.os.environ, environment),
+                patch.object(contrib.shutil, "which", return_value="/usr/bin/tool"),
+                self.assertRaisesRegex(contrib.ContribError, "requires the branch develop"),
+            ):
+                contrib.validate_release_checkout(self.repo)
 
     def test_does_not_require_a_named_remote(self) -> None:
         command("git", "remote", "remove", "origin", cwd=self.repo)
@@ -1345,6 +1347,17 @@ class CiLayoutTest(unittest.TestCase):
         )
         with self.assertRaisesRegex(contrib.ContribError, "master sync workflow"):
             contrib.ci_layout_check(self.repo, self.base)
+
+    def test_the_release_runs_every_live_test_which_a_runner_can_run(self) -> None:
+        gates = contrib.without_gpu_gates()
+        self.assertEqual(len(gates), 8)
+        workflow = self.repo / contrib.RELEASE_WORKFLOW
+        original = workflow.read_text(encoding="utf-8")
+        for gate in gates:
+            with self.subTest(gate=gate), self.assertRaisesRegex(contrib.ContribError, "standalone release workflow"):
+                self.assertEqual(original.count(f"          - {gate}\n"), 1)
+                workflow.write_text(original.replace(f"          - {gate}\n", ""), encoding="utf-8")
+                contrib.ci_layout_check(self.repo, self.base)
 
     def test_rejects_release_logic_outside_the_make_target(self) -> None:
         workflow = self.repo / contrib.RELEASE_WORKFLOW

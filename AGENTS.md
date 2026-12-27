@@ -584,16 +584,19 @@ remote fork `master` from `Xpra-org/xpra:master` through `gh repo sync` without
 merge, rebase, or publish `develop`. Agent dispatch requires a separate explicit
 operator request; ordinary case work and refresh do not authorize it.
 
-The release workflow is manual-only. Every job checks out full history of the
-operator-selected revision without persisting credentials. Two parallel build
-jobs, one for Ubuntu 26.04 and one for Debian 13, have read-only permissions and
-a six-hour timeout. Each invokes only
+The release workflow is manual-only and runs from `develop`. Every job checks out
+full history of the dispatched revision without persisting credentials. Four
+parallel build jobs, for Ubuntu 26.04 and Debian 13 on amd64 and arm64, have
+read-only permissions and a six-hour timeout. Each invokes only
 `make -C fork-maintenance ci-standalone-build`, which builds the committed
-product of that revision as one executable and runs every check which needs no
-GPU on clean systems. The third job starts only after both have passed, takes
-their results as workflow artifacts and invokes only
+product of that revision as one executable, proves with a second build that the
+bytes are reproducible, and runs every check which needs no GPU on clean
+systems. Then one read-only job without a token for each live test which needs
+no GPU invokes only `make -C fork-maintenance ci-live-test` with both arm64
+executables. The last job starts only after all of these have passed, takes the
+four builds as workflow artifacts and invokes only
 `make -C fork-maintenance ci-standalone-release` with job-scoped
-`contents: write`. It publishes both files with their manifests,
+`contents: write`. It publishes the four files with their manifests,
 `SHA256SUMS` and the user document as an ordinary release. The
 [standalone runbook](fork-maintenance/docs/runbooks/standalone.md#publish) is the
 single source for the version, the order of the publication, its rollback and
@@ -872,9 +875,9 @@ supervisor. Every test, live, or standalone run and retry uses a new `RUN`. Only
 standalone upstream-test image build and retry uses a new `IMAGE_RUN`; image
 builds embedded in a live or standalone job belong to that parent `RUN`. No lifecycle
 target creates a systemd unit or invokes `systemctl`.
-The dedicated `ci-upstream-tests`, `ci-standalone-build` and
-`ci-standalone-release` targets are the hosted exceptions: GitHub Actions owns
-their foreground job lifecycle and logs, while Make/Python still owns every
+The dedicated `ci-upstream-tests`, `ci-standalone-build`, `ci-live-test`,
+`ci-standalone-assemble` and `ci-standalone-release` targets are the hosted
+exceptions: GitHub Actions owns their foreground job lifecycle and logs, while Make/Python still owns every
 Podman build and run. They are not substitutes for named local acceptance
 evidence.
 
