@@ -100,7 +100,13 @@ def load_config(path: Path = RUNNER_ROOT / "distros.toml") -> dict[str, Any]:
     config = tomllib.loads(path.read_text(encoding="utf-8"))
     if config.get("schema") != 1:
         raise JobError("unsupported distros.toml schema")
-    pins = [config["python"], config["wlroots"], config["html5"], config["scie_jump"], *(d["gst_python"] for d in config["distro"].values())]
+    pins = [config["wlroots"], config["html5"], *(d["gst_python"] for d in config["distro"].values())]
+    for name in ("python", "scie_jump"):
+        for architecture in config["architecture"]:
+            pin = {"version": config[name]["version"], **config[name][architecture]}
+            if pin["version"] not in pin["url"]:
+                raise JobError(f"{name} for {architecture} is not version {pin['version']}")
+            pins.append(pin)
     for pin in pins:
         if not pin["url"].startswith("https://") or not SHA256_RE.fullmatch(pin["sha256"]) or not pin["version"]:
             raise JobError(f"unpinned download in distros.toml: {pin}")
@@ -130,9 +136,18 @@ def host_distro(path: Path = Path("/etc/os-release")) -> str:
                    f"choose one with DISTRO={'|'.join(sorted(load_config()['distro']))}")
 
 
-def require_host() -> None:
-    if os.uname().machine != "x86_64":
-        raise JobError(f"the standalone build requires an x86_64 host, not {os.uname().machine}")
+def host_architecture() -> str:
+    """The name in distros.toml of the architecture of this host: a build is made and used on its own architecture only."""
+    machine, architectures = os.uname().machine, load_config()["architecture"]
+    for name, architecture in architectures.items():
+        if architecture["machine"] == machine:
+            return name
+    raise JobError(f"no standalone build for {machine}, only for {', '.join(sorted(architectures))}")
+
+
+def require_architecture(build: dict[str, Any]) -> None:
+    if build["architecture"] != host_architecture():
+        raise JobError(f"{build['executable']} does not run on this {host_architecture()} host")
 
 
 def inputs_sha256() -> str:
@@ -194,30 +209,40 @@ def write_source(source: dict[str, Any], destination: Path) -> None:
                  source["commit"] + "^{tree}", "--", ".", *exclude], cwd=PROJECT_ROOT)
 
 
-def executable_name(version: str, distro: str) -> str:
-    return f"xpra-{version}-{distro}-amd64"
+def executable_name(version: str, distro: str, architecture: str) -> str:
+    return f"xpra-{version}-{distro}-{architecture}"
 
 
-def build_arguments(distro: str, build_id: str) -> dict[str, str]:
+def build_arguments(distro: str, architecture: str, build_id: str) -> dict[str, str]:
     config = load_config()
-    selected = config["distro"][distro]
+    selected, hardware = config["distro"][distro], config["architecture"][architecture]
     values = {
         "BASE_IMAGE": selected["image"],
         "APT_SNAPSHOT": selected["apt_snapshot"],
-        "BUILD_PACKAGES": " ".join(config["build"]["packages"]),
+        "BUILD_PACKAGES": " ".join([*config["build"]["packages"], *config["build"]["only"].get(architecture, ())]),
+        "ARCHITECTURE_CFLAGS": hardware["cflags"],
+        "ARCHITECTURE_BUILD_OPTIONS": hardware.get("build_options", ""),
+        "PAGE_SIZE": str(hardware["page_size"]),
         "BUILD_ID": build_id,
     }
-    for name, pin in (("PYTHON", config["python"]), ("WLROOTS", config["wlroots"]),
-                      ("GST_PYTHON", selected["gst_python"]), ("HTML5", config["html5"]), ("SCIE_JUMP", config["scie_jump"])):
+    for name, pin in (("PYTHON", config["python"][architecture]), ("WLROOTS", config["wlroots"]),
+                      ("GST_PYTHON", selected["gst_python"]), ("HTML5", config["html5"]),
+                      ("SCIE_JUMP", config["scie_jump"][architecture])):
         values[f"{name}_URL"] = pin["url"]
         values[f"{name}_SHA256"] = pin["sha256"]
     return values
 
 
-def runtime_packages(distro: str, role: str, *, optional: bool = True, clean: bool = False) -> list[str]:
+def runtime_entries(architecture: str = "") -> list[dict[str, Any]]:
+    """What the build for one architecture can use from the system, or what those for all of them can use."""
+    return [entry for entry in load_config()["runtime"]
+            if "architectures" not in entry or architecture in entry["architectures"]]
+
+
+def runtime_packages(distro: str, role: str, architecture: str = "", *, optional: bool = True, clean: bool = False) -> list[str]:
     """The documented APT packages of one role; `clean` leaves out those which bring the Python of the system."""
     selected = {
-        package for entry in load_config()["runtime"]
+        package for entry in runtime_entries(architecture)
         if role in entry["roles"] and (optional or entry.get("required", False))
         and not (clean and entry.get("brings_python", False))
         for package in (*entry["packages"], *entry.get("only", {}).get(distro, ()))
@@ -245,13 +270,18 @@ def package_document() -> str:
                 lines += [f"{name}, {label}:", "", "```bash",
                           textwrap.fill(text, 96, subsequent_indent="  ", break_long_words=False, break_on_hyphens=False)
                           .replace("\n", " \\\n"), "```", ""]
+        for entry in config["runtime"]:
+            if role in entry["roles"] and "architectures" in entry:
+                lines += [f"{entry['purpose']}, in addition on {' and '.join(entry['architectures'])}:", "", "```bash",
+                          "sudo apt-get install --no-install-recommends " + " ".join(entry["packages"]), "```", ""]
         lines += ["| Optional packages | Without them |", "|---|---|"]
         for entry in config["runtime"]:
             if role in entry["roles"] and not entry.get("required"):
                 names = [f"`{package}`" for package in entry["packages"]]
                 names += [f"`{package}` ({titles[distro]})" for distro, packages in sorted(entry.get("only", {}).items(), reverse=True)
                           for package in packages]
-                lines.append(f"| {entry['purpose']}: {', '.join(names)} | {entry['without']} |")
+                only = f" (only {' and '.join(entry['architectures'])})" if "architectures" in entry else ""
+                lines.append(f"| {entry['purpose']}{only}: {', '.join(names)} | {entry['without']} |")
         lines.append("")
     return "\n".join(lines)
 
@@ -292,7 +322,7 @@ def worker(args: argparse.Namespace) -> int:
     build, source = record["build"], record["source"]
     context = directory / "context"
     write_context(context, source, build)
-    arguments = build_arguments(build["distro"], build["id"])
+    arguments = build_arguments(build["distro"], build["architecture"], build["id"])
     image = build_image("result", context, arguments, f"{IMAGE}:{build['distro']}", scratch=record["scratch"])
     # the image with the interpreter which the build uses, for the unit tests of the cases:
     installed = build_image("installed", context, arguments, f"{IMAGE}:{build['distro']}-installed")
@@ -403,19 +433,19 @@ def launch(name: str, record: dict[str, Any], argv: list[str]) -> None:
 
 
 def build_record(distro: str, *, scratch: bool = False) -> dict[str, Any]:
-    require_host()
+    architecture = host_architecture()
     distro_config(distro)
     source = source_identity()
     build = {
         "schema": SCHEMA,
         "distro": distro,
-        "architecture": "amd64",
+        "architecture": architecture,
         "version": source["version"],
         "commit": source["commit"],
         "base_commit": source["base_commit"],
         "product_tree_sha256": source["product_tree_sha256"],
         "inputs_sha256": inputs_sha256(),
-        "executable": executable_name(source["version"], distro),
+        "executable": executable_name(source["version"], distro, architecture),
     }
     # equal inputs have an equal identity, so that they give equal bytes:
     build["id"] = hashlib.sha256(json.dumps(build, sort_keys=True).encode()).hexdigest()
@@ -511,7 +541,7 @@ def collect(args: argparse.Namespace) -> int:
         payload = {key: record[key] for key in ("schema", "owner", "name", "kind")}
         payload.update({key: record[key] for key in ("build", "source", "scratch", "check") if key in record})
         payload.update({"ok": ok, "error": error, "exit_code": state["exit_code"],
-                        "finished_at": state.get("finished_at", "")})
+                        "started_at": state["started_at"], "finished_at": state["finished_at"]})
         if manifest:
             payload["images"] = background_job.load_json(directory / "images.json")
             executable = staging / record["build"]["executable"]
@@ -579,16 +609,17 @@ def live_input(args: argparse.Namespace) -> int:
     """Hand one accepted executable to the live suite, if it is the product which the suite is about to test."""
     payload, directory = load_build(args.name)
     build, current = payload["build"], source_identity()
+    require_architecture(build)
     if build["base_commit"] != args.source or build["product_tree_sha256"] != current["product_tree_sha256"]:
         raise JobError(f"{args.name} was not built from the current product; build HEAD again")
     args.destination.mkdir(mode=0o700)
     for name in (build["executable"], "manifest.json"):
         shutil.copy(directory / name, args.destination / name)
-    (args.destination / "apt-packages.txt").write_text("\n".join(runtime_packages(build["distro"], args.role)) + "\n", encoding="utf-8")
+    (args.destination / "apt-packages.txt").write_text("\n".join(runtime_packages(build["distro"], args.role, build["architecture"])) + "\n", encoding="utf-8")
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     print(json.dumps({
         "schema": 2, "run": args.name, "source_commit": args.source, "selection_sha256": args.selection_sha256,
-        **{key: build[key] for key in ("distro", "version", "commit", "base_commit", "product_tree_sha256", "executable")},
+        **{key: build[key] for key in ("distro", "architecture", "version", "commit", "base_commit", "product_tree_sha256", "executable")},
         "archive_sha256": payload["sha256"], "manifest_sha256": payload["manifest_sha256"], "files": len(manifest["files"]),
         # every compiled module, so that a loaded one can be compared:
         "modules": {name: entry["sha256"] for name, entry in manifest["files"].items() if "/xpra/" in name
@@ -597,8 +628,11 @@ def live_input(args: argparse.Namespace) -> int:
     return 0
 
 
-def unit_modules() -> list[str]:
-    """The unit tests which production cases name, those of QUIC, and of what only this build brings along."""
+def unit_modules(architecture: str) -> list[str]:
+    """The unit tests which production cases name, those of QUIC, and of what only this build brings along.
+
+    Without the tests of what the build for this architecture does not have.
+    """
     modules = set(EXTRA_UNIT_MODULES)
     for path in sorted((MAINTENANCE_ROOT / "cases").glob("*/case.toml")):
         manifest = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -606,12 +640,15 @@ def unit_modules() -> list[str]:
             modules.update(name for name in manifest["tests"]["list"] if name.startswith("unit."))
     for path in git("ls-files", "tests/unittests/unit/net/quic/*_test.py").splitlines():
         modules.add(path.removeprefix("tests/unittests/").removesuffix(".py").replace("/", "."))
-    return sorted(modules)
+    without = set(load_config()["architecture"][architecture].get("without_tests", ()))
+    if unknown := without - modules:
+        raise JobError(f"distros.toml leaves out tests which are not selected: {sorted(unknown)}")
+    return sorted(modules - without)
 
 
-def check_images(distro: str, installed: str, context: Path, scenarios: list[str]) -> dict[str, str]:
+def check_images(build: dict[str, Any], installed: str, context: Path, scenarios: list[str]) -> dict[str, str]:
     """Clean systems with the documented packages, for both roles, and the one for the unit tests."""
-    config = load_config()
+    config, distro, architecture = load_config(), build["distro"], build["architecture"]
     selected = config["distro"][distro]
     clean = context / "clean"
     shutil.copytree(CHECKS, clean, ignore=shutil.ignore_patterns("__pycache__", "*.py"))
@@ -631,15 +668,16 @@ def check_images(distro: str, installed: str, context: Path, scenarios: list[str
         }, f"{IMAGE}-check:{distro}-{tag}")}
 
     def role_images(role: str) -> dict[str, str]:
-        packages = runtime_packages(distro, role, clean=True)
+        packages = runtime_packages(distro, role, architecture, clean=True)
         return role_image(role, "clean", packages, role) | role_image(role, "tools", packages, f"{role}-tools")
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         jobs = [pool.submit(role_images, role) for role in ("server", "client")] if set(scenarios) != {"unit"} else []
         if "packages" in scenarios:
             for role in ("server", "client"):
-                jobs.append(pool.submit(role_image, role, "clean", runtime_packages(distro, role, optional=False), f"{role}-required"))
-                jobs.append(pool.submit(role_image, role, "clean", runtime_packages(distro, role), f"{role}-all", "yes"))
+                jobs.append(pool.submit(role_image, role, "clean", runtime_packages(distro, role, architecture, optional=False),
+                                        f"{role}-required"))
+                jobs.append(pool.submit(role_image, role, "clean", runtime_packages(distro, role, architecture), f"{role}-all", "yes"))
         if "html5" in scenarios:
             debian = config["distro"]["debian-13"]
             jobs.append(pool.submit(lambda: {"browser": build_image("clean", clean, {
@@ -661,16 +699,18 @@ def check_worker(args: argparse.Namespace) -> int:
     payload, build_directory = load_build(record["check"]["build"])
     output = directory / "out"
     output.mkdir(mode=0o700)
-    images = check_images(payload["build"]["distro"], payload["images"]["installed"], directory / "context",
+    images = check_images(payload["build"], payload["images"]["installed"], directory / "context",
                           record["check"]["scenarios"])
     shutil.rmtree(directory / "context")
     modules = tuple(record["check"]["unit_modules"])
+    architecture = payload["build"]["architecture"]
+    without = tuple(load_config()["architecture"][architecture].get("without_modules", ()))
 
     def run(name: str) -> tuple[str, dict[str, Any]]:
         if name.startswith("hardware") and not Path("/dev/dri/renderD128").exists():
             return name, {"state": "skipped", "reason": "this host has no render node", "checks": []}
         lab = labs.Lab(args.name, name, payload["build"], build_directory / payload["build"]["executable"], output / name, images,
-                       modules, load_config()["runtime"])
+                       modules, runtime_entries(architecture), without)
         begun = time.monotonic()
         try:
             scenarios.SCENARIOS[name](lab)
@@ -701,13 +741,14 @@ def check(args: argparse.Namespace) -> int:
     import scenarios
 
     payload, _directory = load_build(args.build)
+    require_architecture(payload["build"])
     names = args.only.split(",") if args.only else list(scenarios.SCENARIOS)
     if unknown := set(names) - set(scenarios.SCENARIOS):
         raise JobError(f"unknown scenarios {sorted(unknown)}; there are {', '.join(scenarios.SCENARIOS)}")
     launch(args.name, {
         "kind": "check",
         "check": {"build": args.build, "distro": payload["build"]["distro"], "scenarios": names,
-                  "complete": set(names) == set(scenarios.SCENARIOS), "unit_modules": unit_modules()},
+                  "complete": set(names) == set(scenarios.SCENARIOS), "unit_modules": unit_modules(payload["build"]["architecture"])},
     }, [sys.executable, str(RUNNER_ROOT / "job.py"), "check-worker", args.name])
     return 0
 
@@ -717,8 +758,8 @@ def compare(args: argparse.Namespace) -> int:
     first, second = load_build(args.name)[0], load_build(args.other)[0]
     if first["build"] != second["build"]:
         raise JobError("the builds have different inputs")
-    if not (load_build(args.name)[0]["scratch"] or load_build(args.other)[0]["scratch"]):
-        raise JobError("neither build started from scratch: both may be the same layers")
+    if not max(first, second, key=lambda payload: payload["started_at"])["scratch"]:
+        raise JobError("the build which began last was not made from scratch: both may be the same layers")
     if first["sha256"] != second["sha256"]:
         a, b = (json.loads((RESULT_ROOT / n / "manifest.json").read_text())["files"] for n in (args.name, args.other))
         changed = sorted(path for path in a.keys() | b.keys() if a.get(path) != b.get(path))
@@ -743,7 +784,7 @@ def lock(args: argparse.Namespace) -> int:
         for name in ("Containerfile", "fetch.sh", "uv-requirements.txt"):
             shutil.copy(RUNNER_ROOT / name, context / name)
         distro = sorted(load_config()["distro"])[0]
-        image = build_image("toolchain", context, build_arguments(distro, "lock"), f"{IMAGE}:toolchain")
+        image = build_image("toolchain", context, build_arguments(distro, host_architecture(), "lock"), f"{IMAGE}:toolchain")
         inputs = [container_payload.PayloadEntry(RUNNER_ROOT / name, PurePosixPath(name))
                   for name in ("pyproject.toml", "uv.lock") if (RUNNER_ROOT / name).exists()]
         script = "mkdir /lock && cd /lock && tar -x && uv lock -q " + ("--upgrade " if args.upgrade else "") \

@@ -1,6 +1,9 @@
 # Copyright (C) 2026 kogeler
-"""Runs inside of the build with its interpreter: import every module which a feature needs, encode one JPH picture."""
-import importlib
+"""Runs inside of the build with its interpreter: import every module which a feature needs, encode one JPH picture.
+
+Arguments: the role, and the packages which this build must not have.
+"""
+import importlib.util
 import json
 import os
 import re
@@ -29,16 +32,20 @@ GROUPS = {
     "authentication": "fido2.ctap1 fido2.hid xpra.challenge.fido2 xpra.auth.fido2 oauthlib.oauth2 jwcrypto.jwt "
                       "jwcrypto.jwk keycloak xpra.auth.keycloak xpra.auth.oauth pyotp xpra.auth.otp xpra.auth.pam",
 }
-if sys.argv[1:] == ["server"]:
+role, *without = sys.argv[1:]
+if role == "server":
     GROUPS["wayland"] = "xpra.wayland.server.compositor"
 report = {"failed": {}, "imported": 0}
 for group, names in GROUPS.items():
     for name in names.split():
+        if name.startswith(tuple(f"{package}." for package in without)):
+            continue
         try:
             importlib.import_module(name)
             report["imported"] += 1
         except Exception as e:
             report["failed"][name] = f"{group}: {type(e).__name__}: {e}"
+report["present"] = [name for name in without if importlib.util.find_spec(name)]
 
 
 def gstreamer_overrides():
@@ -58,7 +65,7 @@ report["outside"] = sorted({m.__file__ for m in list(sys.modules.values()) if ge
 with open("/proc/self/maps") as f:
     libraries = {line.split()[-1] for line in f if ".so" in line}
 report["bundled"] = sorted(os.path.basename(x) for x in libraries if x.startswith(bundle)
-                           and not re.search(r"\.(cpython-314-x86_64-linux-gnu|abi3)\.so$", x))
+                           and not re.search(r"\.(cpython-314-(x86_64|aarch64)-linux-gnu|abi3)\.so$", x))
 report["system_python"] = sorted(x for x in libraries if "python" in x and not x.startswith(bundle))
 
 

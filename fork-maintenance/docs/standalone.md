@@ -47,11 +47,10 @@ sudo apt-get install --no-install-recommends ca-certificates cups cups-client cu
   dbus-x11 gir1.2-gst-plugins-base-1.0 gir1.2-gstreamer-1.0 gir1.2-gtk-3.0 gir1.2-ibus-1.0 \
   gir1.2-rsvg-2.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio \
   gstreamer1.0-tools ibus libaom3 libavif16 libdav1d7 libde265-0 libgirepository-2.0-0 libgles2 \
-  liblz4-1 libopenh264-8 libopenjph0.26 libpipewire-0.3-0t64 libqrencode4 libturbojpeg0 \
-  libva-drm2 libvpl2 libvpx12 libwayland-server0 libwebpdemux2 libwebpmux3 libx264-165 \
-  libxkbfile1 libxpresent1 libxres1 libxtst6 libyuv0 mesa-va-drivers openssh-server openssl \
-  pulseaudio pulseaudio-utils x11-xkb-utils xauth xkb-data xserver-xorg-core \
-  xserver-xorg-video-dummy
+  liblz4-1 libopenh264-8 libopenjph0.26 libpipewire-0.3-0t64 libqrencode4 libturbojpeg0 libvpx12 \
+  libwayland-server0 libwebpdemux2 libwebpmux3 libx264-165 libxkbfile1 libxpresent1 libxres1 \
+  libxtst6 libyuv0 openssh-server openssl pulseaudio pulseaudio-utils x11-xkb-utils xauth \
+  xkb-data xserver-xorg-core xserver-xorg-video-dummy
 ```
 
 Ubuntu 26.04, only what is required:
@@ -70,11 +69,10 @@ sudo apt-get install --no-install-recommends ca-certificates cups cups-client cu
   dbus-x11 gir1.2-gst-plugins-base-1.0 gir1.2-gstreamer-1.0 gir1.2-gtk-3.0 gir1.2-ibus-1.0 \
   gir1.2-rsvg-2.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio \
   gstreamer1.0-tools ibus libaom3 libavif16 libdav1d7 libde265-0 libgirepository-2.0-0 libgles2 \
-  liblz4-1 libopenh264-8 libopenjph0.21 libpipewire-0.3-0t64 libqrencode4 libturbojpeg0 \
-  libva-drm2 libvpl2 libvpx9 libwayland-server0 libwebpdemux2 libwebpmux3 libx264-164 \
-  libxkbfile1 libxpresent1 libxres1 libxtst6 libyuv0 mesa-va-drivers openssh-server openssl \
-  pulseaudio pulseaudio-utils x11-xkb-utils xauth xkb-data xserver-xorg-core \
-  xserver-xorg-video-dummy
+  liblz4-1 libopenh264-8 libopenjph0.21 libpipewire-0.3-0t64 libqrencode4 libturbojpeg0 libvpx9 \
+  libwayland-server0 libwebpdemux2 libwebpmux3 libx264-164 libxkbfile1 libxpresent1 libxres1 \
+  libxtst6 libyuv0 openssh-server openssl pulseaudio pulseaudio-utils x11-xkb-utils xauth \
+  xkb-data xserver-xorg-core xserver-xorg-video-dummy
 ```
 
 Debian 13, only what is required:
@@ -86,10 +84,16 @@ sudo apt-get install --no-install-recommends ca-certificates dbus-x11 gir1.2-gtk
   xserver-xorg-video-dummy
 ```
 
+Hardware video, in addition on amd64:
+
+```bash
+sudo apt-get install --no-install-recommends libva-drm2 libvpl2 mesa-va-drivers
+```
+
 | Optional packages | Without them |
 |---|---|
 | Wayland server: `libgles2`, `libwayland-server0` | no Wayland server |
-| Hardware video: `libva-drm2`, `libvpl2`, `mesa-va-drivers` | video is encoded and decoded by the CPU |
+| Hardware video (only amd64): `libva-drm2`, `libvpl2`, `mesa-va-drivers` | video is encoded and decoded by the CPU |
 | Colours of video: `libyuv0` | no video, only pictures |
 | H.264 in software: `libopenh264-8`, `libx264-165` (Ubuntu 26.04), `libx264-164` (Debian 13) | no H.264 without a suitable GPU |
 | VP8 and VP9: `libvpx12` (Ubuntu 26.04), `libvpx9` (Debian 13) | no VP8 and no VP9 |
@@ -115,9 +119,8 @@ sudo apt-get install --no-install-recommends ca-certificates gir1.2-ayatanaappin
   gir1.2-notify-0.7 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio \
   gstreamer1.0-tools libaom3 libavif16 libdav1d7 libde265-0 libegl1 libgirepository-2.0-0 libgl1 \
   libgl1-mesa-dri libglx-mesa0 liblz4-1 libopenh264-8 libopenjph0.26 libpipewire-0.3-0t64 \
-  libqrencode4 libturbojpeg0 libva-drm2 libvpl2 libvpx12 libwebpdemux2 libwebpmux3 libx264-165 \
-  libxkbfile1 libxpresent1 libxres1 libxtst6 libyuv0 mesa-va-drivers openssh-client sshpass \
-  xdg-utils
+  libqrencode4 libturbojpeg0 libvpx12 libwebpdemux2 libwebpmux3 libx264-165 libxkbfile1 \
+  libxpresent1 libxres1 libxtst6 libyuv0 openssh-client sshpass xdg-utils
 ```
 
 Ubuntu 26.04, only what is required:
@@ -136,9 +139,8 @@ sudo apt-get install --no-install-recommends ca-certificates gir1.2-ayatanaappin
   gir1.2-notify-0.7 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio \
   gstreamer1.0-tools libaom3 libavif16 libdav1d7 libde265-0 libegl1 libgirepository-2.0-0 libgl1 \
   libgl1-mesa-dri libglx-mesa0 liblz4-1 libopenh264-8 libopenjph0.21 libpipewire-0.3-0t64 \
-  libqrencode4 libturbojpeg0 libva-drm2 libvpl2 libvpx9 libwebpdemux2 libwebpmux3 libx264-164 \
-  libxkbfile1 libxpresent1 libxres1 libxtst6 libyuv0 mesa-va-drivers openssh-client sshpass \
-  xdg-utils
+  libqrencode4 libturbojpeg0 libvpx9 libwebpdemux2 libwebpmux3 libx264-164 libxkbfile1 \
+  libxpresent1 libxres1 libxtst6 libyuv0 openssh-client sshpass xdg-utils
 ```
 
 Debian 13, only what is required:
@@ -149,9 +151,15 @@ sudo apt-get install --no-install-recommends ca-certificates gir1.2-gtk-3.0 libe
   libwebpmux3 libxkbfile1 libxpresent1 libxres1 libxtst6
 ```
 
+Hardware video, in addition on amd64:
+
+```bash
+sudo apt-get install --no-install-recommends libva-drm2 libvpl2 mesa-va-drivers
+```
+
 | Optional packages | Without them |
 |---|---|
-| Hardware video: `libva-drm2`, `libvpl2`, `mesa-va-drivers` | video is encoded and decoded by the CPU |
+| Hardware video (only amd64): `libva-drm2`, `libvpl2`, `mesa-va-drivers` | video is encoded and decoded by the CPU |
 | Colours of video: `libyuv0` | no video, only pictures |
 | H.264 in software: `libopenh264-8`, `libx264-165` (Ubuntu 26.04), `libx264-164` (Debian 13) | no H.264 without a suitable GPU |
 | VP8 and VP9: `libvpx12` (Ubuntu 26.04), `libvpx9` (Debian 13) | no VP8 and no VP9 |

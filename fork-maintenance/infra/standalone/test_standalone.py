@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -64,10 +65,16 @@ class ConfigTest(unittest.TestCase):
     def test_tracked_configuration(self) -> None:
         config = job.load_config()
         self.assertEqual(sorted(config["distro"]), ["debian-13", "ubuntu-26.04"])
+        self.assertEqual(sorted(config["architecture"]), ["amd64", "arm64"])
         for entry in config["runtime"]:
             with self.subTest(purpose=entry["purpose"]):
                 self.assertLessEqual(set(entry["roles"]), {"server", "client"})
-                self.assertLessEqual(set(entry), {"purpose", "roles", "required", "packages", "only", "without", "brings_python", "probe"})
+                self.assertLessEqual(set(entry), {"purpose", "roles", "required", "packages", "only", "without", "brings_python", "probe",
+                                                  "architectures"})
+                if "architectures" in entry:
+                    # the document has one command for these, for every distribution:
+                    self.assertLess(set(entry["architectures"]), set(config["architecture"]))
+                    self.assertFalse(entry.get("required") or "only" in entry)
                 self.assertEqual("probe" in entry, not entry.get("required"))
                 # the document tells what an optional package is for:
                 self.assertNotEqual(bool(entry.get("required")), bool(entry.get("without")))
@@ -76,6 +83,8 @@ class ConfigTest(unittest.TestCase):
     def test_unpinned_inputs_are_refused(self) -> None:
         text = (ROOT / "distros.toml").read_text(encoding="utf-8")
         for old, new in (("https://github.com/a-scie", "http://github.com/a-scie"), ('sha256 = "9a6f', 'sha256 = "'),
+                         ('sha256 = "b262', 'sha256 = "'),
+                         ("20261215/cpython-3.14.11%2B20261215-aarch64", "20261215/cpython-3.14.10%2B20261215-aarch64"),
                          ("ubuntu@sha256:a8", "ubuntu:26.04"), ("20261226T000000Z", "latest"), ("schema = 1", "schema = 2")):
             with self.subTest(old=old), tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "distros.toml"
@@ -85,15 +94,43 @@ class ConfigTest(unittest.TestCase):
                     job.load_config(path)
 
     def test_package_lists(self) -> None:
-        required = job.runtime_packages("debian-13", "server", optional=False)
-        everything = job.runtime_packages("debian-13", "server")
+        required = job.runtime_packages("debian-13", "server", "amd64", optional=False)
+        everything = job.runtime_packages("debian-13", "server", "amd64")
         self.assertLess(set(required), set(everything))
         self.assertIn("libx264-164", everything)
         self.assertNotIn("libx264-165", everything)
         self.assertNotIn("openssh-client", everything)
         # the clean systems prove that no Python of the system is needed:
-        self.assertEqual(set(everything) - set(job.runtime_packages("debian-13", "server", clean=True)),
+        self.assertEqual(set(everything) - set(job.runtime_packages("debian-13", "server", "amd64", clean=True)),
                          {"ibus", "gir1.2-ibus-1.0"})
+
+    def test_what_only_one_architecture_has(self) -> None:
+        hardware = {"libva-drm2", "libvpl2", "mesa-va-drivers"}
+        for distro in job.load_config()["distro"]:
+            for role in ("server", "client"):
+                both, amd64, arm64 = (set(job.runtime_packages(distro, role, name)) for name in ("", "amd64", "arm64"))
+                self.assertEqual((amd64 - both, arm64 - both), (hardware, set()))
+        self.assertEqual(set(job.unit_modules("amd64")) - set(job.unit_modules("arm64")), {"unit.codecs.libva_display_test"})
+        amd64, arm64 = (job.build_arguments("debian-13", name, "1") for name in ("amd64", "arm64"))
+        self.assertEqual(set(amd64["BUILD_PACKAGES"].split()) - set(arm64["BUILD_PACKAGES"].split()), {"libva-dev", "libvpl-dev"})
+        self.assertIn("x86_64", amd64["PYTHON_URL"])
+        self.assertIn("aarch64", arm64["PYTHON_URL"])
+        self.assertIn("--without-libva", arm64["ARCHITECTURE_BUILD_OPTIONS"])
+        self.assertEqual({name for name in amd64 if amd64[name] != arm64[name]}, {
+            "BUILD_PACKAGES", "ARCHITECTURE_CFLAGS", "ARCHITECTURE_BUILD_OPTIONS", "PAGE_SIZE", "PYTHON_URL", "PYTHON_SHA256",
+            "SCIE_JUMP_URL", "SCIE_JUMP_SHA256"})
+
+    def test_a_build_belongs_to_its_architecture(self) -> None:
+        for machine, architecture in (("x86_64", "amd64"), ("aarch64", "arm64"), ("riscv64", "")):
+            with self.subTest(machine=machine), patch.object(job.os, "uname", return_value=argparse.Namespace(machine=machine)):
+                if not architecture:
+                    self.assertRaisesRegex(job.JobError, "no standalone build for riscv64", job.host_architecture)
+                    continue
+                self.assertEqual(job.host_architecture(), architecture)
+                build = {"architecture": architecture, "executable": "xpra-1"}
+                job.require_architecture(build)
+                with self.assertRaisesRegex(job.JobError, f"xpra-1 does not run on this {architecture} host"):
+                    job.require_architecture({**build, "architecture": "other"})
 
     def test_the_document_has_the_current_packages(self) -> None:
         text = job.DOCUMENT.read_text(encoding="utf-8")
@@ -233,11 +270,13 @@ class LifecycleTest(unittest.TestCase):
         self.assertFalse((job.RUN_ROOT / "slow").exists())
 
     def test_comparison_needs_a_build_from_scratch(self) -> None:
-        for name, scratch in (("one", False), ("two", False), ("three", True)):
+        for name, scratch in (("one", False), ("two", False), ("three", True), ("four", False)):
             self.launch(name, {**self.record, "scratch": scratch})
             quiet(job.wait, self.names(name=name))
-        with self.assertRaisesRegex(job.JobError, "from scratch"):
-            job.compare(self.names(name="one", other="two"))
+        # the last one may have the layers of the one from scratch:
+        for name, other in (("one", "two"), ("three", "four")):
+            with self.assertRaisesRegex(job.JobError, "from scratch"):
+                job.compare(self.names(name=name, other=other))
         self.assertEqual(quiet(job.compare, self.names(name="one", other="three")), 0)
 
     def local(self) -> int:
@@ -363,6 +402,29 @@ class BundleTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "dirty"):
             self.bundle.check_paths()
 
+    def test_a_library_must_fit_to_the_pages_of_the_kernel(self) -> None:
+        def elf(alignment: int) -> bytes:
+            """A header, one segment which is only a note, and one which is mapped."""
+            header = b"\x7fELF" + bytes(28) + struct.pack("<Q", 64) + bytes(14) + struct.pack("<HH", 56, 2) + bytes(6)
+            return header + b"".join(struct.pack("<IIQQQQQQ", kind, 0, 0, 0, 0, 0, 0, align) for kind, align in ((4, 4), (1, alignment)))
+
+        self.prefix.mkdir()
+        jump = self.prefix.with_name("jump")
+        jump.write_bytes(elf(0x10000))
+        (self.prefix / "text").write_text("no program", encoding="utf-8")
+        (self.prefix / "good.so").write_bytes(elf(0x10000))
+        (self.prefix / "small.so").write_bytes(elf(0x1000))
+        with patch.object(self.bundle, "SCIE_JUMP", jump):
+            self.bundle.check_page_size(0x1000)
+            with self.assertRaisesRegex(SystemExit, "pages of 65536 bytes.*small.so") as raised:
+                self.bundle.check_page_size(0x10000)
+            self.assertNotIn("good.so", str(raised.exception))
+            (self.prefix / "small.so").unlink()
+            self.bundle.check_page_size(0x10000)
+            jump.write_bytes(elf(0x4000))
+            with self.assertRaisesRegex(SystemExit, "jump"):
+                self.bundle.check_page_size(0x10000)
+
     def test_modes_do_not_depend_on_the_umask(self) -> None:
         for name, mode in (("program", 0o700), ("text", 0o600)):
             (self.prefix / "a").mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -375,7 +437,9 @@ class BundleTest(unittest.TestCase):
 
 class OutdatedTest(unittest.TestCase):
 
-    def run_with(self, *, pypi: str = "", python: str = "", known: str = "") -> tuple[int, str]:
+    TARGETS = ("x86_64", "aarch64")
+
+    def run_with(self, *, pypi: str = "", python: str = "", known: str = "", scie: str = "", targets: tuple[str, ...] = TARGETS) -> tuple[int, str]:
         lock = {p["name"]: p["version"] for p in tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]}
         current = outdated.pinned(job.load_config(), (ROOT / "uv-requirements.txt").read_text(encoding="utf-8"))
 
@@ -388,10 +452,18 @@ class OutdatedTest(unittest.TestCase):
                 name = url.split("/")[-2]
                 return {"info": {"version": "999" if name == pypi else lock.get(name, current["uv"])}}
             if "python-build-standalone" in url:
-                return {"assets": [{"name": f"cpython-{v}+2-x"} for v in ("3.15.9", python or current["python"])]}
+                suffix = "-unknown-linux-gnu-install_only_stripped.tar.gz"
+                names = [f"cpython-{v}+20270101-{target}{suffix}" for target in self.TARGETS for v in ("3.15.9", current["python"])]
+                names += [f"cpython-{python}+20270101-{target}{suffix}" for target in targets if python]
+                return {"assets": [{"name": name} for name in names]}
+            if "jump" in url:
+                def release(version: str, wanted: tuple[str, ...], early: bool = False) -> dict:
+                    return {"tag_name": f"v{version}", "prerelease": early, "assets": [{"name": f"scie-jump-linux-{t}"} for t in wanted]}
+                newer = [release(scie, targets)] if scie else []
+                return [release("99.0.0", self.TARGETS, True), *newer, release(current["scie_jump"], self.TARGETS)]
             if "gitlab" in url:
                 return [{"tag_name": v} for v in ("0.20.3", "0.19.9-rc1", current["wlroots"], "0.19.1")]
-            return {"tag_name": "v" + current["scie_jump" if "jump" in url else "html5"]}
+            return {"tag_name": "v" + current["html5"]}
 
         output = io.StringIO()
         with redirect_stdout(output):
@@ -407,6 +479,12 @@ class OutdatedTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertRegex(text, r"pillow \S+ -> 999")
         self.assertRegex(text, r"python 3\.14\.\d+ -> 3\.14\.99")
+        self.assertRegex(self.run_with(scie="2.0.0")[1], r"scie_jump \S+ -> 2\.0\.0")
+
+    def test_a_version_without_every_architecture_is_not_offered(self) -> None:
+        for target in self.TARGETS:
+            with self.subTest(target=target):
+                self.assertIn(" 0 older, 0 vulnerable", self.run_with(python="3.14.99", scie="2.0.0", targets=(target, ))[1])
 
     def test_only_a_fixable_vulnerability_is_an_error(self) -> None:
         self.assertEqual(self.run_with(known="pillow")[0], 0)

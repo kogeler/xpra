@@ -61,12 +61,16 @@ check = [
 [tool.uv]
 package = false
 default-groups = []
-environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+environments = [
+  "sys_platform == 'linux' and platform_machine == 'x86_64'",
+  "sys_platform == 'linux' and platform_machine == 'aarch64'",
+]
 # These use libraries of the distribution, so they are compiled against them
-# (the wheel of pillow, for one, brings its own copy of libxcb):
-no-binary-package = ["dbus-python", "netifaces", "pillow", "pycairo", "pycups", "pygobject", "watchdog"]
+# (the wheel of pillow, for one, brings its own copy of libxcb).
+# pyopengl-accelerate has no wheel for arm64, so every architecture compiles it:
+no-binary-package = ["dbus-python", "netifaces", "pillow", "pycairo", "pycups", "pygobject", "pyopengl-accelerate", "watchdog"]
 # An isolated build would download build tools which uv.lock does not name:
-no-build-isolation-package = ["dbus-python", "netifaces", "pillow", "pycairo", "pycups", "pygobject", "watchdog"]
+no-build-isolation-package = ["dbus-python", "netifaces", "pillow", "pycairo", "pycups", "pygobject", "pyopengl-accelerate", "watchdog"]
 
 [tool.uv.config-settings-package]
 pillow = { avif = "disable", freetype = "enable", imagequant = "disable", jpeg = "enable", jpeg2000 = "disable", lcms = "disable", raqm = "disable", tiff = "disable", webp = "enable", xcb = "disable", zlib = "enable" }

@@ -36,13 +36,16 @@ def static(lab: Lab) -> None:
         missing = machine.sh(f"find {CACHE} -type f -name '*.so*' {ignore} | while read -r f; do ldd $f 2>/dev/null | grep 'not found' "
                              "| sed \"s|^|${f##*/}|\"; done", check=False)
         lab.report(f"{role}: every library which the build needs is there", not missing, missing)
-        out = machine.sh(f"{CACHE}*/xpra.tar.gz/python/bin/python3.14 -c \"$(cat)\" {role} 2>&1", check=False, stdin=code)
+        out = machine.sh(f"{CACHE}*/xpra.tar.gz/python/bin/python3.14 -c \"$(cat)\" {role} {' '.join(lab.without_modules)} 2>&1",
+                         check=False, stdin=code)
         lab.save(f"imports-{role}.txt", out)
         found = re.search(r"^REPORT (.*)$", out, re.M)
         if not lab.report(f"{role}: the import check runs", found, "" if found else out[-600:]):
             continue
         report = json.loads(found[1])
         lab.report(f"{role}: every module loads", not report["failed"], report["failed"] or report["imported"])
+        lab.report(f"{role}: what this architecture does not have is left out", not report["present"],
+                   report["present"] or lab.without_modules)
         lab.report(f"{role}: no Python file of the system is used",
                    not report["outside"] and not report["system_python"], report["outside"] + report["system_python"])
         lab.report(f"{role}: only the known libraries are bundled",

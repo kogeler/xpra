@@ -15,6 +15,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import tomllib
 
@@ -52,17 +53,41 @@ def pinned(config: dict[str, Any], requirements: str) -> dict[str, str]:
     return {name: config[name]["version"] for name in ("python", "wlroots", "scie_jump", "html5")} | {"uv": uv[1]}
 
 
-def available(current: dict[str, str], get: Fetch) -> dict[str, str]:
+def file_names(config: dict[str, Any], name: str) -> list[str]:
+    """The files of one program for all architectures."""
+    return [unquote(config[name][architecture]["url"].rsplit("/", 1)[1]) for architecture in config["architecture"]]
+
+
+def python_versions(assets: list[str], pinned_names: list[str], version: str) -> list[str]:
+    """The versions of Python which one release has for every architecture."""
+    found = []
+    for name in pinned_names:
+        head, tail = name.split(version)
+        # the date of the release follows the version:
+        pattern = re.escape(head) + r"(\d+\.\d+\.\d+)" + re.sub(r"\d{8}", r"\\d{8}", re.escape(tail), count=1)
+        found.append({match[1] for asset in assets if (match := re.fullmatch(pattern, asset))})
+    return sorted(set.intersection(*found))
+
+
+def complete_release(releases: list[dict[str, Any]], names: list[str]) -> str:
+    """The newest final release which has the files for every architecture."""
+    for release in releases:
+        if not release["prerelease"] and set(names) <= {asset["name"] for asset in release["assets"]}:
+            return release["tag_name"].removeprefix("v")
+    raise ValueError(f"no release has all of {names}")
+
+
+def available(config: dict[str, Any], current: dict[str, str], get: Fetch) -> dict[str, str]:
     """The newest releases which could replace the pinned ones."""
     github = "https://api.github.com/repos/"
     python = get(github + "astral-sh/python-build-standalone/releases/latest", None)
-    pythons = re.findall(r"cpython-(\d+\.\d+\.\d+)\+", " ".join(asset["name"] for asset in python["assets"]))
+    pythons = python_versions([asset["name"] for asset in python["assets"]], file_names(config, "python"), current["python"])
     wlroots = get("https://gitlab.freedesktop.org/api/v4/projects/wlroots%2Fwlroots/releases?per_page=100", None)
     return {
         "python": newest(pythons, series(current["python"])),
         # a newer series needs newer libraries than Debian 13 has
         "wlroots": newest([release["tag_name"] for release in wlroots], series(current["wlroots"])),
-        "scie_jump": get(github + "a-scie/jump/releases/latest", None)["tag_name"].removeprefix("v"),
+        "scie_jump": complete_release(get(github + "a-scie/jump/releases?per_page=30", None), file_names(config, "scie_jump")),
         "html5": get(github + "Xpra-org/xpra-html5/releases/latest", None)["tag_name"].removeprefix("v"),
         "uv": get("https://pypi.org/pypi/uv/json", None)["info"]["version"],
     }
@@ -90,7 +115,7 @@ def main(get: Fetch = fetch) -> int:
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     packages = {p["name"]: p["version"] for p in lock["package"] if "registry" in p["source"]}
     current = pinned(config, (ROOT / "uv-requirements.txt").read_text(encoding="utf-8"))
-    latest = available(current, get) | newest_packages(sorted(packages), get)
+    latest = available(config, current, get) | newest_packages(sorted(packages), get)
     behind = {name: (version, latest[name]) for name, version in {**packages, **current}.items() if latest[name] != version}
     for name, (old, new) in sorted(behind.items()):
         print(f"older than the newest release: {name} {old} -> {new}")
