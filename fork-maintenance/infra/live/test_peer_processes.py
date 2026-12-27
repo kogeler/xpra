@@ -23,6 +23,21 @@ class PeerProcessesTest(unittest.TestCase):
             send.assert_not_called()
             close.assert_called_once_with(99)
 
+    def test_process_reaped_between_open_and_read_is_gone(self):
+        with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) as child:
+            self.addCleanup(child.kill)
+
+            def read_after_exit(path, *_args, **_kwargs):
+                with open(path, encoding="utf-8") as stream:
+                    child.kill()
+                    child.wait(5)
+                    return stream.read()
+
+            with (patch.object(peers, "PROC", Path("/proc")),
+                  patch.object(Path, "read_text", autospec=True, side_effect=read_after_exit) as read):
+                self.assertIsNone(peers.read_process(child.pid))
+            read.assert_called_once()
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
