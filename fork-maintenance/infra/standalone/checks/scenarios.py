@@ -430,9 +430,9 @@ def quic_memory(lab: Lab) -> None:
         time.sleep(8)
         samples.append(resident())
     # The frames which wait for the link come and go: one value may be 100 MiB above the next one.
-    # The lowest values do not move, but a leak lifts them too: the logger added about 5 MiB per second.
+    # The lowest values rose by up to 55 MiB in good runs. A leak lifts them for good: the logger by more than 320 MiB.
     growth = min(samples[-5:]) - min(samples[:5])
-    lab.report("the server does not collect memory", growth < 100, f"{samples} MiB, the lowest rose by {growth} MiB in 88 s")
+    lab.report("the server does not collect memory", growth < 150, f"{samples} MiB, the lowest rose by {growth} MiB in 88 s")
     lab.report("the client is still connected", client.pid("xpra attach"))
 
 
