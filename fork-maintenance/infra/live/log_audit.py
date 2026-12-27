@@ -101,6 +101,10 @@ EXPLAINED = (
         "the container of the fixture has no accessibility bus",
     ),
     Explained(
+        r"Warning: too many notifications, some have been dropped", r"ssh-detach-churn-\d+/client(\.churn-\d+)?\.stdout",
+        "the fixture sends 40 in 10 seconds and the client shows 20: one which stays for longer than 5 seconds drops some",
+    ),
+    Explained(
         r"Warning: failed to open DRM render node '[^']+': \[Errno 13\] Permission denied", USER_SERVICE,
         "the service of the systemd user manager has no access to the render node",
     ),
