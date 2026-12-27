@@ -253,6 +253,17 @@ def server_exit_valid(order: str, native: object) -> bool:
             and type(native["status"]) is int and native["status"] in NORMAL_EXITS.get(order, set()))
 
 
+def signal_after_shutdown_valid(order: str, native: object, files: object) -> bool:
+    """The group signal may come when the server has already shut down by itself.
+
+    Without its bus the application ends first, and `--exit-with-children` ends the server.
+    Before its process is gone, Python gives SIGTERM back to the system, which then ends it.
+    Only a server which has finished its own cleanup has no session and no sockets left.
+    """
+    return (order == "bus-first" and native == {"origin": "signal", "signal": signal.SIGTERM, "status": 128 + signal.SIGTERM}
+            and session_cleanup_valid(order, files))
+
+
 def session_cleanup_valid(order: str, files: object) -> bool:
     if not isinstance(files, dict) or set(files) != {"ready", "after"}:
         return False
@@ -319,7 +330,9 @@ def evidence_checks(evidence: dict, *, application: dict, server_pid: int) -> di
             and [value["event"] for value in events] == expected_events(order, result.get("reason"))
             and all(left["time_ns"] < right["time_ns"] for left, right in zip(events, events[1:]))),
         "private_helpers_reaped_without_forced_kill": helper_statuses_valid(order, result.get("statuses")),
-        "server_exit_receipt_exact": bool(server_exit_valid(order, native) and result.get("server_exit") == native),
+        "server_exit_receipt_exact": bool(
+            (server_exit_valid(order, native) or signal_after_shutdown_valid(order, native, result.get("session_files")))
+            and result.get("server_exit") == native),
         "session_files_cleaned_or_retained": session_cleanup_valid(order, result.get("session_files")),
         "private_group_members_gone": bool(isinstance(remaining, list) and len(remaining) <= 5 and all(
             isinstance(value, dict) and value.get("state") in {"Z", "X"} for value in remaining)),

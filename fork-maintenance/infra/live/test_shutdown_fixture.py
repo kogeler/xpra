@@ -257,6 +257,37 @@ class ShutdownFixtureTest(unittest.TestCase):
         self.assertTrue(fixture.server_exit_valid(fixture.ABORT_CONTROL, aborted))
         self.assertFalse(fixture.server_exit_valid(fixture.ABORT_CONTROL, exit_143))
 
+    def test_the_group_signal_may_come_after_the_shutdown_of_the_server(self):
+        application = {"pid": 41, "start_ticks": "919"}
+        late = {"origin": "signal", "signal": 15, "status": 143}
+
+        def accepted(order: str, native: dict, *, cleaned: bool) -> bool:
+            evidence = group_evidence(application, 8, order)
+            evidence["native_exit"] = evidence["result"]["server_exit"] = native
+            files = evidence["result"]["session_files"]
+            files["after"] = {"sessions": [], "sockets": []} if cleaned else files["ready"]
+            return fixture.evidence_checks(evidence, application=application, server_pid=8)["server_exit_receipt_exact"]
+
+        self.assertTrue(accepted("bus-first", late, cleaned=True))
+        # the signal ended a server which was still at work:
+        self.assertFalse(accepted("bus-first", late, cleaned=False))
+        for number in (signal.SIGKILL, signal.SIGABRT, signal.SIGSEGV):
+            self.assertFalse(accepted("bus-first", {"origin": "signal", "signal": number, "status": 128 + number}, cleaned=True))
+        for order in ("together", "server-first", fixture.ABORT_CONTROL):
+            self.assertFalse(accepted(order, late, cleaned=True))
+
+    def test_python_gives_sigterm_back_before_its_process_is_gone(self):
+        # Why the rule above exists. `on_exit` calls raise(<exit status>) when Python itself has already ended.
+        script = ("import ctypes, signal, sys\n"
+                  "signal.signal(signal.SIGTERM, lambda *args: None)\n"
+                  "libc = ctypes.CDLL(None)\n"
+                  "signal.raise_signal(signal.SIGTERM)\n"
+                  "print('handled', flush=True)\n"
+                  "libc.on_exit(getattr(libc, 'raise'), None)\n"
+                  "sys.exit(int(signal.SIGTERM))\n")
+        result = subprocess.run([sys.executable, "-I", "-c", script], check=False, timeout=30, capture_output=True, text=True)
+        self.assertEqual((result.stdout, result.returncode), ("handled\n", -signal.SIGTERM), result.stderr)
+
     def test_heartbeat_channel_is_waited_and_stdin_closed_after_mux_loss(self):
         child = Mock()
         child.__enter__ = Mock(return_value=child)

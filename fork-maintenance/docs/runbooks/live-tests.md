@@ -988,7 +988,11 @@ thread's native C stack with library and symbol offsets
 `ServerCore.signal_quit` exits with `128 + SIGTERM`, so a healthy teardown is
 exactly `exit 143`; with the bus stopped first the application may end the
 session first through `--exit-with-children`, so `bus-first` also admits
-`exit 0`. Any signal outcome fails these orders.
+`exit 0`. Between the two, the group signal can reach a server which has already
+shut down while its process still ends: Python has given SIGTERM back to the
+system by then, and the outcome is `signal 15`. `bus-first` admits it only when
+the session directory and the sockets are gone, which only the server's own
+cleanup does. Any other signal outcome fails these orders.
 
 The abort control sends SIGABRT to the exact, still unreaped Xpra child at
 lease end. It must record `signal 6` / status 134, leave the session directory
