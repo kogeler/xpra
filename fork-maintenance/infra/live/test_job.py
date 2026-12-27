@@ -10884,48 +10884,74 @@ class LiveTransportProfileTest(unittest.TestCase):
         )
         self.assertFalse(strict["all_streams_proven"])
 
-        client_lagged = live_run.match_h264_production_stream(
-            context_updates,
-            {"contexts": [context("server", 12)], "files": ["server-va.trace"]},
-            {"contexts": [context("client", 11)], "files": ["client-va.trace"]},
-            allow_alpha_gaps=True,
-            allow_lossless_rgb_edges=True,
-            allow_terminal_client_frame=True,
-            allow_window_resize_gaps=True,
-        )
-        self.assertTrue(client_lagged["all_streams_proven"])
-        self.assertTrue(
-            client_lagged["matched_stream"]["terminal_client_frame_inflight"]
-        )
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            lines = []
-            for packet in context_updates["updates"]:
-                lines.append(
-                    "process_draw: {payload_bytes} bytes for window 1, "
-                    "sequence {sequence}, {w}x{h} at {x},{y} using {encoding} "
-                    "encoding with options=typedict({options!r})".format(**packet)
+    def test_a_frame_which_came_after_the_window_was_closed_is_not_decoded(self) -> None:
+        def packet(sequence: int, encoding: str, frame: int, y: int, height: int) -> dict:
+            options = {"flush": int(encoding != "h264"), "window-size": [80, 101]}
+            if encoding == "h264":
+                options |= {"frame": frame, "type": "P" if frame else "IDR"}
+            return {
+                "encoding": encoding, "h": height, "options": options, "payload_bytes": 100 + sequence,
+                "relative_info": f"screen-updates/1/{1000 + sequence}/0.info",
+                "sequence": sequence, "w": 80, "x": 0, "y": y,
+            }
+
+        # the packets before the production stream are in the log of the client, but not in these updates
+        warmup = packet(1, "webp", 0, 0, 101)
+        packets = [packet(2 + frame, "h264", frame, 0, 100) for frame in range(4)]
+        updates = {
+            "count": 4, "encodings": ["h264"], "h264_stimulus": {"first_sequence": 2, "last_sequence": 4},
+            "updates": packets, "window_id": 1,
+        }
+
+        def draw(entry: dict) -> str:
+            return ("process_draw: {payload_bytes} bytes for window 1, sequence {sequence}, {w}x{h} at {x},{y} "
+                    "using {encoding} encoding with options=typedict({options!r})".format(**entry))
+
+        def ack(entry: dict, result: str) -> str:
+            return "sending ack: ('window-ack', 1, {w}, {h}, {sequence}, ".format(**entry) + result + ")"
+
+        refused = "-2, 'window not found'"
+        close = "00:00 destroy_window(1#x, GLClientWindow(0x1 : GLDrawingArea(1, (80, 101))))"
+        before = [line for entry in (warmup, *packets[:3]) for line in (draw(entry), ack(entry, "9, \"''\""))]
+        last = packets[3]
+        logs = {
+            "closed before the frame": ([*before, close, draw(last), ack(last, refused)], 5),
+            "not closed": ([*before, draw(last), ack(last, refused)], None),
+            "closed after the frame": ([*before, draw(last), ack(last, refused), close], None),
+            "another window closed": (
+                [*before, close.replace("(1#x", "(2#x"), draw(last), ack(last, refused)], None),
+            "decoded": ([*before, close, draw(last), ack(last, "9, \"''\"")], None),
+            "failed for another reason": ([*before, close, draw(last), ack(last, "-1, 'decode error'")], None),
+            "never received": ([*before, close], None),
+            "two frames after": (
+                [*before[:6], close, draw(packets[2]), ack(packets[2], refused), draw(last), ack(last, refused)], None),
+        }
+        for name, (lines, expected) in logs.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                (directory / "client.stdout").write_text("\n".join(lines) + "\n", encoding="utf-8")
+                self.assertEqual(live_run.h264_frame_after_window_close(directory, updates), expected)
+                during = {**updates, "h264_stimulus": {"first_sequence": 2, "last_sequence": 5}}
+                self.assertIsNone(live_run.h264_frame_after_window_close(directory, during))
+
+        def context(side: str, frames: int) -> dict:
+            return {
+                "begin_successes": frames, "completed_frames": frames, "context": "0x5", "created": True,
+                "end_successes": frames, "file": f"{side}-va.trace", "generation": 1, "height": 112,
+                "entrypoint": "VAEntrypointEncSlice" if side == "server" else "VAEntrypointVLD",
+                "incomplete_frames": 0, "profile": "VAProfileH264High", "render_successes": frames, "width": 80,
+            }
+
+        for decoded, sequence, proven in ((4, None, True), (3, None, False), (3, 5, True), (2, 5, False), (4, 5, False),
+                                          (3, 4, False)):
+            with self.subTest(decoded=decoded, sequence=sequence):
+                matched = live_run.match_h264_production_stream(
+                    updates,
+                    {"contexts": [context("server", 4)], "files": ["server-va.trace"]},
+                    {"contexts": [context("client", decoded)], "files": ["client-va.trace"]},
+                    closed_window_sequence=sequence,
                 )
-            (directory / "client.stdout").write_text(
-                "\n".join(lines) + "\n",
-                encoding="utf-8",
-            )
-            self.assertTrue(
-                live_run.terminal_client_h264_frame_inflight(
-                    directory,
-                    context_updates,
-                )
-            )
-            (directory / "client.stdout").write_text(
-                "\n".join(lines[:-1]) + "\n",
-                encoding="utf-8",
-            )
-            self.assertFalse(
-                live_run.terminal_client_h264_frame_inflight(
-                    directory,
-                    context_updates,
-                )
-            )
+                self.assertEqual(matched["all_streams_proven"], proven)
 
     def test_adaptive_h264_requires_sustained_temporal_and_pixel_dominance(self) -> None:
         width, height = 800, 600

@@ -1425,8 +1425,10 @@ exact VA-API encode/decode, client-packet, hardware-presentation, and pixel
 chain; safe warmup and post-auxiliary resize packets are not production
 evidence. The complete H.264 context suffix remains VA-bound through final
 quiescence. Normally the client decode count equals its transmitted H.264
-packet count. Ordered shutdown may leave exactly one received post-stimulus
-terminal packet incomplete on the client, or one completed terminal server
+packet count. Exactly one last post-stimulus packet may be missing in the
+decoder, when the client's log proves that the window was closed before the
+packet came and that the client refused it for this reason. Ordered shutdown
+may also leave one completed terminal server
 encode untransmitted; either exception requires an otherwise exact complete
 packet sequence and is recorded. Larger or in-production differences fail.
 
