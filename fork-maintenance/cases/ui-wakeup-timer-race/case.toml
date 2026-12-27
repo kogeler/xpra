@@ -1,0 +1,31 @@
+schema = 3
+slug = "ui-wakeup-timer-race"
+kind = "production"
+title = "Record the wakeup timer before it can run"
+dependencies = []
+
+[upstream]
+promotion = "allowed"
+
+[tests]
+list = [
+  "unit.util.ui_thread_watcher_test",
+  "focused",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-rgb",
+  "live-h264",
+  "live-xpra-detach",
+  "live-xpra-transport-loss",
+  "live-wayland-keyboard",
+  "live-x11-clipboard",
+  "live-wayland-subsurface",
+  "live-wayland-programs",
+  "live-wayland-h264-hardware",
+  "live-wayland-opengl-h264-hardware",
+]
