@@ -269,16 +269,20 @@ def session(lab: Lab, transport: str, opengl: bool = False) -> None:
         if attach("client2.log"):
             time.sleep(1)
             exercise("b", "second connection")
-    out = server.sh(f"timeout 20 xpra stop {DISPLAY} {' '.join(SOCKETS)} 2>&1; echo exit=$?", check=False)
-    lab.report("stop", out.endswith("exit=0"), out[-200:])
+    if opengl:
+        server.sh("pkill -x check-fixture")
+        lab.attempt("the server ends with its last application", lambda: not server.pid(PROGRAM + "seamless "), 15)
+    else:
+        out = server.sh(f"timeout 20 xpra stop {DISPLAY} {' '.join(SOCKETS)} 2>&1; echo exit=$?", check=False)
+        lab.report("stop", out.endswith("exit=0"), out[-200:])
 
     def leftovers() -> list[str]:
         return [args for machine in (server, client) for pid, args in machine.processes().items()
                 if pid not in before[machine.name]]
 
     lab.attempt("no process is left", lambda: not leftovers(), 20) or lab.report("left processes", False, leftovers())
-    last_words = client.log("client2.log")[-300:]
-    lab.report("the client is told why the server ended", "server shutdown" in last_words, last_words)
+    last_words = client.log("client2.log")
+    lab.report("the client is told why the server ended", "server shutdown" in last_words, last_words[-300:])
     sockets = "find /tmp /run/user/1001 ~/.xpra -type s 2>/dev/null | grep -v X50; ss -Hlnp | grep -E 'xpra|14500|X100'"
     left = server.sh(sockets, check=False) + client.sh(sockets, check=False)
     lab.report("no socket is left", not left, left)

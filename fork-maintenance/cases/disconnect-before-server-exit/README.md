@@ -5,8 +5,10 @@ Code: the `Fork-Case: disconnect-before-server-exit` commit on `develop`
 
 ## Boundary
 
-A server which ends, for example because its last program was closed, tells every client the
-reason with a last packet. Then its process exits, whether the packet has left or not.
+A server ends when its last program is closed (`--exit-with-children`) or by a signal. It tells every
+client the reason with a last packet, and then its process exits, whether the packet has left or
+not. `xpra stop` and `xpra exit` are not affected: they disconnect the clients half a second before
+the end.
 
 All servers of a session are affected (seamless, desktop, shadow), with the default options.
 With a plain connection it is a race, which a busy or slow computer loses. With `ws://`, `wss://`
@@ -25,7 +27,7 @@ It was caught by `client_exit_zero` in `live-wayland-programs` (`program-attach`
 
 | Sessions which lost the reason | Without the case | With the case |
 | --- | --- | --- |
-| TCP, processors with other work | 10 of 410 | 0 of 252 |
+| TCP, processors with other work | 10 of 410 | 0 of 420 |
 | TCP, the write thread is 20 ms late | 9 of 15 | 0 of 10 |
 | WebSocket, idle computer | 14 of 15 | 0 of 30 |
 | QUIC, idle computer | 5 of 5 | 0 of 12 |
@@ -88,8 +90,8 @@ clean source the first one fails for both protocols, the second one for `ServerB
 ## Durable live or package boundary
 
 Every live profile whose server ends first requires the exit status 0 of the client; four processors
-show the race. The scenarios `ssh`, `quic` and `quic-opengl` of the standalone checks stop the server
-and require its reason in the log of the client.
+show the race. In the scenario `quic-opengl` of the standalone checks the server ends with its last
+application, and the log of the client must have the reason. This fails without the case.
 
 ## Invariants not to simplify
 
