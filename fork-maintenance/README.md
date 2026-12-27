@@ -30,32 +30,31 @@ The active case commits, in stack order, are:
 2. `libva-decoder-display-lifetime`;
 3. `window-debug-snapshot-lifetime`;
 4. `ssh-tunnel-close-owner`;
-5. `wayland-software-buffer-lifetime`;
-6. `wayland-pointer-surface-target`;
-7. `wayland-keysym-level`;
-8. `window-destroy-before-hello`;
-9. `encoding-packets-main-thread`;
-10. `wayland-damage-window-coordinates`;
-11. `upstream-test-quarantine` (test duty);
-12. `wayland-window-unmap`;
-13. `scaled-rgb-updates`;
-14. `png-rgbx-pixels`;
-15. `thin-updates-after-video`;
-16. `x11-clipboard-incr-size`;
-17. `wayland-window-states`;
-18. `early-window-video-decoders`;
-19. `wayland-client-layout-lists`;
-20. `window-encoder-registry-rebuild`;
-21. `python-own-interpreter`;
-22. `libexec-install-prefix`;
-23. `landlock-install-prefix`;
-24. `quic-info-floats`;
-25. `quic-logger-growth`;
-26. `top-curses-seccomp`;
-27. `top-window-list`;
-28. `auth-dialog-arguments`;
-29. `odd-size-video-refresh`;
-30. `gi-notifier-service`.
+5. `wayland-pointer-surface-target`;
+6. `wayland-keysym-level`;
+7. `window-destroy-before-hello`;
+8. `encoding-packets-main-thread`;
+9. `wayland-damage-window-coordinates`;
+10. `upstream-test-quarantine` (test duty);
+11. `wayland-window-unmap`;
+12. `scaled-rgb-updates`;
+13. `png-rgbx-pixels`;
+14. `thin-updates-after-video`;
+15. `x11-clipboard-incr-size`;
+16. `wayland-window-states`;
+17. `early-window-video-decoders`;
+18. `wayland-client-layout-lists`;
+19. `window-encoder-registry-rebuild`;
+20. `python-own-interpreter`;
+21. `libexec-install-prefix`;
+22. `landlock-install-prefix`;
+23. `quic-info-floats`;
+24. `quic-logger-growth`;
+25. `top-curses-seccomp`;
+26. `top-window-list`;
+27. `auth-dialog-arguments`;
+28. `odd-size-video-refresh`;
+29. `gi-notifier-service`.
 
 The quarantine duty case is currently active: it skips two tests of the
 upstream `unit.auth.auth_email_test` module in all three legs (see

@@ -272,7 +272,6 @@ The currently retained active cases, in stack order, are:
 - `libva-decoder-display-lifetime`;
 - `window-debug-snapshot-lifetime`;
 - `ssh-tunnel-close-owner`;
-- `wayland-software-buffer-lifetime`;
 - `wayland-pointer-surface-target`;
 - `wayland-keysym-level`;
 - `window-destroy-before-hello`;
