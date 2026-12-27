@@ -5720,7 +5720,9 @@ def ssh_endpoint_options() -> dict:
     display = command_cli_options("server", "info")[0]
     return {
         "endpoint": f"ssh://lab@{ssh_fixture.HOST}:{ssh_fixture.PORT}/{display}",
-        "options": ["--ssh=" + format_command(ssh_fixture.ssh_command()), "--exit-ssh=yes", *socket_options],
+        # sshd has no ~/bin in $PATH
+        "options": ["--ssh=" + format_command(ssh_fixture.ssh_command()), "--exit-ssh=yes",
+                    "--remote-xpra=~/bin/xpra", *socket_options],
     }
 
 
