@@ -15,6 +15,7 @@ import unittest
 from argparse import Namespace
 from collections.abc import Callable
 from contextlib import contextmanager, redirect_stdout
+from functools import lru_cache
 from io import BytesIO, StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -6777,6 +6778,9 @@ class LiveTransportProfileTest(unittest.TestCase):
 
     def test_live_profile_cli_rejects_case_and_accepts_stack_for_every_profile(self) -> None:
         profiles_module = sys.modules["profiles"]
+        # the answer about a selection is the same for every profile, and it takes seconds:
+        self.enterContext(patch.object(
+            profiles_module, "selection_admission", lru_cache(profiles_module.selection_admission)))
         for profile in profiles_module.LIVE_ACCEPTANCE_PROFILES:
             for selection, expected in (
                 ("stacks/develop", 0), ("cases/x11-clipboard-incr-size", 2),
