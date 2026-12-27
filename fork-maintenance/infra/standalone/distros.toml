@@ -232,7 +232,7 @@ probe = "python: import gi; gi.require_version('AyatanaAppIndicator3', '0.1'); f
 purpose = "Notifications"
 roles = ["client"]
 packages = ["gir1.2-notify-0.7"]
-without = "notifications of the session are shown in a simpler way"
+without = "a warning at every start of the client; notifications work"
 probe = "python: from xpra.os_util import gi_import; gi_import('Notify')"
 
 [[runtime]]

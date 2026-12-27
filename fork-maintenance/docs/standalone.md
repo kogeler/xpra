@@ -159,7 +159,7 @@ sudo apt-get install --no-install-recommends ca-certificates gir1.2-gtk-3.0 libe
 | SSH: `openssh-client` | no connections through SSH |
 | Sound: `gir1.2-gst-plugins-base-1.0`, `gir1.2-gstreamer-1.0`, `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`, `gstreamer1.0-pulseaudio`, `gstreamer1.0-tools` | no sound |
 | Tray icon: `gir1.2-ayatanaappindicator3-0.1` | the tray icon may be missing |
-| Notifications: `gir1.2-notify-0.7` | notifications of the session are shown in a simpler way |
+| Notifications: `gir1.2-notify-0.7` | a warning at every start of the client; notifications work |
 | Opening links and files: `xdg-utils` | links and files which the server sends are not opened |
 | State of the network: `gir1.2-nm-1.0` | the client does not know the kind of its network |
 | SSH with a password: `sshpass` | the password of an SSH login is typed in the terminal |
@@ -227,6 +227,9 @@ A user service starts the session, without root. Create
 ```ini
 [Service]
 ExecStart=%h/bin/xpra seamless :100 --daemon=no --start=xterm
+# the server ends its own programs, and then itself with this status:
+KillMode=mixed
+SuccessExitStatus=143
 
 [Install]
 WantedBy=default.target
