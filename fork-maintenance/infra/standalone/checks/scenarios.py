@@ -277,6 +277,8 @@ def session(lab: Lab, transport: str, opengl: bool = False) -> None:
                 if pid not in before[machine.name]]
 
     lab.attempt("no process is left", lambda: not leftovers(), 20) or lab.report("left processes", False, leftovers())
+    last_words = client.log("client2.log")[-300:]
+    lab.report("the client is told why the server ended", "server shutdown" in last_words, last_words)
     sockets = "find /tmp /run/user/1001 ~/.xpra -type s 2>/dev/null | grep -v X50; ss -Hlnp | grep -E 'xpra|14500|X100'"
     left = server.sh(sockets, check=False) + client.sh(sockets, check=False)
     lab.report("no socket is left", not left, left)
