@@ -352,7 +352,8 @@ Only these case commits exist, in this stack order:
 26. `top-window-list`;
 27. `auth-dialog-arguments`;
 28. `odd-size-video-refresh`;
-29. `gi-notifier-service`.
+29. `gi-notifier-service`;
+30. `vanished-window-state`.
 
 ## Stack contract
 

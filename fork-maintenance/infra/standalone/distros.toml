@@ -274,7 +274,7 @@ probe = "shell: command -v sshpass"
 # programs of the checks, which are not part of the documented packages
 [check]
 tools = [
-  "gtk-3-examples", "icewm", "iproute2", "netpbm", "procps", "strace", "util-linux", "x11-apps", "x11-utils",
+  "gtk-3-examples", "icewm", "iproute2", "netpbm", "procps", "strace", "tmux", "util-linux", "x11-apps", "x11-utils",
   "xauth", "xdotool", "xvfb",
   # hardware video on a render node:
   "glmark2-wayland", "sway", "vainfo", "xwayland",

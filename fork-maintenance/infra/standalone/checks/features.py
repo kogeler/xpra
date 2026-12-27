@@ -95,7 +95,7 @@ data = array.array("h", open("/tmp/heard.raw", "rb").read()[-88200:])
 peak = max(map(abs, data), default=0)
 crossings = sum(a < 0 <= b for a, b in zip(data, data[1:]))
 print(crossings if peak > 2000 and len(data) == 44100 and 430 < crossings < 450 else "")
-""")
+""", check=False)  # the first start of the client unpacks this Python
 
     lab.attempt("the client plays a tone of 440 Hz", heard, 40)
     no_traceback(lab, server, "server.log")

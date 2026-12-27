@@ -362,12 +362,19 @@ def self_start(lab: Lab) -> None:
             good = "exit=0" in out[-12:] and not bad
             lab.report(f"xpra {command}", good, "" if good else (bad[0] if bad else out[-400:]))
         default_client(lab, server)
-        # the user watches a terminal of 40 lines, then presses control and C:
-        out = server.sh("TERM=xterm timeout 12 script -qec 'stty rows 40 cols 150; timeout --foreground -s INT 4 xpra top :100' "
-                        "/dev/null 2>&1 | tr -d '\\000'", check=False)
-        lab.save("top.txt", out)
-        text = re.sub(r"\x1b(\[[0-9;?]*[a-zA-Z]|[()].|.)", " ", out)
-        lab.report("xpra top shows the window", "Traceback" not in text and "1 windows:" in text and "400x300 at" in text, text[-300:])
+        # the user watches a terminal of 40 lines, then presses control and C;
+        # only a terminal knows the screen: the program sends no more than the letters which change
+        server.sh("tmux new-session -d -s top -x 150 -y 40 'xpra top :100 2> /tmp/top-errors.log; echo exit=$? >> /tmp/top-errors.log'")
+
+        def screen() -> str:
+            return server.sh("tmux capture-pane -p -t top", check=False)
+
+        lab.attempt("xpra top shows the window", lambda: "1 windows:" in (text := screen()) and "400x300 at" in text, 15)
+        lab.save("top.txt", screen())
+        server.sh("tmux send-keys -t top C-c", check=False)
+        lab.attempt("xpra top ends", lambda: "exit=" in server.log("top-errors.log"), 10)
+        text = server.log("top-errors.log")
+        lab.report("xpra top: no traceback", "Traceback" not in text, text[-300:])
         out = server.sh(ready + "timeout 40 xpra upgrade :100 2>&1; echo exit=$?", check=False)
         lab.report("xpra upgrade", out.endswith("exit=0") and "Traceback" not in out, out[-400:])
         lab.attempt("the upgraded server answers", lambda: "exit=0" in server.sh(
@@ -386,7 +393,13 @@ def self_start(lab: Lab) -> None:
     out = server.sh("(timeout 8 xpra start :101 --daemon=no --minimal --landlock=strict --start=check-fixture > /tmp/landlock.log "
                     "2>&1 & sleep 6; pgrep -f ^check-fixture; wait)", check=False)
     text = server.log("landlock.log")
-    lab.report("strict landlock: the server starts its application", out and "Traceback" not in text, text[-500:])
+    # the version of Landlock in the kernel of this host, asked without Xpra:
+    abi = int(server.sh(f"{CACHE}*/xpra.tar.gz/python/bin/python3.14 -c 'import ctypes; print(ctypes.CDLL(None).syscall(444, None, 0, 1))'"))
+    if abi >= 9:
+        lab.report("strict landlock: the server starts its application", out and "Traceback" not in text, text[-500:])
+    else:
+        lab.report(f"strict landlock: the server refuses to start on a kernel with version {abi}, which is too old",
+                   not out and "requires Landlock ABI 9" in text and "Traceback" not in text, text[-500:])
 
 
 def quic_memory(lab: Lab) -> None:
