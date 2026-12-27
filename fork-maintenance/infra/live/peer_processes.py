@@ -16,7 +16,8 @@ PROC = Path("/proc")
 def read_process(pid: int) -> dict | None:
     try:
         raw = (PROC / str(pid) / "stat").read_text()
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
+        # reaped before the open (ENOENT) or between open and read (ESRCH)
         return None
     closing = raw.rfind(")")
     fields = raw[closing + 2:].split()
@@ -72,14 +73,14 @@ def capture(pid: int, start_ticks: str) -> dict:
         children = set()
         try:
             tasks = list((PROC / str(parent["pid"]) / "task").iterdir())
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             continue
         if len(tasks) > 1024:
             raise ValueError("live peer thread inventory is unexpectedly large")
         for task in tasks:
             try:
                 children.update(int(value) for value in (task / "children").read_text().split())
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
                 continue
         for child_pid in sorted(children):
             child = read_process(child_pid)

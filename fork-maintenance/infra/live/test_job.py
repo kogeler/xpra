@@ -7872,6 +7872,34 @@ class LiveTransportProfileTest(unittest.TestCase):
                                capture_output=True, timeout=10)
         self.assertEqual(probe.returncode, 3, probe.stderr)
 
+    def test_identity_probe_sees_a_process_reaped_between_open_and_read(self) -> None:
+        # The kernel answers the read with ESRCH then, not with ENOENT.
+        with patch.object(live_run, "podman_exec", return_value=completed(["python3"], returncode=3)) as execute:
+            live_run.container_process_identity("server", 41)
+        probe = execute.call_args.args[1][2]
+        prelude = (
+            "import pathlib, subprocess, sys\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            "sys.argv[1:] = [str(child.pid)]\n"
+            "def read_after_exit(path, **kwargs):\n"
+            "    with open(path, **kwargs) as stream:\n"
+            "        child.kill()\n"
+            "        child.wait(5)\n"
+            "        print('reaped', flush=True)\n"
+            "        return stream.read()\n"
+            "pathlib.Path.read_text = read_after_exit\n"
+        )
+        result = subprocess.run([sys.executable, "-c", prelude + probe], check=False,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.stdout, "reaped\n")
+        self.assertEqual(result.returncode, 3, result.stderr)
+
+    def test_failed_identity_probe_reports_its_status_and_output(self) -> None:
+        failed = completed(["python3"], returncode=1, stderr="ProcessLookupError: no such process\n")
+        with (patch.object(live_run, "podman_exec", return_value=failed),
+              self.assertRaisesRegex(live_run.LabFailure, r"status 1\): ProcessLookupError: no such process")):
+            live_run.container_process_identity("server", 41)
+
     def test_identity_of_a_process_which_replaced_its_command_line_with_a_title(self) -> None:
         # setproctitle writes the title over the arguments and fills the rest with NUL bytes.
         captured: list[str] = []

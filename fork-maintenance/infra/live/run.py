@@ -2635,7 +2635,8 @@ try:
             # a process title is filled up with NUL bytes:
             cmdline = cmdline and cmdline.rstrip(b'\0') + b'\0'
             stat_after = (root / 'stat').read_text(encoding='ascii')
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
+            # reaped before the open (ENOENT) or between open and read (ESRCH)
             if poller.poll(0):
                 raise SystemExit(3)
             if attempt < 4:
@@ -2684,7 +2685,10 @@ finally:
     if result.returncode == 3:
         return None
     if result.returncode:
-        raise LabFailure("could not read the container process identity")
+        raise LabFailure(
+            f"could not read the container process identity (status {result.returncode}): "
+            f"{(result.stderr or '').strip()[-1000:]}"
+        )
     try:
         payload = json.loads(
             result.stdout,
