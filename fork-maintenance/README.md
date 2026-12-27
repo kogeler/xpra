@@ -54,7 +54,8 @@ The active case commits, in stack order, are:
 26. `top-curses-seccomp`;
 27. `top-window-list`;
 28. `auth-dialog-arguments`;
-29. `odd-size-video-refresh`.
+29. `odd-size-video-refresh`;
+30. `gi-notifier-service`.
 
 The quarantine duty case is currently active: it skips two tests of the
 upstream `unit.auth.auth_email_test` module in all three legs (see

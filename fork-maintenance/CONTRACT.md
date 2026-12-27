@@ -352,7 +352,8 @@ Only these case commits exist, in this stack order:
 26. `top-curses-seccomp`;
 27. `top-window-list`;
 28. `auth-dialog-arguments`;
-29. `odd-size-video-refresh`.
+29. `odd-size-video-refresh`;
+30. `gi-notifier-service`.
 
 ## Stack contract
 

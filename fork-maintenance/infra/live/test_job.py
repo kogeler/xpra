@@ -11772,6 +11772,39 @@ class H264EvidenceTest(unittest.TestCase):
         )
         self.assertFalse(rejected["production_proven"])
 
+    def test_encoder_of_which_every_frame_was_cancelled_is_not_production(self) -> None:
+        create = "libva H.264 encoder create: 1596x1172 surface=1600x1184 profile=main level=41"
+        frame = "libva encoded 1596x1172 frame 1 as IDR: 104511 bytes in 8ms"
+        cancelled = "make_data_packet: no data for window 1 with sequence=3: cancelled after encoding"
+        close = "libva encoder close context 0x7f337c005570"
+        encoders = live_run.cancelled_h264_encoders("\n".join((
+            create, frame, cancelled, close, create, frame, frame, cancelled, close, create, frame, close)))
+        self.assertEqual(encoders, [{"surface_size": (1600, 1184), "frames": 1, "cancelled": 1}])
+        for log in (
+            (create, close), (create, cancelled, close), (create, frame, cancelled),
+            (create, create, frame, cancelled, close),
+        ):
+            self.assertEqual(live_run.cancelled_h264_encoders("\n".join(log)), [])
+
+        updates = {"updates": [self.packet(6, 0, scaled=False), self.packet(7, 1, scaled=False)], "window_id": 1}
+
+        def match(cancelled_frames: int, **kwargs) -> dict[str, object]:
+            size = {"width": 1600, "height": 1184}
+            server = [{**self.context("VAEntrypointEncSlice"), **size, "completed_frames": cancelled_frames},
+                      {**self.context("VAEntrypointEncSlice"), **size, "context": "0x2", "completed_frames": 2}]
+            client = [{**self.context("VAEntrypointVLD"), **size, "completed_frames": 2}]
+            return live_run.match_h264_production_stream(updates, {"contexts": server}, {"contexts": client}, **kwargs)
+
+        self.assertFalse(match(1)["all_streams_proven"])
+        result = match(1, cancelled_encoders=encoders)
+        self.assertTrue(result["all_streams_proven"])
+        self.assertEqual([c["context"] for c in result["matched_stream"]["server_contexts"]], ["0x2"])
+        self.assertEqual([c["context"] for c in result["matched_stream"]["cancelled_server_contexts"]], ["0x1"])
+        self.assertEqual(result["unmatched_contexts"], [])
+        self.assertFalse(match(3, cancelled_encoders=encoders)["all_streams_proven"])
+        other = [{**encoders[0], "surface_size": (640, 480)}]
+        self.assertFalse(match(1, cancelled_encoders=other)["all_streams_proven"])
+
     def test_unscaled_stream_keeps_coded_dimensions(self) -> None:
         updates = {"updates": [self.packet(1, 0, scaled=False)]}
         stream = live_run.h264_packet_streams(updates)[0]

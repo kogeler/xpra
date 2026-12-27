@@ -54,6 +54,10 @@ def inject(helper_type, unsupported_error) -> None:
 
 
 def main() -> int:
+    # the configuration of the client sets this, but only after the imports below:
+    os.environ.setdefault("NO_AT_BRIDGE", "1")
+    # Xpra finds its files from the path of its script: <tree>/python/bin/python3 -> <tree>/bin/xpra
+    sys.argv[0] = os.path.join(os.path.dirname(sys.executable), "../../bin/xpra")
     from xpra.codecs.constants import EncodingNotSupported
     from xpra.codecs.video import VideoHelper
     from xpra.platform import init, set_default_name

@@ -8256,6 +8256,33 @@ def _account_preceding_contexts(
     return remaining, accounted
 
 
+def cancelled_h264_encoders(log: str) -> list[dict[str, Any]]:
+    """Return the encoders of which the server log shows every frame as cancelled.
+
+    `cancel_damage` may come while the first frame of a stream is still being encoded.
+    That frame is never sent, and a new encoder starts from a key frame.
+    Encoders which overlap in the log are not returned.
+    """
+    result: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    overlap = False
+    for line in log.splitlines():
+        if match := re.search(r"libva H\.264 encoder create: \d+x\d+ surface=(\d+)x(\d+) ", line):
+            overlap = current is not None
+            current = {"surface_size": (int(match[1]), int(match[2])), "frames": 0, "cancelled": 0}
+        elif current is None:
+            continue
+        elif re.search(r"libva encoded \d+x\d+ frame \d+ as ", line):
+            current["frames"] += 1
+        elif re.search(r"make_data_packet: no data for window \d+ with sequence=\d+: cancelled after encoding$", line):
+            current["cancelled"] += 1
+        elif "libva encoder close context " in line:
+            if not overlap and current["frames"] and current["frames"] == current["cancelled"]:
+                result.append(current)
+            current = None
+    return result
+
+
 def match_h264_production_stream(
     updates: dict[str, Any],
     server_trace: dict[str, Any],
@@ -8267,6 +8294,7 @@ def match_h264_production_stream(
     allow_terminal_server_frame: bool = False,
     allow_window_resize_gaps: bool = False,
     preceding_streams: list[dict[str, Any]] | None = None,
+    cancelled_encoders: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     streams = h264_packet_streams(
         updates,
@@ -8316,6 +8344,13 @@ def match_h264_production_stream(
             server_matches = [*server_matches, *server_preceding]
             client_matches = [*client_matches, *client_preceding]
             server_preceding = client_preceding = []
+        server_cancelled = []
+        for encoder in cancelled_encoders or ():
+            context = next((context for context in server_matches if encoder["surface_size"] == surface_size
+                            and context["completed_frames"] == encoder["frames"]), None)
+            if context is not None:
+                server_matches.remove(context)
+                server_cancelled.append(context)
         expected_frames = sum(
             int(candidate["packet_count"]) for candidate in grouped_candidates
         )
@@ -8353,6 +8388,7 @@ def match_h264_production_stream(
             candidate["server_completed_frames"] = server_frames
             candidate["preceding_server_contexts"] = server_preceding
             candidate["preceding_client_contexts"] = client_preceding
+            candidate["cancelled_server_contexts"] = server_cancelled
             candidate["terminal_server_frame_untransmitted"] = bool(
                 allow_terminal_server_frame
                 and server_frames == expected_frames + 1
@@ -8379,6 +8415,7 @@ def match_h264_production_stream(
                 *candidate["client_contexts"],
                 *candidate.get("preceding_server_contexts", ()),
                 *candidate.get("preceding_client_contexts", ()),
+                *candidate["cancelled_server_contexts"],
             )
         )
     all_contexts = [*server_trace["contexts"], *client_trace["contexts"]]
@@ -8967,6 +9004,9 @@ def h264_hardware_evidence(
         allow_terminal_server_frame=allow_terminal_server_frame,
         allow_window_resize_gaps=allow_window_resize_gaps,
         preceding_streams=preceding_h264_streams(history, updates),
+        cancelled_encoders=cancelled_h264_encoders(
+            (directory / "server.stderr").read_text(encoding="utf-8", errors="replace")
+            if (directory / "server.stderr").is_file() else ""),
     )
     matched = production["matched_stream"]
     packet_chain = h264_client_packet_chain(directory, updates, matched)

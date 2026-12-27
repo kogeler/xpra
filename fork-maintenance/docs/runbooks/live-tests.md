@@ -1160,6 +1160,12 @@ they are reported as preceding contexts rather than unmatched ones. Anything
 short of that exact one-to-one accounting on both sides leaves every context in
 the production totals, which then fail closed.
 
+The same `cancel_damage` may also come while the first frame is still being
+encoded, so that nothing of the earlier stream is sent. Such an encoder is left
+out only if the server log marks each of its frames `cancelled after encoding`
+and one server context of that size has exactly this number of frames. It is
+reported as a cancelled context.
+
 The Vulkan profile runs `vkcube` through native Wayland and requires its live
 process to hold the selected render node, map RADV, and produce changing
 nonuniform forwarded frames. The OpenGL profile uses the same launcher and
