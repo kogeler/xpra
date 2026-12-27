@@ -307,7 +307,8 @@ The currently retained active cases, in stack order, are:
 - `wayland-keyboard-cleanup`;
 - `disconnect-after-write-error`;
 - `ui-wakeup-timer-race`;
-- `libyuv-i8mm-colours`.
+- `libyuv-i8mm-colours`;
+- `disconnect-before-server-exit`.
 
 The quarantine duty case is currently active with one upstream module
 (`unit.auth.auth_email_test`, see its README), and

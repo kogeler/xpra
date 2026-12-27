@@ -358,7 +358,8 @@ Only these case commits exist, in this stack order:
 32. `wayland-keyboard-cleanup`;
 33. `disconnect-after-write-error`;
 34. `ui-wakeup-timer-race`;
-35. `libyuv-i8mm-colours`.
+35. `libyuv-i8mm-colours`;
+36. `disconnect-before-server-exit`.
 
 ## Stack contract
 
