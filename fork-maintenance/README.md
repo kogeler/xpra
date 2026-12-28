@@ -110,6 +110,7 @@ fork-maintenance/
 ├── live-cli.yml            static server/client Xpra CLI blocks
 ├── tools/background_job.py  common owned process supervisor
 ├── tools/container_payload.py  common validated Podman tar transport
+├── tools/retry.sh              repeats every download of a container
 ├── tools/podman_policy.py  bounded rootless user-namespace policy
 ├── tools/contrib.py        sync, branch, case-commit, and manifest gates
 ├── docs/runbooks/          operator workflows

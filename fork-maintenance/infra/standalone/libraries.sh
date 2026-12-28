@@ -3,10 +3,10 @@
 # Build the bundled libraries which are not Python packages.
 set -eu
 mkdir -p /src/wlroots /src/gst-python /src/html5
-sh /build/fetch.sh "$WLROOTS_URL" "$WLROOTS_SHA256" /tmp/wlroots.tar
-sh /build/fetch.sh "$GST_PYTHON_URL" "$GST_PYTHON_SHA256" /tmp/gst-python.tar
-sh /build/fetch.sh "$HTML5_URL" "$HTML5_SHA256" /tmp/html5.tar
-sh /build/fetch.sh "$SCIE_JUMP_URL" "$SCIE_JUMP_SHA256" /opt/scie-jump
+sh /build/retry.sh sh /build/fetch.sh "$WLROOTS_URL" "$WLROOTS_SHA256" /tmp/wlroots.tar
+sh /build/retry.sh sh /build/fetch.sh "$GST_PYTHON_URL" "$GST_PYTHON_SHA256" /tmp/gst-python.tar
+sh /build/retry.sh sh /build/fetch.sh "$HTML5_URL" "$HTML5_SHA256" /tmp/html5.tar
+sh /build/retry.sh sh /build/fetch.sh "$SCIE_JUMP_URL" "$SCIE_JUMP_SHA256" /opt/scie-jump
 chmod 0755 /opt/scie-jump
 for name in wlroots gst-python html5; do
     tar -C "/src/$name" --strip-components=1 --no-same-owner -xf "/tmp/$name.tar"

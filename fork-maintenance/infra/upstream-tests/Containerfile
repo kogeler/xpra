@@ -11,8 +11,9 @@ ARG DEBIAN_FRONTEND=noninteractive
 # Cython 3.2.9 is the reviewed compiler for clean and patched legs; upstream
 # removed its original 3.3.0 trigger in e7da3a4e42, so moving the pin needs its
 # own compiled-leg evidence (see runbooks/upstream-tests.md).
-RUN apt-get update \
-    && apt-get -y install \
+COPY retry.sh /opt/xpra-fork-maintenance/retry.sh
+RUN sh /opt/xpra-fork-maintenance/retry.sh apt-get update --error-on=any \
+    && sh /opt/xpra-fork-maintenance/retry.sh apt-get -y install \
         binutils \
         build-essential \
         ccache \
@@ -105,7 +106,7 @@ RUN apt-get update \
         xterm \
         xutils-dev \
         xvfb \
-    && python3 -m pip install --break-system-packages Cython==3.2.9 \
+    && sh /opt/xpra-fork-maintenance/retry.sh python3 -m pip install --break-system-packages Cython==3.2.9 \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 

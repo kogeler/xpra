@@ -87,6 +87,7 @@ IMAGE_CONTEXT_INPUTS = {
     ".containerignore": RUNNER_ROOT / ".containerignore",
     "Containerfile": RUNNER_ROOT / "Containerfile",
     "container_payload.py": TOOLS_ROOT / "container_payload.py",
+    "retry.sh": TOOLS_ROOT / "retry.sh",
     "entrypoint.sh": RUNNER_ROOT / "entrypoint.sh",
     "runtime_audit.py": TOOLS_ROOT / "runtime_audit.py",
     "selection.py": RUNNER_ROOT / "selection.py",

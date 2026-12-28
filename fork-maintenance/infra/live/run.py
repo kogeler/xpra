@@ -373,6 +373,7 @@ HARNESS_INPUTS = (
     TOOLS_ROOT / "contrib.py",
     BACKGROUND_SUPERVISOR,
     PAYLOAD_HELPER,
+    TOOLS_ROOT / "retry.sh",
     PODMAN_POLICY,
     TOOLS_ROOT / "runtime_audit.py",
     NETWORK_PROFILES_CONFIG,
@@ -410,6 +411,7 @@ BUILD_CONTEXT_INPUTS = (
     INFRA_ROOT / "virtual_pointer_device.c",
     INFRA_ROOT / "wlr-virtual-pointer-v1.xml",
     PAYLOAD_HELPER,
+    TOOLS_ROOT / "retry.sh",
 )
 CONTAINER_PAYLOAD = "/opt/xpra-fork-maintenance/container_payload.py"
 PEER_PROCESSES_HELPER = "/opt/xpra-fork-maintenance/peer_processes.py"

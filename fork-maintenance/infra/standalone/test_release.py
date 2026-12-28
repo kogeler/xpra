@@ -245,24 +245,39 @@ class ZedTest(unittest.TestCase):
             stream.addfile(member, io.BytesIO(b"\x7fELF"))
         self.enterContext(patch.object(release, "ZED", self.root / "zed.toml"))
         self.pin(hashlib.sha256(self.archive.getvalue()).hexdigest())
-        self.enterContext(patch.object(release.subprocess, "run", side_effect=self.download))
+        (self.root / "sent").write_bytes(self.archive.getvalue())
+        self.damaged(0)
+        self.enterContext(patch.dict(release.os.environ, {"PATH": f"{self.root}:{release.os.environ['PATH']}"}))
+
+    def damaged(self, count: int) -> None:
+        """A server which sends another file at first, and no pause between the attempts."""
+        for name, text in (("sleep", "exit 0"), ("curl", f"""cd {self.root} && echo "$4" >> asked
+if [ "$(wc -l < asked)" -gt {count} ]; then cp sent "$3"; else echo damaged > "$3"; fi""")):
+            (self.root / name).write_text(f"#!/bin/sh\n{text}\n", encoding="utf-8")
+            (self.root / name).chmod(0o700)
+
+    def asked(self) -> list[str]:
+        return (self.root / "asked").read_text(encoding="utf-8").splitlines()
 
     def pin(self, digest: str) -> None:
         release.ZED.write_text(f'version = "1"\n[arm64]\nurl = "https://example.invalid/zed"\nsha256 = "{digest}"\n', encoding="utf-8")
-
-    def download(self, argv: list[str], *, check: bool) -> None:
-        self.assertEqual((argv[0], argv[-1], check), ("curl", "https://example.invalid/zed", True))
-        Path(argv[argv.index("-o") + 1]).write_bytes(self.archive.getvalue())
 
     def test_the_editor_is_downloaded_and_can_be_started(self) -> None:
         directory = release.zed_directory("arm64")
         self.assertTrue(release.os.access(directory / "libexec/zed-editor", release.os.X_OK))
         self.assertEqual([path.name for path in directory.parent.iterdir()], ["zed.app"])
+        self.assertEqual(self.asked(), ["https://example.invalid/zed"])
+
+    def test_a_damaged_file_is_downloaded_again(self) -> None:
+        self.damaged(2)
+        self.assertTrue((release.zed_directory("arm64") / "libexec/zed-editor").exists())
+        self.assertEqual(len(self.asked()), 3)
 
     def test_another_file_is_refused(self) -> None:
         self.pin("0" * 64)
-        with self.assertRaisesRegex(release.ReleaseError, "not the pinned one"):
+        with self.assertRaises(release.subprocess.CalledProcessError):
             release.zed_directory("arm64")
+        self.assertEqual(len(self.asked()), 4)
 
     def test_the_tracked_pin(self) -> None:
         config = release.tomllib.loads((release.job.MAINTENANCE_ROOT / "infra/live/zed.toml").read_text(encoding="utf-8"))

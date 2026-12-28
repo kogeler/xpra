@@ -45,6 +45,7 @@ CHECKS = RUNNER_ROOT / "checks"
 MAINTENANCE_ROOT = RUNNER_ROOT.parent.parent
 PROJECT_ROOT = MAINTENANCE_ROOT.parent
 TOOLS_ROOT = MAINTENANCE_ROOT / "tools"
+RETRY = TOOLS_ROOT / "retry.sh"
 sys.path.insert(0, str(TOOLS_ROOT))
 
 import background_job  # noqa: E402 - needs the tools-path bootstrap above
@@ -153,7 +154,7 @@ def require_architecture(build: dict[str, Any]) -> None:
 def inputs_sha256() -> str:
     """Identify every file which decides the result besides the source."""
     digest = hashlib.sha256()
-    paths = [RUNNER_ROOT / "job.py", RUNNER_ROOT / "distros.toml", TOOLS_ROOT / "package_version.py",
+    paths = [RUNNER_ROOT / "job.py", RUNNER_ROOT / "distros.toml", TOOLS_ROOT / "package_version.py", RETRY,
              *(RUNNER_ROOT / name for name in CONTEXT_FILES)]
     for directory in CONTEXT_DIRECTORIES:
         paths += sorted(p for p in (RUNNER_ROOT / directory).iterdir() if p.is_file())
@@ -306,6 +307,7 @@ def build_image(stage: str, context: Path, arguments: dict[str, str], tag: str, 
 
 def write_context(context: Path, source: dict[str, Any], build: dict[str, Any]) -> None:
     context.mkdir(mode=0o700)
+    shutil.copy(RETRY, context)
     for name in CONTEXT_FILES:
         shutil.copy(RUNNER_ROOT / name, context / name)
     for name in CONTEXT_DIRECTORIES:
@@ -672,13 +674,14 @@ def check_images(build: dict[str, Any], installed: str, context: Path, scenarios
     selected = config["distro"][distro]
     clean = context / "clean"
     shutil.copytree(CHECKS, clean, ignore=shutil.ignore_patterns("__pycache__", "*.py"))
+    shutil.copy(RETRY, clean)
     unit_context = context / "unit"
     unit_context.mkdir()
     (unit_context / "Containerfile").write_text(
-        f"FROM {installed}\nRUN apt-get install -qy --no-install-recommends --snapshot {selected['apt_snapshot']} "
+        f"FROM {installed}\nRUN sh /build/retry.sh apt-get install -qy --no-install-recommends --snapshot {selected['apt_snapshot']} "
         f"{' '.join(config['check']['unit_tools'])} && useradd --create-home --uid 1001 --shell /bin/bash lab "
         "&& install -d -o lab -g lab -m 0700 /run/user/1001 && chown -R lab /src/xpra/tests /src/xpra/build\n"
-        "RUN cd /build && uv sync --quiet --locked --inexact --only-group check\n"
+        "RUN cd /build && sh retry.sh uv sync --quiet --locked --inexact --only-group check\n"
         "ENV XDG_RUNTIME_DIR=/run/user/1001 NO_AT_BRIDGE=1\nUSER lab\nCMD [\"sleep\", \"infinity\"]\n", encoding="utf-8")
 
     def role_image(role: str, stage: str, packages: list[str], tag: str, brings_python: str = "no") -> dict[str, str]:
@@ -805,6 +808,7 @@ def lock(args: argparse.Namespace) -> int:
     with lifecycle_lock(), tempfile.TemporaryDirectory(dir=STATE_ROOT, prefix=".lock.") as scratch:
         context, returned = Path(scratch) / "context", Path(scratch) / "uv.lock"
         context.mkdir()
+        shutil.copy(RETRY, context)
         for name in ("Containerfile", "fetch.sh", "uv-requirements.txt"):
             shutil.copy(RUNNER_ROOT / name, context / name)
         distro = sorted(load_config()["distro"])[0]

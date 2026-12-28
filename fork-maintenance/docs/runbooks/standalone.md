@@ -59,6 +59,10 @@ options, downloads, packages, and the modules and tests which are left out.
 Every library must fit to the largest pages of the kernels of its architecture
 (`page_size`); the build fails when one does not.
 
+Every command which downloads something for a build or a test runs through
+`tools/retry.sh`, in all containers. Servers break off or send a damaged file,
+and `apt`, `uv` and `pip` do not ask for a damaged one again.
+
 Use the newest versions. `make -C fork-maintenance standalone-outdated` names
 what is older than its newest release and what has known vulnerabilities; it
 sends only names and versions of public packages. It offers a new Python or
