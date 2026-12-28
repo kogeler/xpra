@@ -7,8 +7,8 @@ runs, the agent may keep any amount of output below
 `.artifacts/fork-maintenance/`: job results, caches, probes, copies of logs,
 notes. Case work is not output: it lives in the case commits on `develop`
 (see [`case-commits.md`](case-commits.md)), which the agent creates during the
-task. When the task is finished, and **before any control commit and before
-the final handoff**, the agent closes the session. Afterwards the whole
+task. When the task is finished, and **before the final handoff**, the agent
+closes the session. Afterwards the whole
 `.artifacts/` tree holds only:
 
 ```text
@@ -34,7 +34,9 @@ A session is not closed until both are done. The operator does not have to ask
 for it.
 
 - **When.** In the turn which delivers the final result, before the final report:
-  after the last check, push or release. If only a decision of the operator is
+  after the last check, push or release. Nobody waits for the cleaning: when the
+  operator has ordered a push or starts a release, push first and give the link
+  at once, then clean. If only a decision of the operator is
   missing, the report names what is kept for it, its size and why; it is deleted
   in the turn which brings the answer. A note such as "do not close, the plan is
   in there" ends together with its reason.
