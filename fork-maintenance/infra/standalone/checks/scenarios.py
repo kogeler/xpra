@@ -497,6 +497,32 @@ def hardware(lab: Lab, backend: str) -> None:
     lab.report("the client shows the picture", int(count or 0) > 5, f"{count} colours")
 
 
+def updates_together(lab: Lab) -> None:
+    """The window shows the second of two updates which reach the client at the same time, as from a slow link."""
+    server, client = lab.machine("server", "server-tools"), lab.machine("client", "client-tools")
+    quic.start_server(lab, server, client, quic.DEFAULT_SERVER, "check-flood once")
+    # without losses, or a third update would follow and hide that the second one was not shown:
+    lossless = ["--video-decoders=none", "--encodings=webp", "--quality=100"]
+    if not quic.attach(lab, client, "tcp://server:14501/", [*quic.DEFAULT_CLIENT, *lossless]):
+        return
+    colours = ((0x20, 0xa0, 0x40), (0xc0, 0x20, 0x20))
+    lost = []
+    for number in range(12):
+        client.sh("pkill -STOP -f 'xpra attach'")
+        server.sh("pkill -USR1 -x check-flood")
+        time.sleep(1)
+        client.sh("pkill -CONT -f 'xpra attach'")
+        try:
+            wait_for("the colour", lambda n=number: quic.shows(client, colours[n % 2]), 3)
+        except CheckError:
+            lost.append(number)
+    lab.report("the window shows the second of two updates, 12 times", not lost, f"not in the rounds {lost}" if lost else "")
+    screenshot(lab, client, "check-fixture", "client")
+    for machine, name in ((server, "server.log"), (client, "client1.log")):
+        found = traceback_in(machine.log(name))
+        lab.report(f"{name}: no traceback", not found, found)
+
+
 def unit(lab: Lab) -> None:
     """The unit tests of the cases and of QUIC, with the Python and the packages of the build."""
     machine = lab.machine("unit", "unit", install=False)
@@ -530,6 +556,7 @@ SCENARIOS = {
     "quic-idle": quic.idle,
     "quic-slow-link": quic.slow_link,
     "quic-memory": quic.memory,
+    "updates-together": updates_together,
     "html5": features.html5,
     "sound": features.sound,
     "printing": features.printing,
