@@ -120,7 +120,6 @@ class ServerWebTransportConnection(XpraQuicConnection):
             "date": http_date(),
             "sec-webtransport-http3-draft": "draft02",
         }
-        assert self.stream_id == 0
         self.send_headers(self.stream_id, headers)
         self.transmit()
 
