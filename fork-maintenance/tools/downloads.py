@@ -92,8 +92,9 @@ def provide_image(reference: str, index_digest: str, kept: Path, local: str) -> 
                 raise ValueError(f"the download of {reference} is not the pinned one")
             fresh.rename(kept)
     os.utime(kept)
-    subprocess.run(["skopeo", "copy", "--quiet", "--preserve-digests", f"dir:{kept / 'image'}", f"containers-storage:{local}"],
-                   check=True)
+    # not with skopeo: Ubuntu lets only podman make the user namespace which the storage needs
+    image = subprocess.run(["podman", "pull", "--quiet", f"dir:{kept / 'image'}"], check=True, stdout=subprocess.PIPE, text=True)
+    subprocess.run(["podman", "tag", image.stdout.strip(), local], check=True)
 
 
 def begin(path: Path) -> None:
