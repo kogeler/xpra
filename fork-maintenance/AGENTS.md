@@ -26,10 +26,10 @@ be read as technical source/build/test context, never as process policy.
 
 Start every task from the session registry
 `../.artifacts/fork-maintenance/knowledge/INDEX.md` and end it with the
-[session close](docs/runbooks/session-close.md) before the final handoff and
-before any control commit that records it. Closing has two parts: the target
-cleans `.artifacts/`, and the agent deletes its own files, containers and images
-everywhere else.
+[session close](docs/runbooks/session-close.md) before the final handoff. A push
+or a release link the operator waits for comes first, the cleaning after it.
+Closing has two parts: the target cleans `.artifacts/`, and the agent deletes
+its own files, containers and images everywhere else.
 
 Before changing this directory, read `CONTRACT.md` and the relevant document
 under `docs/runbooks/`. Before changing or reviewing a case, read

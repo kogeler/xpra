@@ -464,9 +464,9 @@ unchanged state reports zero disposable targets. Review the
 [artifact runbook](docs/runbooks/artifacts.md#deterministic-whole-directory-housekeeping)
 before discarding evidence: a deleted named result cannot be reused later.
 
-Every finished session, before its handoff and before any control commit that
-records it, writes its distilled record and closes (case commits made during
-the session stay on `develop`):
+Every finished session, before its handoff, writes its distilled record and
+closes. A push or a release link the operator waits for comes first (commits
+made during the session stay on `develop`):
 
 ```bash
 make -C fork-maintenance knowledge-new SESSION=<session>   # then fill it in
