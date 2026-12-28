@@ -33,7 +33,7 @@ ENV SOURCE_DATE_EPOCH=1798243200 PYTHONHASHSEED=0 \
     CFLAGS="-O2 -g0 -DNDEBUG -fno-strict-overflow -fstack-protector-strong -fstack-clash-protection ${ARCHITECTURE_CFLAGS} -Wformat -Werror=format-security -D_FORTIFY_SOURCE=2" \
     CC=gcc CXX=g++ AR=ar RANLIB=ranlib LDSHARED="gcc -shared" LDCXXSHARED="g++ -shared" \
     PKG_CONFIG_PATH=/opt/python/lib/pkgconfig:/opt/wlroots/lib/pkgconfig
-COPY pyproject.toml uv.lock dependencies.sh /build/
+COPY pyproject.toml uv.lock uv_sync.py dependencies.sh /build/
 COPY pkgconfig/ /opt/python/lib/pkgconfig/
 RUN sh /build/dependencies.sh
 

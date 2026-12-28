@@ -27,7 +27,51 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Take the downloads of earlier runs
+        id: earlier
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/downloads
+          key: downloads-ubuntu-26.04-amd64-none
+          restore-keys: |
+            downloads-ubuntu-26.04-amd64-
       - name: Run patched upstream test leg
         env:
+          XPRA_DOWNLOADS: ${{ runner.temp }}/downloads
           XPRA_CI_TARGET: ${{ matrix.target }}
         run: make -C fork-maintenance ci-upstream-tests
+      - name: Name the content of the downloads
+        id: downloads
+        if: always()
+        env:
+          XPRA_DOWNLOADS: ${{ runner.temp }}/downloads
+          XPRA_CI_DOWNLOADS: ubuntu-26.04-amd64
+          XPRA_CI_KEEP_DAYS: 14
+          XPRA_CI_STATUS: ${{ job.status }}
+        run: make -C fork-maintenance ci-downloads-finish
+      - name: Keep the downloads for the next runs
+        if: always() && steps.downloads.outputs.key != '' && steps.downloads.outputs.key != steps.earlier.outputs.cache-matched-key
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/downloads
+          key: ${{ steps.downloads.outputs.key }}
+  downloads:
+    name: Delete superseded downloads
+    needs:
+      - upstream-tests
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Check out dispatched revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Keep only the newest downloads of each kind
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: make -C fork-maintenance ci-downloads-clean

@@ -51,6 +51,7 @@ sys.path.insert(0, str(TOOLS_ROOT))
 import background_job  # noqa: E402 - needs the tools-path bootstrap above
 import container_payload  # noqa: E402
 import contrib  # noqa: E402
+import downloads  # noqa: E402
 import package_version  # noqa: E402
 import podman_policy  # noqa: E402
 
@@ -69,7 +70,7 @@ REVISION_OFFSET = 5014  # upstream numbers its revisions like this, see setup.py
 # control paths are not part of the product: changing them must not compile Xpra again
 CONTROL_PATHS = ("AGENTS.md", ".gitignore", ".github", "fork-maintenance")
 CONTEXT_FILES = ("Containerfile", "fetch.sh", "uv-requirements.txt", "pyproject.toml", "uv.lock", "dependencies.sh",
-                 "libraries.sh")
+                 "libraries.sh", "uv_sync.py")
 CONTEXT_DIRECTORIES = ("bundle", "pkgconfig")
 # compiled code of this build, and the login libraries which need another server or a key in real use:
 EXTRA_UNIT_MODULES = (
@@ -297,9 +298,9 @@ def document(_args: argparse.Namespace) -> int:
 def build_image(stage: str, context: Path, arguments: dict[str, str], tag: str, *, scratch: bool = False) -> str:
     """Build one stage of the Containerfile; podman reuses the unchanged earlier ones, unless it starts from scratch."""
     argv = ["podman", "build", *(("--target", stage) if stage else ()), *(("--no-cache",) if scratch else ()), "--tag", tag,
-            "--label", f"{LABEL}.owner={OWNER}", "--file", "Containerfile"]
+            "--label", f"{LABEL}.owner={OWNER}", "--file", "Containerfile", *downloads.build_options()]
     for name, value in arguments.items():
-        argv += ["--build-arg", f"{name}={value}"]
+        argv += ["--build-arg", f"{name}={downloads.base_image(value) if name == 'BASE_IMAGE' else value}"]
     entries = [container_payload.PayloadEntry(path, PurePosixPath(path.name)) for path in sorted(context.iterdir())]
     container_payload.stream_to_process([*argv, "-"], entries)
     return command(["podman", "image", "inspect", "--format", "{{.Id}}", tag]).stdout.strip().removeprefix("sha256:")
@@ -696,7 +697,7 @@ def check_images(build: dict[str, Any], installed: str, context: Path, scenarios
         f"FROM {installed}\nRUN sh /build/retry.sh apt-get install -qy --no-install-recommends --snapshot {selected['apt_snapshot']} "
         f"{' '.join(config['check']['unit_tools'])} && useradd --create-home --uid 1001 --shell /bin/bash lab "
         "&& install -d -o lab -g lab -m 0700 /run/user/1001 && chown -R lab /src/xpra/tests /src/xpra/build\n"
-        "RUN cd /build && sh retry.sh uv sync --quiet --locked --inexact --only-group check\n"
+        "RUN cd /build && sh retry.sh python3 uv_sync.py --quiet --inexact --only-group check\n"
         "ENV XDG_RUNTIME_DIR=/run/user/1001 NO_AT_BRIDGE=1\nUSER lab\nCMD [\"sleep\", \"infinity\"]\n", encoding="utf-8")
 
     def role_image(role: str, stage: str, packages: list[str], tag: str, brings_python: str = "no") -> dict[str, str]:

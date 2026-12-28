@@ -1,6 +1,6 @@
-# Both executables run on either side. The runner passes the system of each one.
-ARG SERVER_SYSTEM=docker.io/library/ubuntu:26.04
-ARG CLIENT_SYSTEM=docker.io/library/debian:13-slim
+# Both executables run on either side. The runner passes the pinned system of each one.
+ARG SERVER_SYSTEM
+ARG CLIENT_SYSTEM
 
 FROM ${SERVER_SYSTEM} AS server-build
 

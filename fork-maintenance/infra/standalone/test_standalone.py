@@ -529,6 +529,19 @@ class FollowTest(unittest.TestCase):
         self.assertEqual(output.getvalue(), b"first\nline 1\nline 2\nline 3\n")
 
 
+class LockTest(unittest.TestCase):
+
+    def test_every_file_of_the_lock_can_come_from_the_store(self) -> None:
+        spec = importlib.util.spec_from_file_location("uv_sync", job.RUNNER_ROOT / "uv_sync.py")
+        uv_sync = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(uv_sync)
+        text = (job.RUNNER_ROOT / "uv.lock").read_text(encoding="utf-8")
+        files = [file for package in tomllib.loads(text)["package"] for file in (*package.get("wheels", ()), *filter(None, [package.get("sdist")]))]
+        self.assertGreater(len(files), 60)
+        self.assertEqual({(file["url"], file["hash"]) for file in files},
+                         {(url, f"sha256:{digest}") for url, _name, digest in uv_sync.FILE.findall(text)})
+
+
 class OutdatedTest(unittest.TestCase):
 
     TARGETS = ("x86_64", "aarch64")
