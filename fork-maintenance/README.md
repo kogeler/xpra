@@ -563,7 +563,7 @@ changes the fork's default branch. The rewriting targets `develop-squash`,
 commits of `develop` in the checkout, unsigned. The hosted-only
 `ci-master-sync` target may only fast-forward fork `master`. The hosted-only
 `ci-standalone-release` target may create only its own release, take it back when
-a step fails, and delete its own releases beyond the newest three. Hosted
+a step fails, and delete its own releases beyond the newest ten. Hosted
 workflow dispatch requires an explicit operator request.
 Case commits are the storage of case work: the agent creates, fixes up,
 squashes, drops and rebases them itself, always unsigned (see

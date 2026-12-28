@@ -6,7 +6,7 @@ import re
 
 # Advance for a new release on the same upstream base.
 # Unpublished development rebuilds can share this next revision.
-FORK_REVISION = 5
+FORK_REVISION = 6
 
 
 def package_version(base_version: str, upstream_revision: int) -> str:

@@ -28,7 +28,7 @@ import tomllib
 TAG_PREFIX = "standalone-"
 OWNER = "xpra-standalone-release"
 MARKER = "<!-- xpra-standalone-release: "
-KEEP = 3
+KEEP = 10
 ZED = job.MAINTENANCE_ROOT / "infra" / "live" / "zed.toml"
 # these need a render node, which the hosted runner does not have:
 HARDWARE = ("hardware-x11", "hardware-wayland")

@@ -122,15 +122,15 @@ class PublishTest(unittest.TestCase):
             self.publish()
         self.assertEqual(self.server.tags["standalone-1"], "d" * 40)
 
-    def test_retention_keeps_three_and_ignores_what_is_not_ours(self) -> None:
+    def test_retention_keeps_ten_and_ignores_what_is_not_ours(self) -> None:
         self.server.add("8.0-r1-3", body="a DEB release")
         self.server.add("standalone-manual", body="made by hand")
         self.server.add("standalone-0", draft=True, body=release.marker("standalone-0", COMMIT, "1"))
-        for version in ("1", "2", "3", "4", "5"):
-            self.publish(version)
-        self.assertEqual(release.enforce_retention(self.github, "standalone-5"), ["standalone-2", "standalone-1"])
+        for version in range(1, 13):
+            self.publish(str(version))
+        self.assertEqual(release.enforce_retention(self.github, "standalone-12"), ["standalone-2", "standalone-1"])
         self.assertEqual({entry["tag_name"] for entry in self.server.releases},
-                         {"8.0-r1-3", "standalone-manual", "standalone-0", "standalone-3", "standalone-4", "standalone-5"})
+                         {"8.0-r1-3", "standalone-manual", "standalone-0", *(f"standalone-{version}" for version in range(3, 13))})
         self.assertIn("8.0-r1-3", self.server.tags)
 
     def test_markers(self) -> None:

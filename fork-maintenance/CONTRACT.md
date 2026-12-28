@@ -929,7 +929,7 @@ The release workflow:
   artifacts of the same workflow run, refuses one which is missing, changed or
   not built from its own commit, and publishes them as the [runbook](docs/runbooks/standalone.md#publish) defines: a complete
   and compared draft first, its own release taken back after a failure, and only
-  its own releases beyond the newest three deleted;
+  its own releases beyond the newest ten deleted;
 - accepts in every target only the hosted event, repository, branch, workflow and
   checkout SHA of this workflow;
 - runs no profile which needs a render node or a hardware codec: these stay in the
@@ -1774,7 +1774,7 @@ local `master`. Control-plane results remain uncommitted until the operator
 instructs a control commit. The hosted-only `ci-master-sync` target may only
 perform the exact non-forced fork-master sync defined above. The hosted-only
 `ci-standalone-release` target may only create its own release, take it back when a
-step fails, and delete its own releases beyond the newest three. All other
+step fails, and delete its own releases beyond the newest ten. All other
 automation never pushes, force-updates or mutates remote refs or releases,
 creates or edits a pull request, changes the default branch, or changes global
 Git configuration without an explicit operator request. Invoking a hosted
