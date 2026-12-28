@@ -64,7 +64,12 @@ The active case commits, in stack order, are:
 33. `disconnect-after-write-error`;
 34. `ui-wakeup-timer-race`;
 35. `libyuv-i8mm-colours`;
-36. `disconnect-before-server-exit`.
+36. `disconnect-before-server-exit`;
+37. `quic-webtransport-stream`;
+38. `quic-connection-end`;
+39. `quic-keepalive`;
+40. `quic-unsent-updates`;
+41. `python-isolated-helpers`.
 
 The quarantine duty case is currently active: it skips two tests of the
 upstream `unit.auth.auth_email_test` module in all three legs (see

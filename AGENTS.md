@@ -308,7 +308,12 @@ The currently retained active cases, in stack order, are:
 - `disconnect-after-write-error`;
 - `ui-wakeup-timer-race`;
 - `libyuv-i8mm-colours`;
-- `disconnect-before-server-exit`.
+- `disconnect-before-server-exit`;
+- `quic-webtransport-stream`;
+- `quic-connection-end`;
+- `quic-keepalive`;
+- `quic-unsent-updates`;
+- `python-isolated-helpers`.
 
 The quarantine duty case is currently active with one upstream module
 (`unit.auth.auth_email_test`, see its README), and

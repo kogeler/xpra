@@ -80,6 +80,12 @@ other end: there the packet has arrived, and the client does not read it.
 A server which exits while megabytes are still on their way to a slow client cuts them off, and the
 reason behind them as well. Nobody waits longer than 0.1 seconds for such a client.
 
+QUIC needs nothing more than TCP here. In 20 exits of each kind both delivered the reason every time on
+a quiet link and with 20% of the packets lost; on a link of 8 Mbit/s with a full queue both lost it every
+time, and the client exited with code 1. For QUIC that takes
+[`quic-connection-end`](../quic-connection-end/README.md). With a client which was gone, the server
+ended within 3 seconds.
+
 ## Regression design and clean control
 
 `test_disconnect_behind_queued_packet`, for both protocols, lets no timer and no callback run and holds

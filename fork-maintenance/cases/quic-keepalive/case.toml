@@ -1,0 +1,19 @@
+schema = 3
+slug = "quic-keepalive"
+kind = "production"
+title = "Keep a silent QUIC connection open"
+dependencies = []
+
+[upstream]
+promotion = "allowed"
+
+[tests]
+list = [
+  "unit.net.quic.protocol_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = []

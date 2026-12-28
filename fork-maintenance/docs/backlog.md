@@ -12,20 +12,6 @@ entry together with the change which fixes the defect, or when it no longer
 reproduces on the current source. Never name the parent product or link
 ignored local files.
 
-## A WebTransport request on a stream other than 0 fails
-
-- **What happens:** `ServerWebTransportConnection.send_accept` in
-  `xpra/net/quic/webtransport.py` asserts that its stream is 0. A client whose
-  CONNECT request uses another stream gets no answer, and the server logs an
-  unhandled `AssertionError` and then an `InvalidStreamStateError`. The server
-  keeps running and serves other clients.
-- **Reproduced:** with a small aioquic client against a server with
-  `--bind-quic`, before authentication.
-- **Affects:** only servers which listen on QUIC. Whether an ordinary browser
-  can connect with WebTransport was not checked.
-- **Upstream:** has the same code at `a07b426259`.
-- **Decision:** not fixed now, 2026-12-26.
-
 ## Video over QUIC costs more CPU time than over TCP
 
 - **What happens:** for the same H.264 scene the server used 46% and 69% of one
