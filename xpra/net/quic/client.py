@@ -12,7 +12,7 @@ import ipaddress
 from queue import SimpleQueue
 from threading import Lock
 from typing import cast
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from aioquic.quic.configuration import QuicConfiguration
 from aioquic.quic.events import QuicEvent
@@ -165,6 +165,9 @@ class WebTransportClient(XpraQuicConnectionProtocol):
         self._http: H3Connection = H3Connection(self.quic_connection, enable_webtransport=enable_webtransport)
         self._sessions: dict[int, ClientWebTransportConnection] = {}
 
+    def get_sessions(self) -> Iterable[XpraQuicConnection]:
+        return self._sessions.values()
+
     def open(self, host: str, port: int, path: str) -> ClientWebTransportConnection:
         log(f"WebTransportClient.open({host}, {port}, {path})")
         stream_id = self.quic_connection.get_next_available_stream_id()
@@ -201,6 +204,9 @@ class WebSocketClient(XpraQuicConnectionProtocol):
         quic = self.quic_connection
         # datagrams are only enabled when QUIC accepts them (see `MAX_DATAGRAM_FRAME_SIZE`):
         self._http: H3Connection = H3Connection(quic, enable_datagrams=bool(quic.configuration.max_datagram_frame_size))
+
+    def get_sessions(self) -> Iterable[XpraQuicConnection]:
+        return self._websockets.values()
 
     def open(self, host: str, port: int, path: str) -> ClientWebSocketConnection:
         log(f"open({host}, {port}, {path})")

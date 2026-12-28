@@ -4,7 +4,7 @@
 # later version. See the file COPYING for details.
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from aioquic.asyncio.server import QuicServer
 from aioquic.quic.configuration import QuicConfiguration
@@ -15,7 +15,7 @@ from aioquic.h3.events import (
     ResetReceived,
     WebTransportStreamDataReceived,
 )
-from aioquic.quic.events import HandshakeCompleted, ProtocolNegotiated, QuicEvent
+from aioquic.quic.events import ProtocolNegotiated, QuicEvent
 
 from xpra.net.http.common import DEFAULT_HTTP_HOSTS, check_origin, http_host_allowed, parse_http_authority
 from xpra.net.quic.common import MAX_DATAGRAM_FRAME_SIZE
@@ -58,7 +58,6 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
         self.transport: asyncio.BaseTransport | None = None
         # the address used for the handshake, even if the client moves to a different one later:
         self.client_address: tuple[str, int] = ("", 0)
-        self.handshake_completed = False
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         super().connection_made(transport)
@@ -76,11 +75,12 @@ class HttpServerProtocol(XpraQuicConnectionProtocol):
             return
         super().datagram_received(data, addr)
 
+    def get_sessions(self) -> Iterable[XpraQuicConnection]:
+        return [handler for handler in self._handlers.values() if isinstance(handler, XpraQuicConnection)]
+
     def quic_event_received(self, event: QuicEvent) -> None:
         log("hsp:quic_event_received(%s)", Ellipsizer(event))
         super().quic_event_received(event)
-        if isinstance(event, HandshakeCompleted):
-            self.handshake_completed = True
         if isinstance(event, ProtocolNegotiated) and event.alpn_protocol in H3_ALPN:
             # WebTransport needs datagrams, which QUIC only accepts with a `MAX_DATAGRAM_FRAME_SIZE`:
             enable_webtransport = bool(self.quic_connection.configuration.max_datagram_frame_size)

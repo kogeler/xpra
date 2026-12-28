@@ -88,6 +88,60 @@ class ConnectionTerminatedTest(unittest.TestCase):
         asyncio.run(check())
 
 
+# the reason of the server, every xpra packet starts with "P":
+PACKET = b"P\0\0\0\0\0\0\4done"
+
+
+@unittest.skipUnless(HAVE_AIOQUIC, "aioquic not available")
+class SessionsEndTest(unittest.IsolatedAsyncioTestCase):
+    """ the sessions of a QUIC connection cannot receive anything once it has ended """
+
+    def make_sessions(self):
+        from aioquic.quic.configuration import QuicConfiguration
+        from aioquic.quic.connection import QuicConnection
+        from xpra.net.quic.client import (
+            ClientWebSocketConnection, ClientWebTransportConnection, WebSocketClient, WebTransportClient,
+        )
+        from xpra.net.quic.http import HttpRequestHandler
+        from xpra.net.quic.listener import HttpServerProtocol
+        from xpra.net.quic.webtransport import ServerWebTransportConnection
+        from xpra.net.quic.websocket import ServerWebSocketConnection
+
+        def protocol(protocol_class, **kwargs):
+            return protocol_class(QuicConnection(configuration=QuicConfiguration(max_datagram_frame_size=65536)), **kwargs)
+
+        client = protocol(WebSocketClient)
+        client._websockets[0] = ClientWebSocketConnection(MagicMock(), 0, MagicMock(), "localhost", 1)
+        yield client, (client._websockets[0], )
+        client = protocol(WebTransportClient)
+        client._sessions[0] = ClientWebTransportConnection(MagicMock(), 0, MagicMock(), "localhost", 1)
+        yield client, (client._sessions[0], )
+        server = protocol(HttpServerProtocol, socket_options={})
+        scope = {"client": ("127.0.0.1", 1)}
+        sessions = (ServerWebSocketConnection(MagicMock(), scope, 4, MagicMock(), {}),
+                    ServerWebTransportConnection(MagicMock(), scope, 8, MagicMock(), {}))
+        server._handlers = {0: MagicMock(spec=HttpRequestHandler), 4: sessions[0], 8: sessions[1]}
+        yield server, sessions
+
+    async def test_connection_ends(self):
+        from aioquic.h3.events import DataReceived
+        from aioquic.quic.events import HandshakeCompleted
+        for connected in (True, False):
+            for protocol, sessions in self.make_sessions():
+                with self.subTest(protocol=type(protocol).__name__, connected=connected):
+                    if connected:
+                        protocol.quic_event_received(MagicMock(spec=HandshakeCompleted))
+                    for session in sessions:
+                        session.accepted = True
+                        session.http_event_received(DataReceived(data=PACKET, stream_id=session.stream_id, stream_ended=False))
+                    protocol.quic_event_received(terminated(0))
+                    for session in sessions:
+                        # what has arrived before the end is still delivered:
+                        assert session.read_queue.get_nowait() == PACKET
+                        # without a handshake, `_watch_handshake` ends the session once the exit code is known:
+                        assert session.read_queue.empty() != connected, f"{session} still waits for data"
+
+
 @unittest.skipUnless(HAVE_AIOQUIC, "aioquic not available")
 class WatchHandshakeTest(unittest.TestCase):
 
