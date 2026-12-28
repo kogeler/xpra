@@ -212,6 +212,35 @@ class CompressTest(unittest.TestCase):
 
         source.window.acknowledge_changes.assert_not_called()
 
+    def test_updates_wait_for_the_transport(self) -> None:
+        # further damage is merged with a region which has not been sent yet,
+        # but what is already queued in the transport must be sent as it is
+        def timeout(source) -> bool:
+            return source.delayed_region_timeout(100)
+
+        for send in (WindowSource.may_send_delayed, WindowSource.delayed_region_soft_timeout, timeout):
+            with self.subTest(send=send.__name__), patch.object(compress.GLib, "timeout_add", return_value=1) as timeout_add:
+                source = self.make_cancellable_source()
+                source._damage_delayed = SimpleNamespace(expired=True, damage_time=100, options={})
+                source._log_late_acks = Mock()
+                source.send_delayed_regions = source.full_quality_refresh = Mock()
+                source.soft_expired = source.max_soft_expired = 1
+                source.batch_config = SimpleNamespace(locked=True, delay=0, timeout_delay=1000,
+                                                      last_actual_delays=[], last_delays=[])
+                source.get_packets_backlog = lambda: 0
+                source.statistics.get_unacked_bytes = lambda: 0
+                source.statistics.get_pixels_encoding_backlog = lambda: (0, 0)
+                source.window_dimensions = (100, 100)
+                source.queue_size = lambda: 0
+                source.has_transport_backlog = lambda *_args: True
+                # a timer runs again when its callback returns true:
+                scheduled = [bool(send(source)) or timeout_add.call_count == 1 for _ in range(2)]
+                source.send_delayed_regions.assert_not_called()
+                self.assertEqual(scheduled, [True, True])
+                source.has_transport_backlog = lambda *_args: False
+                self.assertFalse(send(source))
+                source.send_delayed_regions.assert_called_once()
+
     def test_network_thread_cancellation_acknowledges_on_the_main_thread(self) -> None:
         for delayed in (False, True):
             with self.subTest(delayed=delayed):

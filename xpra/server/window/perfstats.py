@@ -269,6 +269,12 @@ class WindowPerformanceStatistics:
     def get_acks_pending(self) -> int:
         return sum(1 for x in self.damage_ack_pending.values() if x[0] != 0)
 
+    def get_unacked_bytes(self, max_age: float = 10) -> int:
+        """ the size of the updates which the client has not acknowledged, without those which may have been lost """
+        sent_after = monotonic() - max_age
+        # (now, coding, pixcount, bytecount, client_options, damage_time)
+        return sum(item[3] for item in tuple(self.damage_ack_pending.values()) if item[0] > sent_after)
+
     def get_late_acks(self, latency) -> int:
         now = monotonic()
         sent_before = now - latency

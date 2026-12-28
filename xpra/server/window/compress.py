@@ -90,6 +90,7 @@ WEBP_EFFICIENCY_CUTOFF = envint("XPRA_WEBP_EFFICIENCY_CUTOFF", 512*1024)
 FULL_FRAMES_ONLY = envbool("XPRA_FULL_FRAMES_ONLY", False)
 MIN_WINDOW_REGION_SIZE = envint("XPRA_MIN_WINDOW_REGION_SIZE", 1024)
 MAX_SOFT_EXPIRED = envint("XPRA_MAX_SOFT_EXPIRED", 5)
+TRANSPORT_BACKLOG_DELAY = 20
 ACK_JITTER = envint("XPRA_ACK_JITTER", 100)
 ACK_TOLERANCE = envint("XPRA_ACK_TOLERANCE", 250)
 SLOW_SEND_THRESHOLD = envint("XPRA_SLOW_SEND_THRESHOLD", 20*1000*1000)
@@ -276,7 +277,8 @@ class WindowSource(WindowIconSource):
                  encoding_options: typedict, icons_encoding_options: typedict,
                  rgb_formats: Sequence[str],
                  default_encoding_options,
-                 mmap_write_area, bandwidth_limit: int, jitter: int, datagram=0):
+                 mmap_write_area, bandwidth_limit: int, jitter: int, datagram=0,
+                 has_transport_backlog: Callable = noop):
         super().__init__(window_icon_encodings, icons_encoding_options)
         # mmap:
         # (this is a `BaseMmapArea` but we can't depend on the mmap module here)
@@ -290,6 +292,7 @@ class WindowSource(WindowIconSource):
         self.queue_size = queue_size                    # callback to get the size of the damage queue
         self.call_in_encode_thread = call_in_encode_thread  # callback to add damage data which is ready to compress to the damage processing queue
         self.queue_packet = queue_packet                # callback to add a network packet to the outgoing queue
+        self.has_transport_backlog = has_transport_backlog  # callback to know if the connection is still busy with earlier packets
         self.wid: int = wid
         self.window = window                            # only to be used from the UI thread!
         from xpra.server.source.image_filter import NoFilter
@@ -1846,7 +1849,17 @@ class WindowSource(WindowIconSource):
                                                       self.delayed_region_timeout, delayed_region_time)
         return False
 
+    def is_transport_busy(self) -> bool:
+        # nobody knows the size of an update before it is encoded,
+        # so don't add another one to those which are waiting for the encode thread, or to a whole window:
+        ww, wh = self.window_dimensions
+        encoding = self.queue_size() > 0 or self.statistics.get_pixels_encoding_backlog()[0] >= ww * wh
+        return self.has_transport_backlog(self.statistics.get_unacked_bytes(), encoding)
+
     def delayed_region_soft_timeout(self) -> bool:
+        if self.is_transport_busy():
+            # try again later, further damage is merged with this region
+            return True
         self.soft_timer = 0
         log("delayed_region_soft_timeout() soft_expired=%i, max_soft_expired=%i",
             self.soft_expired, self.max_soft_expired)
@@ -1854,6 +1867,9 @@ class WindowSource(WindowIconSource):
         return False
 
     def delayed_region_timeout(self, delayed_region_time) -> bool:
+        if self.is_transport_busy():
+            # a full quality refresh would only add to it
+            return True
         self.timeout_timer = 0
         delayed = self._damage_delayed
         if delayed is None:
@@ -1903,6 +1919,11 @@ class WindowSource(WindowIconSource):
             return
         if not dd.expired:
             # we must wait for expire_delayed_region()
+            return
+        if self.is_transport_busy():
+            log("send_delayed for wid %s, delaying again because of the transport backlog", self.wid)
+            if not self.may_send_timer:
+                self.may_send_timer = GLib.timeout_add(TRANSPORT_BACKLOG_DELAY, self._may_send_delayed)
             return
         damage_time = dd.damage_time
         packets_backlog = self.get_packets_backlog()

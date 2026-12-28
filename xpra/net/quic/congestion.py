@@ -20,6 +20,10 @@ CONGESTION_CONTROL_ALGORITHM = "xpra-reno"
 SAMPLE_WINDOW = 1.0
 SAMPLE_INTERVAL = 0.1
 MIN_SAMPLE_DURATION = 0.25
+# how much stream data may be queued before we stop adding to it (see `has_backlog`):
+MAX_QUEUE_TIME = 0.1
+MAX_UNACKED_TIME = 0.5
+MIN_QUEUE_BYTES = 64 * 1024
 
 
 class CongestionSample(NamedTuple):
@@ -151,6 +155,22 @@ class XpraRenoCongestionControl(RenoCongestionControl):
         for key in ("rtt-latest-ms", "rtt-min-ms", "rtt-smoothed-ms"):
             info[key] = round(info[key])
         return info
+
+    def has_backlog(self, unacked_bytes: int = 0) -> bool:
+        """
+        Is there more stream data queued than what was recently acknowledged in `MAX_QUEUE_TIME`?
+        Data which is still on its way to the stream is not in that queue yet, so what the receiver
+        has not acknowledged, `unacked_bytes`, must not exceed `MAX_UNACKED_TIME` either.
+        Until there are enough samples to know, `MIN_QUEUE_BYTES` is the limit.
+        """
+        stats, samples, started, _last_loss = self._snapshot
+        pending = stats["pending-bytes"]
+        if max(pending, unacked_bytes) <= MIN_QUEUE_BYTES:
+            return False
+        recent = get_recent_info(samples, started, monotonic(), stats["bytes-in-flight"])
+        rate = recent.get("acked-bitrate", 0) / 8
+        return pending > max(MIN_QUEUE_BYTES, rate * MAX_QUEUE_TIME) or \
+            unacked_bytes > max(MIN_QUEUE_BYTES, rate * MAX_UNACKED_TIME)
 
     def update_pending_streams(self, quic: QuicConnection) -> None:
         # Called after transmit(), including ACK and recovery timer processing.
