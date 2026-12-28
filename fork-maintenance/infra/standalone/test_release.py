@@ -251,8 +251,8 @@ class ZedTest(unittest.TestCase):
 
     def damaged(self, count: int) -> None:
         """A server which sends another file at first, and no pause between the attempts."""
-        for name, text in (("sleep", "exit 0"), ("curl", f"""cd {self.root} && echo "$4" >> asked
-if [ "$(wc -l < asked)" -gt {count} ]; then cp sent "$3"; else echo damaged > "$3"; fi""")):
+        for name, text in (("sleep", "exit 0"), ("curl", f"""shift $(($# - 2)); cd {self.root} && echo "$2" >> asked
+if [ "$(wc -l < asked)" -gt {count} ]; then cp sent "$1"; else echo damaged > "$1"; fi""")):
             (self.root / name).write_text(f"#!/bin/sh\n{text}\n", encoding="utf-8")
             (self.root / name).chmod(0o700)
 

@@ -609,7 +609,7 @@ def release_workflow_semantics() -> tuple[str, ...]:
         "  build:",
         "    name: Build and check (${{ matrix.distro }}, ${{ matrix.architecture }})",
         "    runs-on: ${{ matrix.runner }}",
-        "    timeout-minutes: 360",
+        "    timeout-minutes: 90",
         "    permissions:",
         "      contents: read",
         "    strategy:",

@@ -13,7 +13,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 # own compiled-leg evidence (see runbooks/upstream-tests.md).
 COPY retry.sh /opt/xpra-fork-maintenance/retry.sh
 RUN sh /opt/xpra-fork-maintenance/retry.sh apt-get update --error-on=any \
-    && sh /opt/xpra-fork-maintenance/retry.sh apt-get -y install \
+    && sh /opt/xpra-fork-maintenance/retry.sh apt-get install -y \
         binutils \
         build-essential \
         ccache \

@@ -179,9 +179,8 @@ PROGRAM = (sys.executable, str(job.RUNNER_ROOT / "job.py"))
 def run_job(command: str, name: str, *arguments: str) -> None:
     subprocess.run([*PROGRAM, command, name, *arguments], check=True)
     try:
-        subprocess.run([*PROGRAM, "wait", name], check=True)
+        subprocess.run([*PROGRAM, "wait", name, "--follow"], check=True)
     except subprocess.CalledProcessError as error:
-        subprocess.run([*PROGRAM, "logs", name], check=False)
         raise ReleaseError(f"{name} failed") from error
     subprocess.run([*PROGRAM, "remove", name], check=True)
 

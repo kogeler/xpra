@@ -209,7 +209,7 @@ class CiImageTest(unittest.TestCase):
     def test_image_supplies_upstream_runner_dependencies_and_reviewed_cython(self) -> None:
         recipe = (job.RUNNER_ROOT / "Containerfile").read_text(encoding="utf-8")
         commands = recipe.replace("\\\n", " ").split("&&")
-        install = next(command for command in commands if "apt-get -y install" in command)
+        install = next(command for command in commands if "apt-get install -y" in command)
         self.assertIn("rsync", shlex.split(install, comments=True))
         self.assertIn("xterm", shlex.split(install, comments=True))
         # upstream's unit-test job installs these for its Wayland clipboard/input
@@ -224,7 +224,7 @@ class CiImageTest(unittest.TestCase):
 
     def test_image_installs_numpy_for_native_opengl_array_regressions(self) -> None:
         recipe = (job.RUNNER_ROOT / "Containerfile").read_text(encoding="utf-8")
-        install = recipe.replace("\\\n", " ").split("apt-get -y install", 1)[1].split("&&", 1)[0]
+        install = recipe.replace("\\\n", " ").split("apt-get install -y", 1)[1].split("&&", 1)[0]
         packages = shlex.split(install, comments=True)
         self.assertIn("python3-numpy", packages)
         self.assertIn("python3-opengl", packages)

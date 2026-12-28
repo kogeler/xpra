@@ -262,7 +262,7 @@ class LifecycleTest(unittest.TestCase):
 
     @staticmethod
     def names(**values) -> argparse.Namespace:
-        return argparse.Namespace(**values)
+        return argparse.Namespace(**{"follow": False, **values})
 
     def test_a_build_is_collected_and_removed(self) -> None:
         self.launch("one")
@@ -505,6 +505,28 @@ class BundleTest(unittest.TestCase):
         self.bundle.normalize_modes()
         modes = {path.name: path.stat().st_mode & 0o777 for path in self.prefix.rglob("*")}
         self.assertEqual(modes, {"a": 0o755, "program": 0o755, "text": 0o644})
+
+
+class FollowTest(unittest.TestCase):
+
+    def test_the_log_is_printed_while_the_job_runs(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "build").mkdir()
+        log = root / "build/job.log"
+        log.write_text("first\n", encoding="utf-8")
+        output, seen = io.BytesIO(), []
+
+        def state(_record: dict[str, str]) -> dict[str, str]:
+            seen.append(output.getvalue())
+            with log.open("a", encoding="utf-8") as stream:
+                stream.write(f"line {len(seen)}\n")
+            return {"state": "running" if len(seen) < 3 else "completed"}
+
+        with (patch.object(job, "RUN_ROOT", root), patch.object(job.background_job, "process_state", side_effect=state),
+              patch.object(job.time, "sleep"), patch.object(job.sys, "stdout", SimpleNamespace(buffer=output))):
+            job.follow({"name": "build"})
+        self.assertEqual(seen, [b"", b"first\nline 1\n", b"first\nline 1\nline 2\n"])
+        self.assertEqual(output.getvalue(), b"first\nline 1\nline 2\nline 3\n")
 
 
 class OutdatedTest(unittest.TestCase):
