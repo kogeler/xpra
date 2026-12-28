@@ -15,6 +15,7 @@ import podman_policy
 
 LABEL = "io.xpra.fork-maintenance"
 OWNER = "xpra-standalone"
+REPOSITORY = Path(__file__).resolve().parents[4]
 SOCKETS = ["--socket-dir=/tmp/xs", "--socket-dirs=/tmp/xs"]
 EXTENSION = re.compile(r"\.(cpython-314-(x86_64|aarch64)-linux-gnu|abi3)\.so$")
 # what the build must not leave in the environment of the programs which it starts:
@@ -26,6 +27,13 @@ BUILD_VARIABLES = re.compile(r"^(?!XORG_CONFIG_PREFIX=|_=|PATH=/home/lab/\.cache
 CACHE = "/home/lab/.cache/xpra/"
 # xpra sets its own title, which starts with the path of its script:
 PROGRAM = r"^([^ ]*python3[^ ]* )?/[^ ]*/bin/xpra "
+DISPLAY = ":100"
+SERVER = ["--minimal", "--daemon=no", *SOCKETS, "--sessions-dir=/tmp/xsessions", "--use-display=no",
+          "--exit-with-client=no", "--html=off", "--csc-modules=none", "--start-new-commands=yes"]
+CLIENT = ["--minimal", "--seccomp=default", "--modal-windows=yes", "--mousewheel=on", "--compressors=none",
+          "--reconnect=no", "--bandwidth-detection=no", "--csc-modules=none"]
+RGB = ["--video-decoders=none", "--encodings=rgb"]
+CLIENT_DISPLAY = "DISPLAY=:50"
 
 
 class CheckError(RuntimeError):
@@ -106,12 +114,21 @@ class Machine:
                             "chmod 0755 ~/bin/xpra"], stdin=source, check=True, timeout=60)
 
 
+    def unpack(self, tree: str, paths: str, destination: str) -> None:
+        """Files of a tree of Git, with the time of now, so that no cached bytecode is used for them."""
+        archive = subprocess.run(["git", "archive", "--format=tar", tree, "--", paths], cwd=REPOSITORY, check=True,
+                                 capture_output=True, timeout=60).stdout
+        subprocess.run(["podman", "exec", "-i", "--user", "root", self.id, "tar", "-x", "-C", destination], input=archive,
+                       check=True, timeout=60)
+
+
 class Lab:
     """The containers, the network and the results of one scenario."""
 
     def __init__(self, run: str, scenario: str, build: dict[str, Any], executable: Path, output: Path,
                  images: dict[str, str], unit_modules: tuple[str, ...] = (),
-                 runtime: Sequence[dict[str, Any]] = (), without_modules: tuple[str, ...] = ()) -> None:
+                 runtime: Sequence[dict[str, Any]] = (), without_modules: tuple[str, ...] = (),
+                 source: dict[str, str] | None = None) -> None:
         self.run = run
         self.scenario = scenario
         self.build = build
@@ -121,6 +138,7 @@ class Lab:
         self.unit_modules = unit_modules
         self.runtime = runtime
         self.without_modules = without_modules
+        self.source = source or {}
         self.results: list[dict[str, Any]] = []
         self.machines: list[Machine] = []
         self.network = ""
@@ -173,3 +191,27 @@ class Lab:
             podman("rm", "--force", "--time=1", machine.id, check=False)
         if self.network:
             podman("network", "rm", self.network, check=False)
+
+
+def client_window(client: Machine, title: str) -> str:
+    return client.sh(f"{CLIENT_DISPLAY} xdotool search --onlyvisible --name '{title}' | head -1", check=False)
+
+
+def middle_pixel(client: Machine, title: str = "check-fixture") -> str:
+    if not (window := client_window(client, title)):
+        return ""
+    return client.sh(f"{CLIENT_DISPLAY} xwd -silent -id {window} | xwdtopnm 2>/dev/null | pamcut -left 100 -top 100 "
+                     "-width 1 -height 1 | pnmtoplainpnm | tail -1", check=False)
+
+
+def certificates(server: Machine, client: Machine) -> list[str]:
+    """A certificate for the name `server`, and its CA for the client."""
+    server.sh("mkdir -p ~/tls && cd ~/tls && openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=check-ca "
+              "-addext keyUsage=critical,keyCertSign,cRLSign -keyout ca.key -out ca.pem 2>/dev/null && openssl req -newkey rsa:2048 -nodes -subj /CN=server "
+              "-keyout key.pem -out req.pem 2>/dev/null && printf 'subjectAltName=DNS:server\\n' > ext && openssl x509 "
+              "-req -in req.pem -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile ext -out cert.pem 2>/dev/null "
+              "&& openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=other -keyout /dev/null -out other.pem "
+              "2>/dev/null")
+    for name in ("ca", "other"):
+        client.sh(f"cat > ~/{name}.pem", stdin=server.sh(f"cat ~/tls/{name}.pem") + "\n")
+    return ["--ssl-cert=/home/lab/tls/cert.pem", "--ssl-key=/home/lab/tls/key.pem"]

@@ -212,6 +212,7 @@ help:
 		'    Build HEAD as one executable for this computer; fork-maintenance/bin/xpra starts it' \
 		'make -C fork-maintenance standalone-start DISTRO=ubuntu-26.04 RUN=unique-name [SCRATCH=1]' \
 		'make -C fork-maintenance standalone-check BUILD=build-name RUN=unique-name [ONLY=ssh,quic]' \
+		'make -C fork-maintenance standalone-check BUILD=build-name RUN=unique-name CASE=case-name [PATCH_MODE=tests-only]' \
 		'make -C fork-maintenance standalone-{status,logs,wait,collect,remove,abort} RUN=unique-name' \
 		'    Build one executable, or run its checks on clean systems, as an owned background job' \
 		'make -C fork-maintenance standalone-compare BUILD=build-name RUN=other-build' \
@@ -606,7 +607,8 @@ standalone-start: isolated-start-check run-name-check
 	@$(STANDALONE_JOB) start "$${XPRA_FORK_RUN}" --distro "$${XPRA_FORK_DISTRO}" $(if $(SCRATCH),--scratch)
 
 standalone-check: standalone-build-check run-name-check
-	@$(STANDALONE_JOB) check "$${XPRA_FORK_RUN}" --build "$${XPRA_FORK_BUILD}" --only "$${XPRA_FORK_ONLY}"
+	@$(STANDALONE_JOB) check "$${XPRA_FORK_RUN}" --build "$${XPRA_FORK_BUILD}" --only "$${XPRA_FORK_ONLY}" \
+		$(if $(strip $(CASE)),--case "$${XPRA_FORK_CASE}" --mode "$${XPRA_FORK_PATCH_MODE}")
 
 standalone-compare: standalone-build-check run-name-check
 	@$(STANDALONE_JOB) compare "$${XPRA_FORK_BUILD}" "$${XPRA_FORK_RUN}"
