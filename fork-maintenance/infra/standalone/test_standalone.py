@@ -310,39 +310,69 @@ class LifecycleTest(unittest.TestCase):
 class CacheTest(unittest.TestCase):
     """The program which runs at the start of the bundled Python."""
 
+    DAY = 24 * 60 * 60
+
     def setUp(self) -> None:
         self.cache = Path(self.enterContext(tempfile.TemporaryDirectory())) / "xpra"
-        self.current, self.old = (self.version(character) for character in "ab")
-        past = time.time() - 3600
-        os.utime(self.old, (past, past))
+        self.current, self.old = self.version("a", 0), self.version("b", 4)
 
-    def version(self, character: str) -> Path:
+    def version(self, character: str, days: int, payload: str = "xpra.tar.gz") -> Path:
+        """An unpacked version, and how long ago it was started."""
         path = self.cache / (character * 64)
-        (path / "xpra.tar.gz").mkdir(parents=True)
+        (path / payload).mkdir(parents=True)
+        (path / "in-use.lock").touch()
+        for name in (path / "in-use.lock", path):
+            os.utime(name, (time.time() - days * self.DAY, ) * 2)
         return path
 
-    def start(self, code: str = "print(sorted(k for k in os.environ if 'SCIE' in k), sys.prefix)", *, user: bool = True) -> str:
+    def start(self, code: str = "print(sorted(k for k in os.environ if 'SCIE' in k), sys.prefix)", *, user: bool = True,
+              **variables: str) -> str:
         python = self.current / "xpra.tar.gz/python/bin/python3.14"
         script = (f"import sys; sys.executable = {str(python)!r}; "
                   f"exec(open({str(ROOT / 'bundle/sitecustomize.py')!r}).read()); {code}")
-        environment = {**os.environ, **({"SCIE": "/x", "SCIE_ARGV0": "xpra", "SCIE_BOOT": "cups-backend"} if user else {})}
+        environment = {**os.environ, **variables, **({"SCIE": "/x", "SCIE_ARGV0": "xpra", "SCIE_BOOT": "cups-backend"} if user else {})}
         return subprocess.run([sys.executable, "-c", script], env=environment, check=True, text=True, capture_output=True).stdout
+
+    def left(self) -> set[str]:
+        return {path.name for path in self.cache.iterdir()}
 
     def test_environment_and_prefix(self) -> None:
         self.assertEqual(self.start(), "[] /usr\n")
 
+    def test_the_live_tests_can_ask_for_warnings(self) -> None:
+        code = "import io; from contextlib import redirect_stderr; f = io.StringIO(); " \
+               "exec('with redirect_stderr(f): warnings.warn(\\'left open\\', ResourceWarning)'); print('left open' in f.getvalue())"
+        self.assertEqual(self.start(code), "False\n")
+        self.assertEqual(self.start(code, XPRA_STANDALONE_WARNINGS="always::ResourceWarning"), "True\n")
+
     def test_an_unused_version_is_removed(self) -> None:
         (self.cache / "menu-icons").mkdir()
-        interrupted = self.cache / f".old-{'c' * 64}-12"
-        interrupted.mkdir()
+        (self.cache / f".old-{'c' * 64}-12").mkdir()  # an interrupted removal
         self.start()
-        self.assertEqual({path.name for path in self.cache.iterdir()}, {self.current.name, "menu-icons"})
+        self.assertEqual(self.left(), {self.current.name, "menu-icons"})
+
+    def test_a_version_which_was_started_lately_stays(self) -> None:
+        lately, unpacked = self.version("c", 2), self.version("d", 0)
+        os.utime(lately, (time.time() - 9 * self.DAY, ) * 2)  # it was unpacked long before
+        (unpacked / "in-use.lock").unlink()  # and this one is just starting for the first time
+        self.start()
+        self.assertEqual(self.left(), {self.current.name, lately.name, unpacked.name})
+
+    def test_a_start_counts_from_now(self) -> None:
+        os.utime(self.current / "in-use.lock", (time.time() - 4 * self.DAY, ) * 2)
+        self.start(user=False)
+        self.current, self.old = self.old, self.current
+        self.start()
+        self.assertEqual(self.left(), {self.current.name, self.old.name})
+
+    def test_what_belongs_to_another_program_stays(self) -> None:
+        other = self.version("e", 400, payload="other.tar.gz")
+        self.start()
+        self.assertEqual(self.left(), {self.current.name, other.name})
 
     def test_a_used_version_stays(self) -> None:
-        lock = os.open(self.old / "in-use.lock", os.O_RDWR | os.O_CREAT)
+        lock = os.open(self.old / "in-use.lock", os.O_RDWR)
         self.addCleanup(os.close, lock)
-        past = time.time() - 3600
-        os.utime(self.old, (past, past))
         fcntl.flock(lock, fcntl.LOCK_SH)
         self.start()
         self.assertTrue(self.old.exists())
@@ -356,15 +386,13 @@ class CacheTest(unittest.TestCase):
         self.assertEqual(self.start(probe), "1\n")
         self.assertEqual(subprocess.run(["flock", "-n", "-x", self.current / "in-use.lock", "true"], check=False).returncode, 0)
 
-    def test_a_new_version_and_other_starts_remove_nothing(self) -> None:
+    def test_only_a_start_of_the_user_cleans(self) -> None:
         self.start(user=False)
-        self.assertTrue(self.old.exists())
-        os.utime(self.old)
-        self.start()
         self.assertTrue(self.old.exists())
 
     def test_nothing_happens_outside_of_the_cache(self) -> None:
         self.current = self.current.rename(self.cache / "elsewhere")
+        (self.current / "in-use.lock").unlink()
         self.start()
         self.assertTrue(self.old.exists())
         self.assertFalse((self.current / "in-use.lock").exists())
@@ -391,8 +419,25 @@ class BundleTest(unittest.TestCase):
         moved = self.prefix.rename(self.prefix.with_name("other place"))
         link = moved.with_name("link")
         link.symlink_to(moved / "bin/xpra")
+        # they are of no use to this Python, one of them would even stop it:
+        foreign = {**os.environ, "PYTHONHOME": "/nonexistent", "PYTHONWARNINGS": "error"}
         for path in (moved / "bin/xpra", link):
-            self.assertEqual(subprocess.run([path, "a b", "c"], check=True, text=True, capture_output=True).stdout, "['a b', 'c']\n")
+            self.assertEqual(subprocess.run([path, "a b", "c"], check=True, text=True, capture_output=True, env=foreign).stdout,
+                             "['a b', 'c']\n")
+
+    def test_every_command_of_the_file_is_isolated(self) -> None:
+        build = self.prefix.with_name("build")
+        (build / "out").mkdir(parents=True)
+
+        def lift(argv: list[str], *, cwd: Path, **_options) -> None:
+            (cwd / "xpra-1").write_text("", encoding="utf-8")
+
+        with patch.multiple(self.bundle, BUILD=build, OUTPUT=build / "out"), patch.object(self.bundle, "subprocess") as process:
+            process.Popen.return_value.wait.return_value = 0
+            process.run.side_effect = lambda argv, **options: lift(argv, **options) if "cwd" in options else None
+            self.bundle.pack("xpra-1")
+        commands = json.loads((build / "scie/lift.json").read_text(encoding="utf-8"))["scie"]["lift"]["boot"]["commands"]
+        self.assertEqual({name: command["args"][0] for name, command in commands.items()}, {"": "-I", "cups-backend": "-I"})
 
     def test_the_place_of_the_build_is_refused(self) -> None:
         self.prefix.mkdir()

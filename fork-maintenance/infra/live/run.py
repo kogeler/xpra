@@ -422,6 +422,8 @@ PERSISTENT_FIXTURE_HELPER = "/opt/xpra-fork-maintenance/persistent_fixture.py"
 EXEC_USERS: dict[str, str] = {}
 # a second client display: a real window manager without a compositor
 SECOND_DISPLAY = ":1"
+# the interpreter of the build ignores the variables of Python itself:
+XPRA_DIAGNOSTICS = ("XPRA_FAULTHANDLER=1", "XPRA_STANDALONE_WARNINGS=always::ResourceWarning")
 LIVE_CONTAINER_UID = 1001
 LIVE_CONTAINER_GID = 1001
 FRAME_LOG_CHUNK_BYTES = 256 * 1024
@@ -13821,8 +13823,7 @@ def exercise_typing(
         processes.start(client, "client.second-openbox", ["env", f"DISPLAY={SECOND_DISPLAY}", "openbox", "--sm-disable"])
         pid, _snapshot = processes.start(client, programs.SECOND_CLIENT, [
             # both clients run in one container, only another user has another id:
-            "env", f"DISPLAY={SECOND_DISPLAY}", "XPRA_USER_UUID=second-client", "PYTHONFAULTHANDLER=1",
-            "PYTHONWARNINGS=always::ResourceWarning", *client_command,
+            "env", f"DISPLAY={SECOND_DISPLAY}", "XPRA_USER_UUID=second-client", *XPRA_DIAGNOSTICS, *client_command,
         ])
         wait_for_log(client, pid, directory / f"{programs.SECOND_CLIENT}.stdout", "Attached to", "second client")
         found: list[str] = []
@@ -15104,7 +15105,7 @@ def exercise_detach_churn(
         for cycle in range(1, DETACH_CHURN_CYCLES + 1):
             role = f"client.churn-{cycle:02d}"
             cycle_pid, cycle_snapshot = start(client, role, [
-                "env", f"DISPLAY={SECOND_DISPLAY}", "PYTHONFAULTHANDLER=1", "PYTHONWARNINGS=always::ResourceWarning",
+                "env", f"DISPLAY={SECOND_DISPLAY}", *XPRA_DIAGNOSTICS,
                 "xpra", "attach", endpoint, *client_options, *static_cli_options("client", "churn"),
                 *ssh_transport["options"],
             ])
@@ -15118,7 +15119,7 @@ def exercise_detach_churn(
                          f"{role} pointer motion")
             time.sleep(0.5)
             detach = podman_exec(client, [
-                "env", "PYTHONFAULTHANDLER=1", "PYTHONWARNINGS=always::ResourceWarning",
+                "env", *XPRA_DIAGNOSTICS,
                 "xpra", "detach", endpoint, *command_cli_options("client", "detach"), *ssh_transport["options"],
             ], check=False)
             for suffix, content in (("stdout", detach.stdout), ("stderr", detach.stderr),
@@ -16290,9 +16291,7 @@ def run_scenario(
             server_command.extend(static_cli_options("server", "shutdown"))
         if detach_churn:
             server_command.extend(static_cli_options("server", "churn"))
-        server_environment = [
-            "PYTHONFAULTHANDLER=1", "PYTHONWARNINGS=always::ResourceWarning",
-        ]
+        server_environment = [*XPRA_DIAGNOSTICS]
         if programs.saves_updates(scenario.name):
             server_environment.append("XPRA_SCREEN_UPDATES_DIRECTORY=/artifacts/screen-updates")
         if args.encoding == "h264":
@@ -16434,8 +16433,7 @@ def run_scenario(
             )
         elif scenario.name == "program-paste":
             client_command.extend(clipboard_cli_options("client", "both"))
-        client_environment = [f"DISPLAY={CLIENT_DISPLAY}", "PYTHONFAULTHANDLER=1",
-                              "PYTHONWARNINGS=always::ResourceWarning"]
+        client_environment = [f"DISPLAY={CLIENT_DISPLAY}", *XPRA_DIAGNOSTICS]
         if scenario.disable_alpha:
             client_environment.append("XPRA_ALPHA=0")
         if scenario.name == "program-attach":
@@ -16923,7 +16921,7 @@ def run_scenario(
             detach = podman_exec(
                 client,
                 [
-                    "env", "PYTHONFAULTHANDLER=1", "PYTHONWARNINGS=always::ResourceWarning",
+                    "env", *XPRA_DIAGNOSTICS,
                     "xpra",
                     "detach",
                     ssh_transport["endpoint"] if ssh_transport else f"tcp://xpra-server:{SERVER_PORT}",

@@ -986,7 +986,8 @@ shell-style `server.exit`. A debugger is not used: Xpra marks its server
 non-dumpable at startup, so even a tracing parent loses procfs and library
 access, and weakening that hardening or host core/sysctl settings is not an
 acceptable diagnostic. The supported native evidence is CPython's fault handler
-(`PYTHONFAULTHANDLER=1`, already part of the live server environment): on the
+(`XPRA_FAULTHANDLER=1`, already part of the live environment, because the
+[isolated Python of the build](standalone.md#what-is-inside) ignores `PYTHONFAULTHANDLER`): on the
 Ubuntu 26.04 server's CPython 3.14 a fatal signal also prints the aborting
 thread's native C stack with library and symbol offsets
 ([faulthandler](https://docs.python.org/3.14/library/faulthandler.html)).

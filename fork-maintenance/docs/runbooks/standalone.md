@@ -21,13 +21,27 @@ hardware video: `libva` and `vpl` are left out, because the distributions have
 no `libvpl` for arm64 and there is no computer to test it on. The `static`
 scenario proves that they are not inside.
 
+That Python always runs isolated (`-I`): the variables and packages which a user
+has for another Python would break it. The launcher and the scripts pass the
+option, and the case
+[`python-isolated-helpers`](../../cases/python-isolated-helpers/README.md) passes it on.
+So the live tests cannot use `PYTHONFAULTHANDLER` and `PYTHONWARNINGS`. They set
+`XPRA_FAULTHANDLER=1`, which Xpra knows, and `XPRA_STANDALONE_WARNINGS`, which has the
+same syntax as `PYTHONWARNINGS`.
+
 `bundle/sitecustomize.py` runs in every process of that Python. It keeps the
-variables of the launcher away from the programs of the session, and it keeps
-**one version** in the cache: a start removes every other version which no
-process holds. Processes hold their version with a shared kernel lock, so a
-running session never loses its files; its version goes away at the first start
-after its end. A version younger than a minute stays, because it may have been
-unpacked just now.
+variables of the launcher away from the programs of the session, and it cleans
+the cache at every start of the user: a version goes when no process holds it and
+nobody has started it for three days. Processes hold their version with a shared
+kernel lock on `in-use.lock`, so a running session never loses its files; each start
+renews the time of that file. Only directories which contain `xpra.tar.gz` are
+versions, whatever else is there belongs to somebody else.
+
+Two limits remain. A start can lose its files when that version was not started
+for three days and another one cleans the cache in the same fraction of a second;
+starting again repairs it. The releases up to `-5` clean by their old rule, which
+removes every other version and also directories of others, as long as somebody
+uses them.
 
 ## Where a version is pinned
 
@@ -121,7 +135,8 @@ here, and the release runs all without a GPU on every file.
 | Scenario | What it proves |
 |---|---|
 | `static` | every module loads and finds its libraries; nothing comes from a Python of the system; JPH is lossless |
-| `cache` | one version stays, and a running session keeps its own |
+| `cache` | what is used or was started lately stays, and what belongs to others |
+| `environment` | variables, packages and warnings of a user for another Python do not reach Xpra |
 | `self-start` | the daemon, the commands, a client with default options, `upgrade`, `top`, the helpers, strict landlock (its refusal on a kernel which is too old) |
 | `html5` | the bundled HTML5 client in a real browser |
 | `sound`, `printing` | a tone and a document of an application reach the client |

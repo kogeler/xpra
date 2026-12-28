@@ -217,9 +217,13 @@ Only this differs from an installed package:
   differ between distributions, so there is one file for each of them.
 - **The first start** unpacks the program into `~/.cache/xpra/` (about 270 MB)
   and takes about two seconds. Later ones run from there.
-- **One version in the cache**: after an update the first start removes the old
-  one, as soon as no session uses it. A running session keeps its version until
-  it ends. You can delete the cache while no Xpra runs.
+- **Old versions leave the cache by themselves**: a start removes those which no
+  session uses and which nobody has started for three days. You can delete the
+  cache while no Xpra runs. Other files in that directory are not touched, so
+  other programs may share it (`SCIE_BASE`, see below).
+- **Settings for another Python have no effect**: Xpra ignores `PYTHONPATH`,
+  `PYTHONHOME` and the packages in `~/.local`. The programs of the session still
+  get your variables. To see where Xpra crashes, start it with `XPRA_FAULTHANDLER=1`.
 - **No root and no fixed paths**: root is needed for the APT packages and, if
   you want it, for [printing](#printing).
 - **`noexec`**: if the home directory is mounted without the permission to run

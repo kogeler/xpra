@@ -58,7 +58,7 @@ def static(lab: Lab) -> None:
 
 
 def cache(lab: Lab) -> None:
-    """The cache keeps one version, but a running session never loses its files."""
+    """The cache keeps what is in use or was started lately, and what belongs to others."""
     machine = lab.machine("server", "server-tools")
 
     def entries() -> list[str]:
@@ -72,9 +72,14 @@ def cache(lab: Lab) -> None:
     current, = versions()
     lab.report("the first start unpacks one version", re.fullmatch(r"[0-9a-f]{64}", current), current)
     # an older version is a directory with another hash; its files are the same, so that it can run:
-    unused, busy, fresh, renamed = "1" * 64, "2" * 64, "3" * 64, "4" * 64
-    machine.sh(f"cd {CACHE}; for name in {unused} {busy} {renamed}; do cp -a {current} $name; touch -d '-1 hour' $name; done; "
-               f"mkdir {fresh}; echo mine > notes; mkdir -p -m 700 /tmp/xs /tmp/xsessions")
+    unused, busy, lately, renamed, other = ("1" * 64, "2" * 64, "3" * 64, "4" * 64, "5" * 64)
+
+    def last_started(days: int, *names: str) -> None:
+        for name in names:
+            machine.sh(f"touch -d '-{days} days' {CACHE}{name} {CACHE}{name}/in-use.lock")
+
+    machine.sh(f"cd {CACHE}; for name in {unused} {busy} {lately} {renamed}; do cp -a {current} $name; done; "
+               f"mkdir -p {other}/other.tar.gz; echo mine > notes; mkdir -p -m 700 /tmp/xs /tmp/xsessions")
     old = f"{CACHE}{busy}/xpra.tar.gz"
     machine.background("server.log", f"{old}/python/bin/python3.14 {old}/bin/xpra seamless {DISPLAY} --backend=x11 "
                        f"{' '.join(SERVER)} --start=check-fixture", f"XORG_CONFIG_PREFIX={old}")
@@ -82,13 +87,15 @@ def cache(lab: Lab) -> None:
     machine.background("renamed.log", f"{CACHE}{renamed}/xpra.tar.gz/python/bin/python3.14 -c 'import setproctitle, time; "
                        "setproctitle.setproctitle(\"renamed process\"); time.sleep(300)'")
     lab.attempt("a process with another title runs", lambda: machine.pid("^renamed process"))
-    machine.sh(f"touch -d '-1 hour' {CACHE}{busy} {CACHE}{renamed}")
     lab.attempt("a session of an older version runs", lambda: machine.pid("^check-fixture"), 30)
+    last_started(4, unused, busy, renamed, other)
+    last_started(2, lately)
     machine.sh("xpra --version")
     lab.report("the unused older version is gone", unused not in versions(), versions())
     lab.report("the version of the running session stays", busy in versions())
     lab.report("the version of the process with another title stays", renamed in versions())
-    lab.report("a version which may be unpacking right now stays", fresh in versions())
+    lab.report("a version which was started two days ago stays", lately in versions())
+    lab.report("a directory of another program stays", other in versions())
     lab.report("a file of the user stays", "notes" in entries())
     out = machine.sh(f"timeout 10 xpra control {DISPLAY} {' '.join(SOCKETS)} start check-video 2>&1", check=False)
     lab.report("the session still works", machine.pid("^check-video"), out[-200:])
@@ -96,8 +103,9 @@ def cache(lab: Lab) -> None:
     lab.attempt("the session ends", lambda: not machine.pid(PROGRAM + "seamless "))
     machine.sh("pkill -f '^renamed process'")
     lab.attempt("the other process ends", lambda: not machine.pid("^renamed process"))
-    machine.sh(f"touch -d '-1 hour' {CACHE}{fresh}; xpra --version")
-    lab.report("then one version is left", versions() == [current], entries())
+    last_started(4, busy, lately, renamed)
+    machine.sh("xpra --version")
+    lab.report("then one version is left", versions() == sorted([current, other]), entries())
 
 
 def probe(machine: Machine, text: str) -> tuple[bool, str]:
