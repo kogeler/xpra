@@ -4,7 +4,7 @@
 # pygobject, which needs the headers of pycairo.
 set -eu
 cd /build
-sh /build/retry.sh uv sync -q --locked --only-group build
+sh /build/retry.sh python3 /build/uv_sync.py -q --only-group build
 # without this check a missing flag costs a third of the frames and nothing else shows it:
 python3 - <<'EOF'
 from setuptools._distutils.ccompiler import new_compiler
@@ -13,9 +13,9 @@ compiler = new_compiler()
 customize_compiler(compiler)
 assert {"-O2", "-DNDEBUG", "-fno-strict-overflow"} <= set(compiler.compiler_so), compiler.compiler_so
 EOF
-sh /build/retry.sh uv sync -q --locked --group build --no-install-package pygobject
+sh /build/retry.sh python3 /build/uv_sync.py -q --group build --no-install-package pygobject
 site=$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
-PKG_CONFIG_PATH="$PKG_CONFIG_PATH:$site/cairo/include" sh /build/retry.sh uv sync -q --locked --group build
+PKG_CONFIG_PATH="$PKG_CONFIG_PATH:$site/cairo/include" sh /build/retry.sh python3 /build/uv_sync.py -q --group build
 uv sync -q --locked --group build --check
 uv pip check -q
 rm -rf "$UV_CACHE_DIR"

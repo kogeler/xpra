@@ -1,4 +1,6 @@
-FROM docker.io/library/ubuntu:26.04
+# the same ubuntu:26.04 as in ../standalone/distros.toml
+ARG BASE_IMAGE=docker.io/library/ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+FROM ${BASE_IMAGE}
 
 ARG DEBIAN_FRONTEND=noninteractive
 

@@ -19,6 +19,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import tomllib
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -33,6 +34,7 @@ sys.path.insert(0, str(TOOLS_ROOT))
 import clipboard_fixture_common  # noqa: E402 - preserve post-bootstrap import order
 import container_payload  # noqa: E402 - needs the tools-path bootstrap above
 import dev_environment  # noqa: E402 - needs the tools-path bootstrap above
+import downloads  # noqa: E402 - needs the tools-path bootstrap above
 import decoder_recovery  # noqa: E402 - preserve post-bootstrap import order
 import live_config  # noqa: E402 - preserve post-bootstrap import order
 import package_runtime  # noqa: E402 - preserve post-bootstrap import order
@@ -90,7 +92,6 @@ WAIT_SECONDS = 60.0
 CLIPBOARD_MONITOR_SECONDS = 120.0
 CLIPBOARD_JSONL_BYTES = 1024 * 1024
 CLIPBOARD_JSONL_EVENTS = 128
-SYSTEM_IMAGES = {"ubuntu-26.04": "docker.io/library/ubuntu:26.04", "debian-13": "docker.io/library/debian:13-slim"}
 # the ordinary direction, and the exchanged one of live-debian-server:
 SYSTEM_PAIRS = (("ubuntu-26.04", "debian-13"), ("debian-13", "ubuntu-26.04"))
 # where a user has the executable, and the interpreter inside of its unpacked files:
@@ -374,6 +375,7 @@ HARNESS_INPUTS = (
     BACKGROUND_SUPERVISOR,
     PAYLOAD_HELPER,
     TOOLS_ROOT / "retry.sh",
+    TOOLS_ROOT / "downloads.py",
     PODMAN_POLICY,
     TOOLS_ROOT / "runtime_audit.py",
     NETWORK_PROFILES_CONFIG,
@@ -4376,8 +4378,9 @@ def freeze_owned_inputs(
 
 def system_build_arguments(manifest: dict[str, Any]) -> list[str]:
     """The base images follow from the systems for which the two executables were built."""
+    systems = tomllib.loads(STANDALONE_JOB.with_name("distros.toml").read_text(encoding="utf-8"))["distro"]
     return [value for role in ("server", "client") for value in (
-        "--build-arg", f"{role.upper()}_SYSTEM={SYSTEM_IMAGES[manifest['packages'][role]['distro']]}")]
+        "--build-arg", f"{role.upper()}_SYSTEM={downloads.base_image(systems[manifest['packages'][role]['distro']]['image'])}")]
 
 
 def configured_package_runs() -> dict[str, str]:
@@ -17917,6 +17920,7 @@ def main() -> int:
                 f"XPRA_COMMIT={commit}",
                 "--build-arg",
                 f"XPRA_SELECTION={context.selection.name}",
+                *downloads.build_options(),
                 *system_build_arguments(context.manifest),
                 "--label",
                 "io.xpra.fork-maintenance.owner=live",

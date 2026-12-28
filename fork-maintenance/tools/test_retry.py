@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
@@ -14,7 +15,7 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parent
 RETRY = TOOLS / "retry.sh"
 RECIPES = ("Containerfile", "*.sh", "job.py")
-DOWNLOAD = re.compile(r"\b(apt-get\b[^&|;]*?\b(?:update|install|source)\b|pip install|uv sync|sh \S*fetch\.sh)")
+DOWNLOAD = re.compile(r"\b(apt-get\b[^&|;]*?\b(?:update|install|source)\b|pip install|uv sync|python3 \S*uv_sync\.py|sh \S*fetch\.sh)")
 
 
 def unprotected(text: str) -> list[str]:
@@ -59,6 +60,27 @@ class RetryTest(unittest.TestCase):
         self.assertEqual((self.root / "calls").read_text(encoding="utf-8").splitlines(),
                          ["60 apt-get install -y gcc --download-only"] * 3 + ["installs install -y gcc"])
         self.assertFalse((self.root / "pauses").exists())
+
+    def test_packages_come_from_the_store_only_with_the_hash_of_apt(self) -> None:
+        store, archives = self.root / "store", self.root / "archives"
+        good, bad = (hashlib.sha256(name.encode()).hexdigest() for name in ("good", "bad"))
+        for path in (store, archives):
+            path.mkdir(parents=True)
+        (store / good).write_text("good", encoding="utf-8")
+        (store / bad).write_text("damaged", encoding="utf-8")
+        script = self.root / "retry.sh"
+        script.write_text(RETRY.read_text(encoding="utf-8").replace("store=/downloads/sha256 ", f"store={store} ")
+                          .replace("archives=/var/cache/apt/archives", f"archives={archives}"), encoding="utf-8")
+        self.program("apt-get", f"""case "$*" in
+  *--print-uris*) for n in good:{good} bad:{bad}; do echo "'http://x/$n' ${{n%%:*}}_1%3a2_all.deb 4 SHA256:${{n##*:}}"; done ;;
+  *--download-only) for n in good bad; do f={archives}/${{n}}_1%3a2_all.deb; [ -e "$f" ] || {{ echo $n >> asked; printf $n > "$f"; }}; done ;;
+  *) echo installed >> asked ;;
+esac""")
+        result = subprocess.run(["sh", str(script), "apt-get", "install", "-y", "good", "bad"], cwd=self.root, check=False,
+                                capture_output=True, env={"PATH": f"{self.root}:{os.environ['PATH']}"})
+        self.assertEqual((result.returncode, result.stderr), (0, b""))
+        self.assertEqual((self.root / "asked").read_text(encoding="utf-8").split(), ["bad", "installed"])
+        self.assertEqual({path.name: path.read_text(encoding="utf-8") for path in store.iterdir()}, {good: "good", bad: "bad"})
 
     def test_every_download_of_a_container_is_repeated(self) -> None:
         infra, found, checked = TOOLS.parent / "infra", {}, 0

@@ -89,7 +89,7 @@ CHECKS := check-static check-contrib check-tools check-standalone check-live che
 .PHONY: help check $(CHECKS) typecheck contributor-tests clean artifact-boundary doctor \
 	dev-venv dev-venv-check dev-venv-upgrade list repo-status repo-sync master-update develop-rebase objects-backfill \
 	patch-start-check isolated-start-check develop-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-standalone-build ci-live-test ci-standalone-assemble \
-	ci-standalone-release \
+	ci-standalone-release ci-downloads-finish ci-downloads-clean \
 	case-list case-new case-show case-commit case-check case-promotable case-drop develop-squash stack-check \
 	case-name-check stack-name-check selector-check optional-selector-check \
 	cycle-name-check cycle-clean-plan cycle-clean \
@@ -243,6 +243,7 @@ check-contrib: contributor-tests
 check-tools:
 	@$(PYTHON) tools/test_typecheck.py
 	@$(PYTHON) tools/test_retry.py
+	@$(PYTHON) tools/test_downloads.py
 	@$(PYTHON) tools/test_artifacts.py
 	@$(PYTHON) tools/test_knowledge.py
 	@$(PYTHON) tools/test_background_job.py
@@ -358,6 +359,7 @@ ci-master-sync:
 	@$(CONTRIB) ci-master-sync
 
 ci-upstream-tests:
+	@test -z "$${XPRA_DOWNLOADS:-}" || $(PYTHON) tools/downloads.py begin
 	@preflight="$$( $(CONTRIB) ci-prepare )"; \
 		printf '%s\n' "$$preflight"; \
 		source_commit="$$(sed -n 's/^source_commit=//p' <<<"$$preflight")"; \
@@ -367,13 +369,21 @@ ci-upstream-tests:
 			SOURCE_REMOTE=origin SOURCE_COMMIT="$$source_commit"
 
 ci-standalone-build:
+	@test -z "$${XPRA_DOWNLOADS:-}" || $(PYTHON) tools/downloads.py begin
 	@$(CONTRIB) ci-standalone-prepare
 	@$(PYTHON) $(STANDALONE)/release.py build
 
 ci-live-test:
+	@test -z "$${XPRA_DOWNLOADS:-}" || $(PYTHON) tools/downloads.py begin
 	@$(CONTRIB) ci-live-prepare
 	@$(PYTHON) tools/dev_environment.py sync --install-uv
 	@$(PYTHON) $(STANDALONE)/release.py live
+
+ci-downloads-finish:
+	@$(PYTHON) tools/downloads.py finish "$${XPRA_CI_DOWNLOADS}" --status "$${XPRA_CI_STATUS}" --keep-days "$${XPRA_CI_KEEP_DAYS}"
+
+ci-downloads-clean:
+	@$(PYTHON) tools/downloads.py clean
 
 ci-standalone-assemble:
 	@$(CONTRIB) ci-standalone-prepare

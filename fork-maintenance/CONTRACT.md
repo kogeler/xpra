@@ -919,11 +919,14 @@ The release workflow:
   persisted credentials, and runs on GitHub-hosted Ubuntu 26.04, for amd64 and
   for arm64;
 - has one read-only build job for each distribution and architecture, which run in
-  parallel with a six-hour timeout and invoke exactly
+  parallel with a timeout of 90 minutes, print the log of their work at once, and invoke exactly
   `make -C fork-maintenance ci-standalone-build`: it refuses a runner which is not
   of `XPRA_CI_ARCHITECTURE`, builds the executable of `XPRA_CI_DISTRO` twice, the
   second time from scratch, requires equal bytes, and runs its checks which need
   no GPU;
+- takes nothing from the cache of GitHub without comparing its SHA-256 with one
+  from outside of the cache; only a job of its own, with job-scoped
+  `actions: write`, deletes superseded caches;
 - has one read-only live job for each gate of `WITHOUT_GPU_GATES` in
   `infra/live/profiles.py`, which start only after all build jobs have passed and
   invoke exactly `make -C fork-maintenance ci-live-test`: it refuses a token of

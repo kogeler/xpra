@@ -28,6 +28,7 @@ sys.path.insert(0, str(TOOLS_ROOT))
 
 import background_job  # noqa: E402 - needs the tools-path bootstrap above
 import container_payload  # noqa: E402 - needs the tools-path bootstrap above
+import downloads  # noqa: E402 - needs the tools-path bootstrap above
 import podman_policy  # noqa: E402 - needs the tools-path bootstrap above
 import runtime_audit  # noqa: E402 - needs the tools-path bootstrap above
 
@@ -77,6 +78,7 @@ RUNNER_INPUTS = (
     TOOLS_ROOT / "container_payload.py",
     TOOLS_ROOT / "podman_policy.py",
     TOOLS_ROOT / "runtime_audit.py",
+    TOOLS_ROOT / "downloads.py",
     RUNNER_ROOT / "neutral_tests.py",
     RUNNER_ROOT / "neutral" / "pointer_scroll_test.py",
     RUNNER_ROOT / "neutral" / "pointer_scroll_client.c",
@@ -1992,6 +1994,10 @@ def image_source_entries() -> tuple[container_payload.PayloadEntry, ...]:
     )
 
 
+def pinned_image() -> str:
+    return re.search(r"(?m)^ARG BASE_IMAGE=(\S+)$", (RUNNER_ROOT / "Containerfile").read_text(encoding="utf-8"))[1]
+
+
 def image_build_argv(
     args: argparse.Namespace,
     job_id: str,
@@ -2001,7 +2007,10 @@ def image_build_argv(
     command_line = [
         "podman",
         "build",
-        "--pull=always",
+        "--pull=missing",
+        *downloads.build_options(),
+        "--build-arg",
+        f"BASE_IMAGE={downloads.base_image(pinned_image())}",
         "--label",
         "io.xpra.fork-maintenance.image-builder=true",
         "--label",

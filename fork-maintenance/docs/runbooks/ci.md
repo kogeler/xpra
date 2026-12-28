@@ -55,6 +55,13 @@ takes the four builds and calls only:
 make -C fork-maintenance ci-standalone-release
 ```
 
+The jobs of both test workflows restore the cache of downloads before their
+command and save it afterwards, also when they fail:
+`make -C fork-maintenance ci-downloads-finish` drops what is not used any more and
+names the content. A last job deletes the superseded caches with
+`make -C fork-maintenance ci-downloads-clean`. See the
+[standalone runbook](standalone.md#downloads-which-github-keeps-between-the-runs).
+
 "Re-run failed jobs" on GitHub keeps the build of a job which has passed. What
 the publication may create and delete is defined in the [standalone runbook](standalone.md#publish).
 

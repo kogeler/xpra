@@ -69,6 +69,8 @@ binds every change of a case, also a small one made during testing.
 - `tools/container_payload.py`: common validated Podman tar transport;
 - `tools/retry.sh`: repeats a command which downloads something; every download
   in a container goes through it;
+- `tools/downloads.py`: the downloads which the hosted workflows keep, compared
+  by hash before every use;
 - `tools/podman_policy.py`: common bounded user-namespace policy;
 - `tools/contrib.py`: branch, sync, case-commit, and manifest safety gates;
 - `artifacts.toml` and `tools/artifacts.py`: permanent artifact storage classes,
@@ -556,7 +558,10 @@ and pins every action to its reviewed full SHA. Its four parallel build jobs, on
 for each distribution and architecture, are read-only and invoke only
 `make -C fork-maintenance ci-standalone-build`. Its live jobs, one for each gate
 of `WITHOUT_GPU_GATES`, need the builds, are read-only, get no token and invoke
-only `make -C fork-maintenance ci-live-test` on arm64. The publishing
+only `make -C fork-maintenance ci-live-test` on arm64. These jobs and the CI of
+`develop` keep their [downloads](docs/runbooks/standalone.md#downloads-which-github-keeps-between-the-runs)
+in the cache of GitHub, and compare them by hash before every use; one more job
+with job-scoped `actions: write` deletes the superseded ones. The publishing
 job needs all of them, has job-scoped `contents: write` and invokes only
 `make -C fork-maintenance ci-standalone-release`. What that target may create and
 delete is defined in the [runbook](docs/runbooks/standalone.md#publish). Agent

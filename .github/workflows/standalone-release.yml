@@ -32,12 +32,36 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Take the downloads of earlier runs
+        id: earlier
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/downloads
+          key: downloads-${{ matrix.distro }}-${{ matrix.architecture }}-none
+          restore-keys: |
+            downloads-${{ matrix.distro }}-${{ matrix.architecture }}-
       - name: Build and check one executable
         env:
+          XPRA_DOWNLOADS: ${{ runner.temp }}/downloads
           GH_TOKEN: ${{ github.token }}
           XPRA_CI_DISTRO: ${{ matrix.distro }}
           XPRA_CI_ARCHITECTURE: ${{ matrix.architecture }}
         run: make -C fork-maintenance ci-standalone-build
+      - name: Name the content of the downloads
+        id: downloads
+        if: always()
+        env:
+          XPRA_DOWNLOADS: ${{ runner.temp }}/downloads
+          XPRA_CI_DOWNLOADS: ${{ matrix.distro }}-${{ matrix.architecture }}
+          XPRA_CI_KEEP_DAYS: 14
+          XPRA_CI_STATUS: ${{ job.status }}
+        run: make -C fork-maintenance ci-downloads-finish
+      - name: Keep the downloads for the next runs
+        if: always() && steps.downloads.outputs.key != '' && steps.downloads.outputs.key != steps.earlier.outputs.cache-matched-key
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/downloads
+          key: ${{ steps.downloads.outputs.key }}
       - name: Hand the executable to the next jobs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
@@ -88,11 +112,35 @@ jobs:
         with:
           pattern: release-*-arm64
           path: .artifacts/fork-maintenance/standalone/results
+      - name: Take the downloads of earlier runs
+        id: earlier
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/downloads
+          key: downloads-live-arm64-none
+          restore-keys: |
+            downloads-live-arm64-
       - name: Run one live test without a GPU
         env:
+          XPRA_DOWNLOADS: ${{ runner.temp }}/downloads
           XPRA_CI_ARCHITECTURE: arm64
           XPRA_CI_LIVE_GATE: ${{ matrix.gate }}
         run: make -C fork-maintenance ci-live-test
+      - name: Name the content of the downloads
+        id: downloads
+        if: always()
+        env:
+          XPRA_DOWNLOADS: ${{ runner.temp }}/downloads
+          XPRA_CI_DOWNLOADS: live-arm64
+          XPRA_CI_KEEP_DAYS: 14
+          XPRA_CI_STATUS: ${{ job.status }}
+        run: make -C fork-maintenance ci-downloads-finish
+      - name: Keep the downloads for the next runs
+        if: always() && steps.downloads.outputs.key != '' && steps.downloads.outputs.key != steps.earlier.outputs.cache-matched-key
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/downloads
+          key: ${{ steps.downloads.outputs.key }}
       - name: Keep the results of a failed test
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -106,6 +154,27 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
           retention-days: 7
+  downloads:
+    name: Delete superseded downloads
+    needs:
+      - build
+      - live
+    if: always()
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Check out dispatched revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Keep only the newest downloads of each kind
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: make -C fork-maintenance ci-downloads-clean
   release:
     name: Publish
     needs:

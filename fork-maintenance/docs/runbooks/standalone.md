@@ -74,6 +74,29 @@ moves all Python packages at once. Do both at every upstream refresh and before
 every release, then run all checks. Hold a package back only when its new
 version provably breaks Xpra.
 
+### Downloads which GitHub keeps between the runs
+
+The release and the CI of `develop` keep what they download in the cache of
+GitHub Actions: packages of APT, files of `uv.lock`, pinned archives and base
+images. `tools/downloads.py` describes the directory. A release must not trust a
+cache, so the name of a file is its SHA-256, and it is compared before every use
+with a hash which does not come from the cache: from the signed package lists,
+which are always downloaded, from `uv.lock`, or from `distros.toml`. A file with
+another content is downloaded again.
+
+| Cache | Used by |
+|---|---|
+| `downloads-<distribution>-<architecture>-<hash>` | one build of the release with its checks; the CI of `develop` shares the one of `ubuntu-26.04-amd64` |
+| `downloads-live-arm64-<hash>` | the live tests of the release, which need both distributions |
+
+The last part of the key is the hash of all names in the directory, so a new
+cache is saved only when something was added or dropped, also after a failed job.
+A successful job drops what nobody has used for 14 days. A job of its own then deletes all but the newest
+cache of each kind; only this job may delete caches. Outside of GitHub nothing is
+kept, unless `XPRA_DOWNLOADS` names a directory; that needs `skopeo`.
+
+`apt-get update` and the installation of `uv` itself still need the network.
+
 ## Run Xpra on this computer
 
 ```bash
