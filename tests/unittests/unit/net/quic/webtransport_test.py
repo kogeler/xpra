@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 try:
-    from aioquic.h3.events import DataReceived, WebTransportStreamDataReceived
+    from aioquic.h3.events import DataReceived, HeadersReceived, WebTransportStreamDataReceived
     from xpra.net.quic.webtransport import ServerWebTransportConnection
     HAVE_AIOQUIC = True
 except ImportError:
@@ -37,6 +37,13 @@ class WebTransportTest(unittest.TestCase):
 
     def received(self) -> list[bytes]:
         return [self.conn.read_queue.get_nowait() for _ in range(self.conn.read_queue.qsize())]
+
+    def test_accept_uses_the_stream_of_the_request(self):
+        # ie: a client which has requested a page first, on stream 0
+        conn = ServerWebTransportConnection(self.h3, {"client": ("127.0.0.1", 9999)}, STREAM, MagicMock(), {})
+        conn.http_event_received(HeadersReceived(headers=[], stream_id=STREAM, stream_ended=False))
+        self.h3.send_headers.assert_called_once()
+        self.assertEqual(self.h3.send_headers.call_args.kwargs["stream_id"], STREAM)
 
     def test_xpra_client(self):
         # the packets use the session stream, and only the first chunk has to start with a packet header:
