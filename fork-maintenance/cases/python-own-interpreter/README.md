@@ -62,7 +62,8 @@ interpreter as before, with its full path.
 ## Case-commit and integration ownership
 
 One condition in `xpra/platform/paths.py` and one test in an upstream module.
-No dependency; no other case touches the file.
+No dependency. [`python-isolated-helpers`](../python-isolated-helpers/README.md) builds on it: it adds the
+option `-I` to the command.
 
 ## Commit scope and non-goals
 

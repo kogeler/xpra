@@ -359,7 +359,12 @@ Only these case commits exist, in this stack order:
 33. `disconnect-after-write-error`;
 34. `ui-wakeup-timer-race`;
 35. `libyuv-i8mm-colours`;
-36. `disconnect-before-server-exit`.
+36. `disconnect-before-server-exit`;
+37. `quic-webtransport-stream`;
+38. `quic-connection-end`;
+39. `quic-keepalive`;
+40. `quic-unsent-updates`;
+41. `python-isolated-helpers`.
 
 ## Stack contract
 

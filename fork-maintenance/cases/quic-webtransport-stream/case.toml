@@ -1,0 +1,20 @@
+schema = 3
+slug = "quic-webtransport-stream"
+kind = "production"
+title = "Answer WebTransport requests on their own stream"
+dependencies = []
+
+[upstream]
+promotion = "allowed"
+
+[tests]
+list = [
+  "unit.net.quic.listener_test",
+  "unit.net.quic.datagram_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = []

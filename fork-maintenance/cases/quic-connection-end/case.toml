@@ -1,0 +1,20 @@
+schema = 3
+slug = "quic-connection-end"
+kind = "production"
+title = "End the sessions of a QUIC connection with it"
+dependencies = []
+
+[upstream]
+promotion = "allowed"
+
+[tests]
+list = [
+  "unit.net.quic.protocol_test",
+  "unit.net.quic.listener_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = []
