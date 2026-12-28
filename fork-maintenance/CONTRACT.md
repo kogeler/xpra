@@ -1713,9 +1713,10 @@ are outside this disposal scope.
 Every task is a session whose lowercase ID prefixes its `RUN` and `IMAGE_RUN`
 names. During the session any output may accumulate below
 `.artifacts/fork-maintenance/`; its ledger, notes and scratch live in
-`work/<session>/`. A finished session is closed before any control commit of
-its results and before the final handoff; a paused, unfinished one keeps its
-state. Case commits made during the session are case storage, not results.
+`work/<session>/`. A finished session is closed before the final
+handoff, but after a push or a release link the operator waits for; a paused,
+unfinished one keeps its state. Commits made during the session stay on
+`develop`.
 
 `knowledge/` holds only `INDEX.md` and `sessions/<session>.md`. A record is an
 owned, singly-linked UTF-8 Markdown file of at most 16 KiB with a `# ` title,
