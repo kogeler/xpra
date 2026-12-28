@@ -145,9 +145,24 @@ here, and the release runs all without a GPU on every file.
 | `packages` | the required APT packages are enough for a session; every optional one is missed without it and works with it |
 | `left-out` | login modules which are not included answer with an error, not a crash |
 | `ssh`, `quic`, `quic-opengl` | window, input, detach, attach again, stop without leftovers, clean environment of the application |
+| `quic-webtransport` | every request on a QUIC connection is answered, and each session ends alone; a client with `wt://` |
+| `quic-end` | without pings, each side learns that the other one is gone |
+| `quic-idle` | a key arrives after a minute of silence |
+| `quic-slow-link` | with default options, a session survives an application which draws more than the link carries |
 | `quic-memory` | the memory of the server does not grow |
 | `unit` | the unit tests of the cases and of QUIC, with the same Python and packages |
 | `hardware-x11`, `hardware-wayland` | H.264 on the GPU on both sides; skipped without a render node |
+
+`CASE=<slug>` runs only the unit tests of one case, on the upstream source with that
+case and its dependencies; `PATCH_MODE=tests-only` leaves out what the case changes in the product:
+
+```bash
+make -C fork-maintenance standalone-check BUILD=mybuild-ubuntu RUN=mycase-clean CASE=quic-keepalive PATCH_MODE=tests-only
+```
+
+This is the clean control for the QUIC modules, which the [upstream tests](upstream-tests.md) skip
+because their container has an older aioquic than Xpra accepts. The compiled
+modules are those of the build, so a case which changes them is refused.
 
 The result directory holds the logs, pictures and `report.json`. A failure is
 never explained away: fix the product through a case, or the check when it is

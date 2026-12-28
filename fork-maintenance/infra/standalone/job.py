@@ -646,6 +646,26 @@ def unit_modules(architecture: str) -> list[str]:
     return sorted(modules - without)
 
 
+def case_source(slug: str, mode: str) -> tuple[dict[str, str], list[str]]:
+    """The upstream source with one case and its dependencies, or only with their tests; and the unit tests of the case.
+
+    The container of the upstream tests has an aioquic which Xpra refuses, and skips the tests of QUIC.
+    """
+    if mode not in ("tests-only", "patched"):
+        raise JobError("PATCH_MODE must be tests-only or patched")
+    selection = contrib.selection_module()
+    source = selection.open_source(MAINTENANCE_ROOT)
+    chosen = selection.load_selection(source, f"cases/{slug}")
+    base = tree = source.develop.base
+    for case in chosen.cases:
+        tree = selection.case_tree_alone(PROJECT_ROOT, tree, case.commit, case.slug)
+    changed = git("diff", "--name-only", base, tree).splitlines()
+    if compiled := [path for path in changed if path.startswith("xpra/") and not path.endswith(".py")]:
+        raise JobError(f"a build has the compiled modules of its own source, {slug} changes {compiled}")
+    return ({"case": slug, "mode": mode, "product": tree if mode == "patched" else base, "tests": tree},
+            [name for name in chosen.tests if name.startswith("unit.")])
+
+
 def check_images(build: dict[str, Any], installed: str, context: Path, scenarios: list[str]) -> dict[str, str]:
     """Clean systems with the documented packages, for both roles, and the one for the unit tests."""
     config, distro, architecture = load_config(), build["distro"], build["architecture"]
@@ -710,7 +730,7 @@ def check_worker(args: argparse.Namespace) -> int:
         if name.startswith("hardware") and not Path("/dev/dri/renderD128").exists():
             return name, {"state": "skipped", "reason": "this host has no render node", "checks": []}
         lab = labs.Lab(args.name, name, payload["build"], build_directory / payload["build"]["executable"], output / name, images,
-                       modules, runtime_entries(architecture), without)
+                       modules, runtime_entries(architecture), without, record["check"]["source"])
         begun = time.monotonic()
         try:
             scenarios.SCENARIOS[name](lab)
@@ -742,13 +762,17 @@ def check(args: argparse.Namespace) -> int:
 
     payload, _directory = load_build(args.build)
     require_architecture(payload["build"])
-    names = args.only.split(",") if args.only else list(scenarios.SCENARIOS)
+    source, modules, only = {}, unit_modules(payload["build"]["architecture"]), args.only
+    if args.case:
+        source, modules = case_source(args.case, args.mode)
+        only = "unit"
+    names = only.split(",") if only else list(scenarios.SCENARIOS)
     if unknown := set(names) - set(scenarios.SCENARIOS):
         raise JobError(f"unknown scenarios {sorted(unknown)}; there are {', '.join(scenarios.SCENARIOS)}")
     launch(args.name, {
         "kind": "check",
         "check": {"build": args.build, "distro": payload["build"]["distro"], "scenarios": names,
-                  "complete": set(names) == set(scenarios.SCENARIOS), "unit_modules": unit_modules(payload["build"]["architecture"])},
+                  "complete": set(names) == set(scenarios.SCENARIOS), "unit_modules": modules, "source": source},
     }, [sys.executable, str(RUNNER_ROOT / "job.py"), "check-worker", args.name])
     return 0
 
@@ -823,6 +847,8 @@ def parser() -> argparse.ArgumentParser:
     begin_check.add_argument("name")
     begin_check.add_argument("--build", required=True)
     begin_check.add_argument("--only", default="", help="comma separated scenarios, for development")
+    begin_check.add_argument("--case", default="", help="only the unit tests of this case, on the upstream source")
+    begin_check.add_argument("--mode", default="patched", help="tests-only leaves out what the case changes in the product")
     begin_check.set_defaults(handler=check)
     commands.add_parser("document").set_defaults(handler=document)
     live = commands.add_parser("live-input")

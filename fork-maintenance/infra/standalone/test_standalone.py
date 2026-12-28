@@ -24,6 +24,7 @@ import unittest
 import zipfile
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import job
@@ -160,6 +161,32 @@ class ConfigTest(unittest.TestCase):
         self.assertFalse(job.product_path("AGENTS.md"))
         self.assertTrue(job.product_path("xpra/__init__.py"))
         self.assertTrue(job.product_path(".github-other"))
+
+
+class CaseSourceTest(unittest.TestCase):
+    """The unit tests of one case run on the upstream source, with or without what the case changes in the product."""
+
+    def source(self, mode: str, changed: str = "xpra/a.py\ntests/unittests/unit/a_test.py"):
+        selection = SimpleNamespace(
+            open_source=lambda _root: SimpleNamespace(develop=SimpleNamespace(base="upstream")),
+            load_selection=lambda _source, _name: SimpleNamespace(
+                cases=[SimpleNamespace(slug=slug, commit=slug) for slug in ("needed", "asked")], tests=("unit.a_test", "focused", "full")),
+            case_tree_alone=lambda _repo, tree, commit, _slug: f"{tree}+{commit}")
+        with patch.object(job.contrib, "selection_module", return_value=selection), patch.object(job, "git", return_value=changed) as git:
+            result = job.case_source("asked", mode)
+        git.assert_called_once_with("diff", "--name-only", "upstream", "upstream+needed+asked")
+        return result
+
+    def test_both_modes_have_the_tests(self) -> None:
+        for mode, product in (("tests-only", "upstream"), ("patched", "upstream+needed+asked")):
+            self.assertEqual(self.source(mode), (
+                {"case": "asked", "mode": mode, "product": product, "tests": "upstream+needed+asked"}, ["unit.a_test"]))
+
+    def test_what_cannot_be_tested_is_refused(self) -> None:
+        with self.assertRaisesRegex(job.JobError, r"asked changes \['xpra/b.pyx'\]"):
+            self.source("patched", "xpra/b.pyx\nxpra/a.py")
+        with self.assertRaisesRegex(job.JobError, "PATCH_MODE"):
+            job.case_source("asked", "clean")
 
 
 class ResultTest(unittest.TestCase):
