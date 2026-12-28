@@ -52,6 +52,12 @@ def clients(server: Machine) -> str:
     return server.sh(f"timeout 5 xpra info {DISPLAY} {' '.join(SOCKETS)} 2>/dev/null | sed -n 's/^clients=//p'", check=False)
 
 
+def shows(client: Machine, colour: tuple[int, int, int]) -> bool:
+    """Near the colour, because the picture may have been compressed."""
+    pixel = [int(value) for value in middle_pixel(client).split()]
+    return len(pixel) == 3 and all(abs(a - b) <= 8 for a, b in zip(pixel, colour, strict=True))
+
+
 def slow(server: Machine, rate: str) -> None:
     server.sh(f"tc qdisc add dev eth0 root tbf rate {rate} burst 64k latency 200ms", root=True)
 
@@ -157,16 +163,10 @@ def slow_link(lab: Lab) -> None:
         return
     server.sh("pkill -USR1 -x check-flood")
 
-    def last_picture() -> str:
-        """Near the colour, because the picture may have been compressed."""
-        pixel = [int(value) for value in middle_pixel(client).split()]
-        if len(pixel) == 3 and all(abs(a - b) <= 8 for a, b in zip(pixel, (0x20, 0xa0, 0x40), strict=True)):
-            return f"after {time.monotonic() - stopped:.0f} s"
-        return ""
-
     stopped = time.monotonic()
     # one lossless picture of the noise takes this link 9 s; without a limit for the queue it took 35 s and more
-    lab.attempt("the client shows the last picture", last_picture, 25)
+    lab.attempt("the client shows the last picture",
+                lambda: shows(client, (0x20, 0xa0, 0x40)) and f"after {time.monotonic() - stopped:.0f} s", 25)
     for machine, name in ((server, "server.log"), (client, "client1.log")):
         found = traceback_in(machine.log(name))
         lab.report(f"{name}: no traceback", not found, found)
