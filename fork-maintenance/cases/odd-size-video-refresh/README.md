@@ -21,7 +21,7 @@ One picture of the whole window, encoded without loss, is sent in the middle of 
 video, 0.5 to 0.9 seconds after its start. It has more data than the video frames
 around it, and it takes the time of one of them.
 
-It was caught by the live profile `live-debian-server`, an OpenGL program in a window
+It was caught by the live gate `live-debian-server-wayland-opengl-h264-hardware`, an OpenGL program in a window
 of 796x1175 pixels: `timed out waiting for stable hardware H.264 phase baseline`,
 because the saved updates had a WebP picture between the frames 15 and 16, 17 and 18,
 or 19 and 20 of one H.264 stream. Three of six runs failed. Whether it happens depends on
@@ -77,8 +77,8 @@ video region.
 
 ## Durable live or package boundary
 
-`live-debian-server` and `live-xpra-opengl-hardware`: the windows are 1175 and 1173
-pixels high, and the stream must have no other picture after its first frame.
+`live-debian-server-wayland-opengl-h264-hardware` and `live-wayland-opengl-h264-hardware`:
+the windows are 1175 and 1173 pixels high, and the stream must have no other picture after its first frame.
 
 ## Invariants not to simplify
 

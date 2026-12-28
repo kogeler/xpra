@@ -118,17 +118,19 @@ LIVE_PROFILE_REQUIRED_GATES = {
         "default",
     ): "live-wayland-programs",
 }
-# These have the server on Debian 13 and the client on Ubuntu 26.04, all others the other way round.
-EXCHANGED_GATES = {
-    "live-debian-server": ("opengl", "application-exit", "h264", "adaptive-alpha", "default"),
-    "live-debian-server-programs": ("programs", "application-exit", "rgb", "strict", "default"),
-}
+
+
+def exchanged_gate(gate: str) -> str:
+    """The same test with the server on Debian 13 and the client on Ubuntu 26.04; the ordinary one is the other way round."""
+    return f"live-debian-server-{gate.removeprefix('live-')}"
+
+
+# Every test has both directions, so a new profile gets the second one by itself.
+EXCHANGED_GATES = {exchanged_gate(gate): profile for profile, gate in LIVE_PROFILE_REQUIRED_GATES.items()}
 # Everything which can run on a computer without a GPU: that needs only H.264.
 WITHOUT_GPU_GATES = {
-    gate: profile for profile, gate in sorted(
-        (*((profile, gate) for profile, gate in LIVE_PROFILE_REQUIRED_GATES.items()),
-         *((profile, gate) for gate, profile in EXCHANGED_GATES.items())),
-    ) if profile[2] != "h264"
+    direction: profile for profile, gate in sorted(LIVE_PROFILE_REQUIRED_GATES.items()) if profile[2] != "h264"
+    for direction in (gate, exchanged_gate(gate))
 }
 DEFAULT_NETWORK_PROFILE = load_network_profiles()[0]
 NETWORK_PROFILES = network_profile_names()

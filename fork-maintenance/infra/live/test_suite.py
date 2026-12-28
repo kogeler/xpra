@@ -66,25 +66,63 @@ class LiveSuiteTest(unittest.TestCase):
             )),
         ):
             result = suite.check("suite-control")
-            self.assertEqual(peer_logs.call_count, 11)
+            self.assertEqual(peer_logs.call_count, 20)
             return result
 
-    def test_exact_eleven_profiles_and_both_former_case_gates(self):
+    def test_every_profile_has_exactly_two_directions(self):
         members = suite.members("suite-control")
-        self.assertEqual(len(members), 11)
-        self.assertEqual(len({run for run, _profile in members}), 11)
-        self.assertEqual(members[0][1][0], "clipboard")
-        self.assertEqual(members[1][1][0], "subsurface")
+        self.assertEqual(len(members), 20)
+        self.assertEqual(len({run for run, _profile in members}), 20)
+        self.assertEqual([members[index][1][0] for index in (0, 2)], ["clipboard", "subsurface"])
+        # the pairs stay together, the ordinary direction first:
+        gates = [suite.gate(run, profile) for run, profile in members]
+        for (ordinary, profile), (other, same), first, second in zip(
+                members[::2], members[1::2], gates[::2], gates[1::2], strict=True):
+            self.assertEqual(profile, same)
+            self.assertEqual((suite.exchanged(ordinary), suite.exchanged(other)), (False, True))
+            self.assertEqual(second, "live-debian-server-" + first.removeprefix("live-"))
+        self.assertEqual({profile for _run, profile in members}, set(suite.LIVE_PROFILE_REQUIRED_GATES))
+        self.assertEqual([run.removeprefix("suite-control-") for run, _profile in members], gates)
         report = self.check(self.records())
         self.assertEqual(report["result"], "passed")
         self.assertEqual(set(report["reports"]), {run for run, _ in members})
         self.assertRegex(report["log_audit_sha256"], r"^[0-9a-f]{64}$")
 
-    def test_the_exchanged_member_needs_the_same_two_executables(self):
-        name = f"suite-control-{suite.EXCHANGED_GATE}"
+    def test_the_exchanged_members_need_the_same_two_executables(self):
+        for name in (f"suite-control-{gate}" for gate in ("live-debian-server-rgb", "live-rgb")):
+            with self.subTest(name=name):
+                self.wrong_executables(name)
+        records = self.records()
+        for run, record in records.items():
+            if suite.exchanged(run):  # all of them agree, but on another executable
+                record["input_provenance"]["packages"]["server"].update(archive_sha256="0" * 64)
+        with self.assertRaisesRegex(suite.job.JobError, "did not exchange"):
+            self.check(records)
+
+    def test_each_direction_has_one_context_and_one_pair_of_images(self):
+        for gate in ("live-rgb", "live-debian-server-rgb"):
+            for change in (
+                lambda record: record.update(runtime_images=("sha256:" + "0" * 64, record["runtime_images"][1])),
+                lambda record: record["input_provenance"].update(server_context_sha256="0" * 64),
+            ):
+                records = self.records()
+                change(records[f"suite-control-{gate}"])
+                with self.subTest(gate=gate), self.assertRaisesRegex(suite.job.JobError, "of one direction"):
+                    self.check(records)
+
+    def test_every_member_with_zed_has_the_same_one(self):
+        names = [run for run, profile in suite.members("suite-control") if profile[0] == "zed"]
+        self.assertEqual(len(names), 4)
+        for name in names:
+            records = self.records()
+            records[name]["input_provenance"]["zed_binary_sha256"] = "0" * 64
+            with self.subTest(name=name), self.assertRaisesRegex(suite.job.JobError, "Zed payload changed"):
+                self.check(records)
+
+    def wrong_executables(self, name):
         for change in (
             lambda packages: packages["server"].update(archive_sha256="0" * 64),
-            lambda packages: packages["server"].update(distro="ubuntu-26.04"),
+            lambda packages: packages["server"].update(distro=packages["client"]["distro"]),
             lambda packages: packages.update(server=packages["client"], client=packages["server"]),
         ):
             records = self.records()
@@ -116,7 +154,7 @@ class LiveSuiteTest(unittest.TestCase):
     def test_unexplained_diagnostics_of_any_member_cannot_accept_suite(self):
         with self.assertRaisesRegex(suite.job.JobError, "unexplained diagnostics") as caught:
             self.check(self.records(), diagnostics=("default/server.stderr:7: Error: lost",))
-        self.assertEqual(str(caught.exception).count("default/server.stderr:7: Error: lost"), 11)
+        self.assertEqual(str(caught.exception).count("default/server.stderr:7: Error: lost"), 20)
 
     def test_mixed_candidate_context_hardware_and_application_payload_fail(self):
         for field in (
@@ -149,11 +187,11 @@ class LiveSuiteTest(unittest.TestCase):
                 patch.object(suite.job, "RESULT_ROOT", Path(raw) / "results"),
                 patch.object(suite.subprocess, "run", side_effect=lambda argv, **kw: commands.append(argv) or Mock(returncode=0)),
             ):
-                args = Namespace(run="fresh-suite", network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None, zed_directory=None, from_gate=None)
+                args = Namespace(run="fresh-suite", network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None, zed_directory=None, reserved=(), from_gate=None)
                 self.assertEqual(suite.run_all(args), 0)
-                self.assertEqual(validate.call_count, 11)
-                self.assertEqual(audit.call_count, 11)
-            self.assertEqual(len(commands), 33)
+                self.assertEqual(validate.call_count, 20)
+                self.assertEqual(audit.call_count, 20)
+            self.assertEqual(len(commands), 60)
             for start, wait, remove in zip(commands[::3], commands[1::3], commands[2::3], strict=True):
                 self.assertIn("STACK=develop", start)
                 self.assertIn("CASE=", start)
@@ -170,14 +208,20 @@ class LiveSuiteTest(unittest.TestCase):
             patch.object(suite.job, "RESULT_ROOT", Path(raw) / "results"),
             patch.object(suite.subprocess, "run", return_value=Mock(returncode=23)) as run,
         ):
-            args = Namespace(run="failed-suite", network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None, zed_directory=None, from_gate=None)
+            args = Namespace(run="failed-suite", network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None, zed_directory=None, reserved=(), from_gate=None)
             self.assertEqual(suite.run_all(args), 23)
             self.assertEqual(run.call_count, 1)
             check.assert_not_called()
 
+    def test_a_suite_continues_from_any_gate(self):
+        members = suite.members("any")
+        for index, (run, profile) in enumerate(members):
+            self.assertEqual(suite.continuation("any", suite.gate(run, profile)), members[index:])
+
     def test_continuation_runs_from_the_failed_gate_and_is_never_acceptance(self):
         members = suite.members("continued-suite")
-        gate = suite.LIVE_PROFILE_REQUIRED_GATES[members[6][1]]
+        gate = suite.gate(*members[15])
+        self.assertTrue(gate.startswith("live-debian-server-"))
         with (
             tempfile.TemporaryDirectory() as raw,
             patch.object(suite, "current_inputs", return_value=("source", "queue", "harness")),
@@ -190,10 +234,10 @@ class LiveSuiteTest(unittest.TestCase):
             patch.object(suite.subprocess, "run", return_value=Mock(returncode=0)) as run,
         ):
             args = Namespace(run="continued-suite", network_profile=suite.DEFAULT_NETWORK_PROFILE,
-                             render_node=None, zed_directory=None, from_gate=gate)
+                             render_node=None, zed_directory=None, reserved=(), from_gate=gate)
             self.assertEqual(suite.run_all(args), 0)
             started = [call.args[0] for call in run.call_args_list[::3]]
-            self.assertEqual([f"RUN={name}" for name, _profile in members[6:]],
+            self.assertEqual([f"RUN={name}" for name, _profile in members[15:]],
                              [next(value for value in argv if value.startswith("RUN=")) for argv in started])
             self.assertEqual(validate.call_count, 5)
             check.assert_not_called()
@@ -206,19 +250,41 @@ class LiveSuiteTest(unittest.TestCase):
             with self.assertRaisesRegex(suite.job.JobError, "unknown live suite gate"):
                 suite.run_all(args)
 
+    def test_every_target_of_make_has_the_other_direction(self):
+        def targets(prefix, *names):
+            output = suite.subprocess.run(
+                ["make", "--no-print-directory", "-n", "-C", str(suite.job.MAINTENANCE_ROOT), "CASE=", "STACK=develop", "RUN=dry",
+                 "STANDALONE_SERVER_RUN=ubuntu", "STANDALONE_CLIENT_RUN=debian", *(prefix + name for name in names)],
+                check=True, capture_output=True, text=True).stdout.replace("\\\n", " ")
+            starts = [dict(word.split("=", 1) for word in line.split() if "=" in word)
+                      for line in output.splitlines() if " live-start " in line]
+            return output, {tuple(start[key] for key in ("APPLICATION", "LIFECYCLE", "ENCODING", "H264_CLIENT_POLICY", "ALPHA_SCENARIOS"))
+                            for start in starts}
+
+        names = ("rgb", "h264", "xpra-detach", "xpra-transport-loss", "xpra-hardware", "xpra-opengl-hardware",
+                 "wayland-keyboard", "x11-clipboard", "wayland-subsurface", "wayland-programs")
+        ordinary, profiles = targets("live-", *names)
+        self.assertNotIn("STANDALONE_SERVER_RUN", ordinary)
+        self.assertEqual(profiles, set(suite.LIVE_PROFILE_REQUIRED_GATES))
+        output, exchanged = targets("live-debian-server-", *names)
+        self.assertEqual(exchanged, profiles)
+        self.assertEqual(output.count('STANDALONE_SERVER_RUN="debian" STANDALONE_CLIENT_RUN="ubuntu"'), len(names))
+
     def test_the_gates_without_a_gpu(self):
         gates = set(suite.WITHOUT_GPU_GATES)
         # everything but H.264, which is encoded and decoded on the GPU:
         self.assertEqual(gates, {
             "live-rgb", "live-xpra-detach", "live-xpra-transport-loss", "live-wayland-keyboard", "live-x11-clipboard",
-            "live-wayland-subsurface", "live-wayland-programs", "live-debian-server-programs"})
+            "live-wayland-subsurface", "live-wayland-programs",
+            "live-debian-server-rgb", "live-debian-server-xpra-detach", "live-debian-server-xpra-transport-loss",
+            "live-debian-server-wayland-keyboard", "live-debian-server-x11-clipboard",
+            "live-debian-server-wayland-subsurface", "live-debian-server-wayland-programs"})
         self.assertEqual({profile[2] for gate, profile in (
             *((gate, profile) for profile, gate in suite.LIVE_PROFILE_REQUIRED_GATES.items()), *suite.EXCHANGED_GATES.items(),
         ) if gate not in gates}, {"h264"})
         self.assertEqual([run for run, _profile in suite.without_gpu_members("one", "live-rgb")], ["one-live-rgb"])
-        self.assertEqual([run for run, _profile in suite.without_gpu_members("all") if suite.exchanged(run)],
-                         ["all-live-debian-server-programs"])
-        for gate in ("live-h264", "live-debian-server", "other"):
+        self.assertEqual([suite.exchanged(run) for run, _profile in suite.without_gpu_members("all")], [False, True] * 7)
+        for gate in ("live-h264", "live-debian-server-h264", "live-debian-server", "other"):
             with self.subTest(gate=gate), self.assertRaisesRegex(suite.job.JobError, "does not run without a GPU"):
                 suite.without_gpu_members("one", gate)
 
@@ -242,7 +308,7 @@ class LiveSuiteTest(unittest.TestCase):
             return Mock(returncode=0)
 
         args = Namespace(run="no-gpu", gate=gate, network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None,
-                         zed_directory=None, from_gate=None)
+                         zed_directory=None, reserved=(), from_gate=None)
         with (
             tempfile.TemporaryDirectory() as raw,
             patch.object(suite, "current_inputs", return_value=("a" * 40, "b" * 64, "c" * 64)),
@@ -299,7 +365,7 @@ class LiveSuiteTest(unittest.TestCase):
             patch.object(suite.subprocess, "run", return_value=Mock(returncode=0)) as run,
         ):
             args = Namespace(run="warning-suite", network_profile=suite.DEFAULT_NETWORK_PROFILE,
-                             render_node=None, zed_directory=None, from_gate=None)
+                             render_node=None, zed_directory=None, reserved=(), from_gate=None)
             with self.assertRaisesRegex(suite.job.JobError, "peer warning"):
                 suite.run_all(args)
             self.assertEqual(run.call_count, 3)

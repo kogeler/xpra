@@ -53,6 +53,7 @@ try:
 finally:
     sys.path.pop(0)
 job.live_run = live_run
+workspace = job.workspace
 
 
 JOB_ID = "12345678-1234-4abc-8def-123456789abc"
@@ -1526,7 +1527,7 @@ class LiveJobTest(unittest.TestCase):
                                 "io.xpra.fork-maintenance.context": provenance[
                                     "client_context_sha256"
                                 ],
-                                "io.xpra.fork-maintenance.owner": "live",
+                                **workspace.labels("live"),
                                 "io.xpra.fork-maintenance.role": "client-image",
                                 "io.xpra.fork-maintenance.source": provenance["source_commit"],
                             },
@@ -1542,7 +1543,7 @@ class LiveJobTest(unittest.TestCase):
                                 "io.xpra.fork-maintenance.context": provenance[
                                     "server_context_sha256"
                                 ],
-                                "io.xpra.fork-maintenance.owner": "live",
+                                **workspace.labels("live"),
                                 "io.xpra.fork-maintenance.role": "server-image",
                                 "io.xpra.fork-maintenance.source": provenance["source_commit"],
                             },
@@ -1653,6 +1654,7 @@ class LiveJobTest(unittest.TestCase):
             run="hardware-profile",
             selection="stacks/develop",
             zed_directory=None,
+            cpus=None,
         )
         captured: list[dict[str, object]] = []
         captured_prelaunch: list[dict[str, object]] = []
@@ -1805,6 +1807,7 @@ class LiveJobTest(unittest.TestCase):
                 run=f"frozen-admission-{suffix}",
                 selection=selection_name,
                 zed_directory=None,
+                cpus=None,
             )
             provenance = self.record(args.run)["input_provenance"]
             provenance["path"] = str(job.RESULT_ROOT / args.run / "inputs")
@@ -1863,6 +1866,7 @@ class LiveJobTest(unittest.TestCase):
             run="retained-main-launch",
             selection="stacks/develop",
             zed_directory=None,
+            cpus=None,
         )
         provenance = self.record(args.run)["input_provenance"]
         provenance["path"] = str(job.RESULT_ROOT / args.run / "inputs")
@@ -1933,6 +1937,7 @@ class LiveJobTest(unittest.TestCase):
             run="clean-selection",
             selection=None,
             zed_directory=None,
+            cpus=None,
         )
         with self.assertRaisesRegex(job.JobError, "requires one non-empty"):
             job.start(args)
@@ -1949,6 +1954,7 @@ class LiveJobTest(unittest.TestCase):
             run="clipboard-selection",
             selection="",
             zed_directory=None,
+            cpus=None,
         )
         for selection in (
             "cases/x11-clipboard-incr-size",
@@ -2009,6 +2015,7 @@ class LiveJobTest(unittest.TestCase):
                 run=f"undeclared-{application}-gate",
                 selection=selection,
                 zed_directory=None,
+                cpus=None,
             )
             with (
                 self.subTest(application=application),
@@ -2029,7 +2036,7 @@ class LiveJobTest(unittest.TestCase):
             self.assertFalse(job.freeze_prelaunch_path(args.run).exists())
 
     def test_start_holds_the_lifecycle_lock_through_owner_publication(self) -> None:
-        args = Namespace(run="locked-start")
+        args = Namespace(run="locked-start", cpus=None)
         events: list[str] = []
 
         @contextmanager
@@ -2041,7 +2048,8 @@ class LiveJobTest(unittest.TestCase):
             finally:
                 events.append("lock-exit")
 
-        def start_locked(received: Namespace, run: str) -> int:
+        def start_locked(received: Namespace, run: str, reserved: tuple[int, ...]) -> int:
+            self.assertEqual(reserved, ())
             self.assertIs(received, args)
             self.assertEqual(run, args.run)
             events.append("start")
@@ -2064,7 +2072,7 @@ class LiveJobTest(unittest.TestCase):
             image_id = str(index) * 64
             labels = {
                 "io.xpra.fork-maintenance.context": str(index + 2) * 64,
-                "io.xpra.fork-maintenance.owner": "live",
+                **workspace.labels("live"),
                 "io.xpra.fork-maintenance.role": role,
                 "io.xpra.fork-maintenance.source": "a" * 40,
             }
@@ -2574,7 +2582,7 @@ class LiveJobTest(unittest.TestCase):
                     "io.xpra.fork-maintenance.context": provenance[
                         f"{role}_context_sha256"
                     ],
-                    "io.xpra.fork-maintenance.owner": "live",
+                    **workspace.labels("live"),
                     "io.xpra.fork-maintenance.role": f"{role}-image",
                     "io.xpra.fork-maintenance.source": provenance["source_commit"],
                 },
@@ -3952,8 +3960,7 @@ int main(int argc, char **argv) {
             path.write_text("{}\n", encoding="utf-8")
             path.chmod(0o600)
         labels = {
-            "io.xpra.fork-maintenance.owner": "live",
-            "io.xpra.fork-maintenance.run-id": run,
+            **workspace.labels("live", run),
         }
         ids = {
             "container": ["a" * 64],
@@ -3968,7 +3975,8 @@ int main(int argc, char **argv) {
         def remove_command(
             argv: list[str], *, check: bool = True, capture: bool = True
         ) -> subprocess.CompletedProcess[str]:
-            self.assertTrue(check)
+            # the removal of a container is repeated by its own loop
+            self.assertEqual(check, argv[1] != "rm")
             self.assertTrue(capture)
             removals.append(argv)
             if argv[:3] == ["podman", "rm", "--force"]:
@@ -4183,8 +4191,8 @@ int main(int argc, char **argv) {
     def test_remove_rejects_mismatched_object_labels(self) -> None:
         run = "mismatch"
         labels = {
-            "io.xpra.fork-maintenance.owner": "someone-else",
-            "io.xpra.fork-maintenance.run-id": run,
+            "io.xpra.fork-maintenance.stand": "someone-else",
+            "io.xpra.fork-maintenance.run-name": run,
         }
         with (
             patch.object(
@@ -4195,8 +4203,7 @@ int main(int argc, char **argv) {
                         "id": "a" * 64,
                         "kind": "container",
                         "labels": {
-                            "io.xpra.fork-maintenance.owner": "live",
-                            "io.xpra.fork-maintenance.run-id": run,
+                            **workspace.labels("live", run),
                         },
                         "name": "container",
                     }
@@ -4320,8 +4327,7 @@ int main(int argc, char **argv) {
 
     def test_network_labels_accept_lowercase_podman_field(self) -> None:
         labels = {
-            "io.xpra.fork-maintenance.owner": "live",
-            "io.xpra.fork-maintenance.run-id": "lowercase-labels",
+            **workspace.labels("live", "lowercase-labels"),
         }
         argv = ["podman", "network", "inspect", "network-id"]
         with patch.object(
@@ -4338,8 +4344,8 @@ int main(int argc, char **argv) {
         argv = ["podman", "network", "inspect", "network-id"]
         payload = [
             {
-                "Labels": {"io.xpra.fork-maintenance.owner": "live"},
-                "labels": {"io.xpra.fork-maintenance.owner": "someone-else"},
+                "Labels": {"io.xpra.fork-maintenance.stand": "live"},
+                "labels": {"io.xpra.fork-maintenance.stand": "someone-else"},
             }
         ]
         with (
@@ -4709,7 +4715,7 @@ class LiveRunnerCleanupTest(unittest.TestCase):
     def test_image_inspection_accepts_only_exact_maintenance_provenance(self) -> None:
         expected = {
             "io.xpra.fork-maintenance.context": "1" * 64,
-            "io.xpra.fork-maintenance.owner": "live",
+            **workspace.labels("live"),
             "io.xpra.fork-maintenance.role": "server-image",
             "io.xpra.fork-maintenance.source": "2" * 40,
         }
@@ -5864,8 +5870,7 @@ class LiveRunnerCleanupTest(unittest.TestCase):
 
     def test_network_labels_accept_lowercase_podman_field(self) -> None:
         labels = {
-            "io.xpra.fork-maintenance.owner": "live",
-            "io.xpra.fork-maintenance.run-id": "lowercase-labels",
+            **workspace.labels("live", "lowercase-labels"),
         }
         argv = ["podman", "network", "inspect", "network-id"]
         with patch.object(
@@ -5885,8 +5890,8 @@ class LiveRunnerCleanupTest(unittest.TestCase):
         argv = ["podman", "network", "inspect", "network-id"]
         payload = [
             {
-                "Labels": {"io.xpra.fork-maintenance.owner": "live"},
-                "labels": {"io.xpra.fork-maintenance.owner": "someone-else"},
+                "Labels": {"io.xpra.fork-maintenance.stand": "live"},
+                "labels": {"io.xpra.fork-maintenance.stand": "someone-else"},
             }
         ]
         with (
@@ -5903,8 +5908,7 @@ class LiveRunnerCleanupTest(unittest.TestCase):
         name = "container-name"
         object_id = "a" * 64
         labels = {
-            "io.xpra.fork-maintenance.owner": "live",
-            "io.xpra.fork-maintenance.run-id": "cleanup-run",
+            **workspace.labels("live", "cleanup-run"),
         }
 
         def podman_command(
@@ -5940,8 +5944,7 @@ class LiveRunnerCleanupTest(unittest.TestCase):
         name = "container-name"
         object_id = "a" * 64
         labels = {
-            "io.xpra.fork-maintenance.owner": "live",
-            "io.xpra.fork-maintenance.run-id": "cleanup-run",
+            **workspace.labels("live", "cleanup-run"),
         }
 
         def podman_command(
@@ -5967,13 +5970,13 @@ class LiveRunnerCleanupTest(unittest.TestCase):
 
 
 class LiveSourceTest(unittest.TestCase):
-    def test_freezes_the_source_boundary_embedded_in_develop_without_network(self) -> None:
+    def test_freezes_the_source_boundary_embedded_in_the_branch_without_network(self) -> None:
         commit = "1" * 40
         head = "2" * 40
         source_tip = "3" * 40
         responses = {
             ("rev-parse", "--is-inside-work-tree"): "true",
-            ("branch", "--show-current"): "develop",
+            ("branch", "--show-current"): "own-work",
             ("for-each-ref", "--format=%(refname)", "refs/heads/master"): "refs/heads/master",
             ("rev-parse", "HEAD"): head,
             ("rev-parse", "refs/heads/master"): source_tip,
@@ -5993,6 +5996,10 @@ class LiveSourceTest(unittest.TestCase):
                 ),
             ):
                 resolved, marker, revision = live_run.resolve_embedded_source()
+                for refused in ("master", ""):
+                    responses["branch", "--show-current"] = refused
+                    with self.assertRaisesRegex(live_run.LabFailure, "not from master or a detached HEAD"):
+                        live_run.resolve_embedded_source()
 
         self.assertEqual(resolved, commit)
         self.assertEqual(marker, "g111111111")
@@ -7932,7 +7939,11 @@ class LiveTransportProfileTest(unittest.TestCase):
 
     def test_interaction_click_goes_through_the_compositor_when_there_is_one(self) -> None:
         for socket_path, expected in (
-            ("/tmp/client-runtime/sway.sock", [["set", "410", "320"], ["press", "button1"], ["release", "button1"]]),
+            ("/tmp/client-runtime/sway.sock", [
+                "xdotool windowactivate --sync 42",
+                *(f"swaymsg -s /tmp/client-runtime/sway.sock seat seat0 cursor {action}"
+                  for action in ("set 410.5 320.5", "press button1", "release button1")),
+            ]),
             (None, None),
         ):
             commands: list[list[str]] = []
@@ -7949,11 +7960,16 @@ class LiveTransportProfileTest(unittest.TestCase):
                     "server", "client", "42", Path("/unused"),
                     close_with_keyboard=False, xpra_wid=1, sway={"sway_socket": socket_path} if socket_path else {},
                 )
+            self.assertEqual(len(commands), 1)
             if expected:
-                self.assertEqual([argv[argv.index("cursor") + 1:] for argv in commands if "cursor" in argv], expected)
-                self.assertFalse([argv for argv in commands if "click" in argv])
+                with tempfile.TemporaryDirectory() as raw:
+                    for name in ("xdotool", "swaymsg"):
+                        (Path(raw) / name).write_text(f'#!/bin/sh\necho {name} "$@"\n', encoding="utf-8")
+                        (Path(raw) / name).chmod(0o700)
+                    output = subprocess.run(commands[0], check=True, capture_output=True, text=True,
+                                            env={"PATH": f"{raw}:/usr/bin:/bin"}).stdout
+                self.assertEqual(output.splitlines(), expected)
             else:
-                self.assertEqual(len(commands), 1)
                 self.assertEqual(commands[0][-4:], ["400", "300", "click", "1"])
 
     def test_escape_goes_through_the_compositor_when_there_is_one(self) -> None:
@@ -8816,12 +8832,14 @@ class LiveTransportProfileTest(unittest.TestCase):
     def test_zed_starts_after_the_client_attaches(self) -> None:
         # Zed redraws only during its startup: the client must be attached to see it
         script = (LIVE_DIRECTORY / "start_zed.sh").read_text(encoding="utf-8")
-        info = " ".join(("xpra info", *live_run.command_cli_options("server", "info")))
+        info = " ".join(('"$xpra" info', *live_run.command_cli_options("server", "info")))
         wait = script.index(f"until {info} ")
         self.assertIn("grep -q '^client\\.0\\.connection\\.active=True$'", script[wait:])
         self.assertLess(script.index('printf \'%s\\n\' "$$" > /artifacts/zed.pid'), wait)
         self.assertLess(wait, script.index("exec env"))
         self.assertIn("exit 1", script[wait:script.index("exec env")])
+        # not by its name: /etc/profile of Debian sets PATH again
+        self.assertIn(f"xpra={live_run.XPRA_EXECUTABLE}\ntest -x", script[:wait])
         # the server records `--start-child-after-connect` twice: never use it
         self.assertNotIn("--start-child-after-connect=", (LIVE_DIRECTORY / "run.py").read_text(encoding="utf-8"))
 
@@ -10129,7 +10147,7 @@ class LiveTransportProfileTest(unittest.TestCase):
                 "wayland_protocol": {
                     "ack_configure": 0,
                     "commits": 0,
-                    "damage_buffer": 0,
+                    "damage": 0,
                 }
             },
             render_node=Path("/dev/dri/renderD128"),

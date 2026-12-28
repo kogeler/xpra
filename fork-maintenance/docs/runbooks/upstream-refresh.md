@@ -77,7 +77,7 @@ the case-commit rewrites defined below.
 
 All other Git operations are performed by the operator or delegated to the
 agent by a separate explicit instruction. Do not fetch, update `master`,
-switch or create branches, add a Git worktree, configure remotes, stash by
+switch or create branches, configure remotes, stash by
 hand, create a control commit, or push as an implicit part of refresh.
 Read-only local inspection is always allowed. Case commits are the storage of
 case work: the agent creates, fixes up, squashes, drops and rebases them itself
@@ -107,7 +107,7 @@ reviews the complete resulting queue before runtime tests.
 It then confirms or revisits those conclusions through every available
 tests-only control, the clean quarantine reassessment, focused/native tests,
 both real standalone builds, all three full upstream legs, and all
-eleven complete-stack live profiles. Every case requires the same detailed
+complete-stack live profiles. Every case requires the same detailed
 correctness and necessity analysis, including cases whose commit replayed
 without conflict and whose diff did not change.
 
@@ -596,7 +596,9 @@ pending fixup commit, active transaction, or unreviewed runtime owner.
 Stay on clean local `develop` in its checkout and use the recorded existing
 local `master`. Neither remote URLs nor cached/live remote equality are
 admission gates. The public target performs no master update or branch switch
-and creates no branch or worktree: it rebases the checkout itself. In a partial
+and creates no branch: it rebases the checkout itself. No other
+[worktree](worktrees.md) may run a test meanwhile, because the refresh moves the
+shared `master`; its branch is rebased onto the new `develop` afterwards. In a partial
 clone it first backfills missing objects credential-free as described in
 [Purpose](#purpose), then rebases without signing:
 
@@ -815,7 +817,7 @@ change to any active case, or a repair to this runbook is not a scope stop.
 Every case is inspected and updated one at a time in the `develop` checkout,
 even while reviewed control-plane results are uncommitted: edit its product
 files, fold them into its case commit, and check it before taking the next
-case. There is no other branch, no worktree and no separate rebuild mode; a
+case. There is no separate rebuild mode; a
 `diverged` case is rebuilt the same way ([below](#rebuild-a-diverged-case)).
 Never add a second commit for a case or leave a fixup unsquashed merely to
 make the next case possible.
@@ -1110,8 +1112,7 @@ instead; never keep an empty case commit.
 A case recorded as `diverged` or as a placeholder during the rebase, or one
 whose review concludes that the replayed implementation no longer fits the new
 source, is rebuilt in the checkout on top of its replayed commit. Do not
-re-apply the old diff with `git apply --reject`, fuzz or a merge, and do not
-use another branch or worktree.
+re-apply the old diff with `git apply --reject`, fuzz or a merge.
 
 Use the old commit (`git show <old-sha>` from the recorded map) only as a
 behavior and regression reference. Implement the entire current candidate in
@@ -1677,7 +1678,7 @@ green.
 
 Before the full live suite, create the development
 environment, inspect the host boundary and prove that the complete stack is
-committed and composes. All eleven scenarios apply that full queue, the diff of
+committed and composes. All scenarios apply that full queue, the diff of
 every case commit in `HEAD`, to both endpoints; `CASE`, partial queues and
 clean endpoints are forbidden.
 
@@ -1691,7 +1692,7 @@ make -C fork-maintenance stack-check STACK=develop
 Do not start a live wrapper if this preflight fails. `doctor` reports optional
 hardware and input-path availability, but a selected live gate which requires
 one of those paths still fails closed when it is unavailable. Reuse this
-verified environment for all eleven complete-stack profiles;
+verified environment for all complete-stack profiles;
 do not recreate it between otherwise unchanged runs.
 
 ### Case-owned real boundaries, complete-stack execution
@@ -1728,9 +1729,9 @@ pass. Only a complete pass without a fix is validated by `live-suite-check`;
 never combine results from different source/queue/harness candidates. Record
 every prefix, failure, classification and fix in the cycle ledger.
 
-### All eleven positive live profiles
+### All positive live profiles
 
-The complete `live-all` pass above is the mandatory eleven-profile matrix. Do not
+The complete `live-all` pass above is the mandatory matrix. Do not
 repeat it as a separate case-selected ladder or count a subset as full coverage.
 Every member must have positive application, transport, hardware, lifecycle and
 owned-cleanup evidence. Missing hardware, application input or environment
@@ -1799,7 +1800,7 @@ The handoff must state:
 - the subsequent clean-control or documented no-test evidence, and how runtime
   results confirmed or changed the earlier manual conclusions;
 - quarantine reassessment and any assignment changes;
-- focused/native, package, full-leg, all eleven complete-stack live
+- focused/native, package, full-leg, all complete-stack live
   run identities/results;
 - any incomplete gate or missing authority;
 - the exact final staged, unstaged, and untracked status and why

@@ -98,14 +98,16 @@ Inspect local state without fetching:
 make -C fork-maintenance repo-status
 ```
 
-Do not initialize a nested checkout. Before a separately requested network
+Do not initialize a nested checkout, and do not clone the repository again: work
+beside another agent happens in a [worktree](worktrees.md), which needs its own
+`dev-venv`. Before a separately requested network
 operation, have the operator prepare any missing remote or resolve an unexpected
 identity. Never add or rewrite a remote to make local inspection or refresh pass.
 
 ## Optional fork-master refresh
 
 The normal case, test, live, CI-reproduction, and publication paths use
-the unique source merge base already embedded in current `develop`. They do not
+the unique source merge base already embedded in the current branch. They do not
 fetch or compare live master refs, and an older fork/local master does not block
 them. The operator alone decides when to move that embedded base and begin a
 new case-adaptation cycle; only that explicit decision activates the refresh

@@ -52,11 +52,17 @@ def check(environment: Path = ENVIRONMENT, project: Path = PROJECT) -> None:
                                 "run: make -C fork-maintenance dev-venv")
 
 
+def make_private(directory: Path) -> None:
+    """This can be the first command in a new worktree, and the stands refuse a state directory which others can read."""
+    for path in (directory.parent, directory):  # `parents=True` would ignore the mode
+        path.mkdir(mode=0o700, exist_ok=True)
+
+
 def install_uv() -> None:
     """Install the pinned uv below .artifacts, unless this computer has one."""
     if shutil.which("uv"):
         return
-    UV_ENVIRONMENT.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    make_private(UV_ENVIRONMENT.parent)
     subprocess.run([sys.executable, "-m", "venv", "--clear", str(UV_ENVIRONMENT)], check=True)
     subprocess.run(["sh", str(RETRY), str(UV_ENVIRONMENT / "bin/python"), "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
                     "--require-hashes", "--only-binary", ":all:", "-r", str(UV_REQUIREMENTS)], check=True)
@@ -73,7 +79,7 @@ def uv(*arguments: str) -> None:
 
 
 def sync() -> None:
-    ENVIRONMENT.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    make_private(ENVIRONMENT.parent)
     uv("sync", "--locked", "--quiet", "--python", str(Path(sys.executable).resolve()), "--no-python-downloads")
     ENVIRONMENT.chmod(0o700)
     # uv lets everybody write its lock file, and `artifacts-close` refuses such files:

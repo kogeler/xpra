@@ -23,7 +23,7 @@ QUIC client gets nothing at all: its windows stay on the screen, frozen, until t
 times out after about a minute.
 
 It was caught by `client_exit_zero` in `live-wayland-programs` (`program-attach`) and in
-`live-debian-server-programs` (`program-paste`), each once in three passes of the set on four processors.
+`live-debian-server-wayland-programs` (`program-paste`), each once in three passes of the set on four processors.
 
 | Sessions which lost the reason | Without the case | With the case |
 | --- | --- | --- |

@@ -66,7 +66,7 @@ prefix of its runs. Follow the
   `artifacts-close-plan`, `artifacts-close CONFIRM=<digest>` and
   `artifacts-close-check`. Only the knowledge base survives; raw results,
   caches and scratch are discarded. Case commits made during the task are
-  case storage, not session output, and stay on `develop`;
+  case storage, not session output, and stay on their branch;
 - in the same turn, delete what you made outside of `.artifacts/` yourself:
   scratchpad, `/tmp`, own containers, and the old Podman images of this project
   which no run will use again, but nothing of other projects. No target can know
@@ -113,7 +113,7 @@ The directive is sufficient authorization for the whole local pass:
   restarting still-valid expensive gates unless their frozen semantic inputs
   changed;
 - run all required clean controls, quarantine, focused/native and fork-control
-  checks, both real standalone builds, all three full upstream legs, and all eleven
+  checks, both real standalone builds, all three full upstream legs, and all
   positive complete-stack live profiles;
 - store every case adaptation in its unsigned case commit and leave
   control-plane repairs uncommitted for operator review unless the operator
@@ -144,13 +144,15 @@ spelling do not gate local case work or this refresh.
   case commits (product paths only, one `Fork-Case: <slug>` trailer each). Its
   checkout is the patched product; the case commits are the only storage of
   case code.
-- There is no other branch and no Git worktree. Never create a per-case,
-  topic, or temporary branch and never run `git worktree`; every case
-  operation, check, and rewrite runs in the single `develop` checkout.
+- An own branch, also in an own Git worktree, is allowed for every task, and the
+  agent creates it without a separate permission. One checkout has one agent; a
+  clone is never used. The commits follow the model of `develop`, tests of
+  several checkouts may run at the same time, and the operator orders the merge:
+  [branches and worktrees](fork-maintenance/docs/runbooks/worktrees.md) has the rules.
 
 Ordinary investigation, case work, and testing use the upstream base already
-embedded in current `develop`. They never fetch, compare live master refs, or
-require a rebase. Stay on `develop`; do not switch branches. Run:
+embedded in the current branch. They never fetch, compare live master refs, or
+require a rebase. Do not switch the branch of a checkout which another agent uses. Run:
 
 ```bash
 make -C fork-maintenance isolated-start-check
@@ -548,7 +550,7 @@ requirements for that build.
 Work on one atomic behavior at a time. Preserve unrelated user changes and
 remotes. Never reset, clean, or switch a non-clean checkout automatically.
 Run `git diff --check` on every change before committing it to its case and
-use the lint configuration from the source embedded in current `develop`.
+use the lint configuration from the source embedded in the current branch.
 
 Tracked files, commit messages and published texts never name or link a
 product which embeds this fork. Write "the parent product", and describe its
@@ -656,8 +658,7 @@ gates define final coverage, not a sequence to repeat after every edit.
 Its [required order and entry gate](fork-maintenance/docs/runbooks/validation.md#required-order-and-entry-gate)
 are binding: nearest controls and live failure/`FROM` loop; close all known
 implementation, fixture ownership and documentation work; pass every active
-`case-check` and the complete `stack-check`; obtain one uninterrupted eleven-profile
-pass plus `live-suite-check`; only then fill missing final upstream matrix legs.
+`case-check` and the complete `stack-check`; obtain one uninterrupted pass plus `live-suite-check`; only then fill missing final upstream matrix legs.
 Do not put `full`, `full-cython`, or `full-no-compat` between live corrections.
 Never announce a final pass while structural checks or known repairs remain.
 After a successful complete pass, another requires a recorded change to actual
@@ -691,7 +692,7 @@ live runs. An
 [ablation](fork-maintenance/docs/runbooks/case-review.md#diagnostic-runs)
 changes the stack in `develop` first and then runs all of it on both endpoints;
 it is a negative control which accepts nothing. For validation of ANY case
-change, the entire eleven-profile live
+change, the entire live
 suite must pass in one
 complete `make -C fork-maintenance live-all STACK=develop RUN=<fresh-prefix>`
 pass. Reach it through the live loop in `fork-maintenance/docs/runbooks/live-tests.md`
@@ -739,7 +740,7 @@ packages required by the canonical runtime rule. Freeze a reviewed candidate
 only when source, tests, fixtures/oracles and build inputs are stable; then fill
 missing or invalidated final gates. The full queue/rebase acceptance still
 requires clean controls/quarantine, focused/native and full fork-control checks,
-all three full upstream legs, both standalone builds and all eleven complete-stack live
+all three full upstream legs, both standalone builds and all complete-stack live
 profiles. Reuse exact valid development evidence rather than
 rerunning it merely because the phase changed. A defect which
 [showed itself](#a-defect-which-showed-itself-is-fixed) returns its owner to
@@ -841,11 +842,11 @@ recorded, no update may be sent for the minimized window, and the editor must
 receive the whole text and every letter as its client's layout has it. See
 [ordinary programs](fork-maintenance/docs/runbooks/live-tests.md#ordinary-programs-on-native-wayland).
 
-All eleven gates belong to one mandatory complete-stack suite. The Make wrappers
+All gates belong to one mandatory complete-stack suite. The Make wrappers
 fix every acceptance dimension and require exactly `STACK=develop`,
 `PATCH_MODE=patched`, and no `CASE`. The
 orthogonal client-only `NETWORK_PROFILE` is loaded from
-`fork-maintenance/profiles.yml`; its YAML default is used for the eleven gates.
+`fork-maintenance/profiles.yml`; its YAML default is used for all gates.
 Static Xpra arguments come only from `fork-maintenance/live-cli.yml`.
 Neither YAML value set may be duplicated in Python, Make, or unit-test
 assertions. A clean-source or picture-fallback diagnostic cannot publish live
@@ -902,7 +903,7 @@ after `develop-rebase`: every explicit
 upstream rebase requires the clean quarantine reassessment, all fork-control,
 tests-only clean controls or documented no-test semantic substitutes, patched
 focused/native gates, every durable package boundary on the resulting stack,
-all three full upstream legs and all eleven positive complete-stack live profiles,
+all three full upstream legs and all positive complete-stack live profiles,
 even when every retained case commit replays without textual changes.
 Complete this set on the stable new-base candidate, not after each
 intermediate edit. Any
@@ -1069,7 +1070,7 @@ commits, case directories, or unrelated Podman objects.
   clone; missing objects are backfilled credential-free by
   `make -C fork-maintenance objects-backfill` (run inside `develop-rebase`).
 - Neither case work nor refresh authorizes a preservation commit, a revert
-  commit for a case, another branch or a worktree, a fetch, branch switch,
+  commit for a case, a fetch, a branch switch in a checkout of another agent,
   local-master update, remote/configuration change, or publication.
 - The agent pushes only when the operator asks for it. Any
   case rewrite changes `develop` history, so `develop` is published with an

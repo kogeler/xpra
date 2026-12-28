@@ -150,7 +150,7 @@ class Source:
         if self.develop is not None:
             found = self.develop.commit_of(slug)
             if found is None:
-                fail(f"case {slug} has no Fork-Case commit in develop")
+                fail(f"case {slug} has no Fork-Case commit in this branch")
             return found.commit
         assert self.snapshot is not None
         commits = self.snapshot["commits"]
@@ -345,7 +345,7 @@ def develop_map(
     base = resolve_base(repo, head, base_commit)
     merges = git_text(repo, "rev-list", "--merges", f"{base}..{head}").split()
     if merges:
-        fail(f"develop contains merge commits: {merges}")
+        fail(f"the branch contains merge commits: {merges}")
     commits = git_text(repo, "rev-list", "--reverse", "--topo-order", f"{base}..{head}").split()
     cases: list[CaseCommit] = []
     control: list[str] = []

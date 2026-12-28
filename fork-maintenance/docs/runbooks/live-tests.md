@@ -3,7 +3,7 @@
 Use [`validation.md`](validation.md) to schedule these fixed positive gates.
 During development, start the live loop below after the nearest focused/native
 checks; all three full upstream suites are not a prerequisite. Final acceptance
-requires one complete pass of all eleven current full-stack results after
+requires one complete pass of all current full-stack results after
 candidate freeze. Never rerun the whole set just to test a fix: follow
 [the live loop](#the-live-loop-fix-and-continue-then-one-complete-pass).
 
@@ -110,7 +110,7 @@ shell code:
 make -C fork-maintenance live-profile-list
 ```
 
-Pass any listed name to the full suite or to its eleven member wrappers:
+Pass any listed name to the full suite or to its member wrappers:
 
 ```bash
 make -C fork-maintenance live-h264 \
@@ -177,8 +177,8 @@ useful; isolated live product configurations do not represent production. An
 stack first and then runs everything which remains on both endpoints; it is a
 negative control and accepts nothing.
 
-For validation of any case change, including an unchanged-base repair, all
-eleven must pass in one complete pass:
+For validation of any case change, including an unchanged-base repair, every
+member must pass in one complete pass:
 
 ```bash
 make -C fork-maintenance live-all STACK=develop RUN=<fresh-prefix>
@@ -186,24 +186,30 @@ make -C fork-maintenance live-suite-check STACK=develop RUN=<fresh-prefix>
 ```
 
 The controller calls the existing named `live-start`, `live-wait` (including
-collection) and `live-remove` for each member serially, in this fixed order:
+collection) and `live-remove` for each member serially. Every profile has two
+directions, which run one after the other, so that a failure shows at once whether
+it belongs to one of them:
 
-1. `live-x11-clipboard`
-2. `live-wayland-subsurface`
-3. `live-debian-server`
-4. `live-xpra-detach`
-5. `live-xpra-transport-loss`
-6. `live-wayland-h264-hardware` (the Vulkan `live-xpra-hardware` profile)
-7. `live-wayland-keyboard`
-8. `live-wayland-opengl-h264-hardware` (the `live-xpra-opengl-hardware` profile)
-9. `live-wayland-programs`
-10. `live-h264`
-11. `live-rgb`
+| Server on Ubuntu 26.04, client on Debian 13 | Server on Debian 13, client on Ubuntu 26.04 |
+|---|---|
+| `live-x11-clipboard` | `live-debian-server-x11-clipboard` |
+| `live-wayland-subsurface` | `live-debian-server-wayland-subsurface` |
+| `live-xpra-detach` | `live-debian-server-xpra-detach` |
+| `live-xpra-transport-loss` | `live-debian-server-xpra-transport-loss` |
+| `live-wayland-h264-hardware` (Vulkan, target `live-xpra-hardware`) | `live-debian-server-wayland-h264-hardware` |
+| `live-wayland-keyboard` | `live-debian-server-wayland-keyboard` |
+| `live-wayland-opengl-h264-hardware` (target `live-xpra-opengl-hardware`) | `live-debian-server-wayland-opengl-h264-hardware` |
+| `live-wayland-programs` | `live-debian-server-wayland-programs` |
+| `live-h264` | `live-debian-server-h264` |
+| `live-rgb` | `live-debian-server-rgb` |
 
-`live-debian-server` is the OpenGL hardware profile with the systems exchanged:
-the server runs on Debian 13 and the client on Ubuntu 26.04, with the same two
-executables. The suite check rejects any other executables there. This member
-belongs to the suite, so no case lists it in its `required_gates`.
+The name of the second direction is always `live-debian-server-` and the ordinary
+name without `live-`, for the gates and for the targets of Make. Its target swaps
+`STANDALONE_SERVER_RUN` and `STANDALONE_CLIENT_RUN` itself: give both as for the
+ordinary one. The assertions are the same in both directions: no threshold is lower
+and no check is skipped on Debian. `profiles.py` computes the second direction, so a
+new profile always has both. The `required_gates` of a case name only the ordinary
+gates; the suite covers both directions of every profile.
 
 The run name is `<prefix>-<gate>`, where the gate is defined in
 `infra/live/profiles.py` (hardware gate names retain their `live-wayland-*`
@@ -216,7 +222,7 @@ suite result.
 
 ### The live loop: fix and continue, then one complete pass
 
-A live profile takes minutes and the complete set about an hour, so a fix is
+A live profile takes minutes and the complete set about two hours, so a fix is
 never tested by rerunning the whole set. Every failure is fixed where it
 appears, and the walk continues from that gate:
 
@@ -235,7 +241,7 @@ appears, and the walk continues from that gate:
 
    If that gate fails again, repeat this step for it; otherwise the
    continuation goes on to the following gates. Keep walking until the last
-   gate (`live-rgb`) has passed. Record each failure, its classification, fix
+   gate (`live-debian-server-rgb`) has passed. Record each failure, its classification, fix
    and continuation prefix in the session ledger.
    Live fixtures, scenarios and oracles are
    [fork tests](../../../AGENTS.md#fork-tests) under that rule. A check bound to
@@ -248,7 +254,7 @@ appears, and the walk continues from that gate:
    repairs; every active `case-check` and the complete `stack-check` must pass.
    Do not defer these structural checks or a planned case rewrite until after
    acceptance. Start a complete `live-all` from the first gate under a fresh
-   prefix. If it passes all eleven without any change in between, it is the
+   prefix. If every member passes without any change in between, it is the
    acceptance pass: run `live-suite-check` on its prefix.
 3. **Around again.** If a gate of the complete pass fails, fix it and continue
    from that gate exactly as in step 1 until the last gate has passed, then go
@@ -274,17 +280,19 @@ walk; they keep their own prefixes so no name is ever reused. Do not replace a
 continuation with repeated reruns of a gate that already passes, and do not
 launch a new complete pass while any gate is still failing.
 
-The exact set is `live-rgb`, `live-h264`, `live-xpra-detach`,
-`live-xpra-transport-loss`, `live-xpra-hardware`,
-`live-xpra-opengl-hardware`, `live-debian-server`, `live-wayland-keyboard`,
-`live-x11-clipboard`, `live-wayland-subsurface` and `live-wayland-programs`.
 Per-profile wrappers are
 member-level lifecycle interfaces, not independent case acceptance.
-`live-suite-check` recomputes all eleven retained reports, checks the current
-complete queue and harness, and rejects missing, failed, stale or mixed inputs.
-The executed immutable server/client image IDs must also match across members
-(those of `live-debian-server` differ, its executables must not);
-equal source context digests alone do not prove equal runtime dependencies.
+`live-suite-check` recomputes all retained reports, checks the current
+complete queue and harness, and rejects missing, failed, stale or mixed inputs:
+
+| What | Has to be equal in |
+|---|---|
+| source, case queue, GPU, network profile | all members |
+| build context and executed immutable image IDs | the members of one direction |
+| executables | the members of one direction; the other one has the same two, exchanged |
+| Zed payload | the four members with Zed |
+
+Equal source context digests alone do not prove equal runtime dependencies.
 After each collected/removed member, and again during suite verification, the
 controller scans complete report-bound server/client stdout/stderr and required
 detach, SSH and churn helper streams in every scenario. Missing, changed,
@@ -326,7 +334,7 @@ new run. The logs carry no level, so a message is recognized by its beginning
 (`Error`, `Warning`, a GLib or library prefix); a bare debug traceback is not
 listed.
 
-The same Zed payload is required in RGB and H.264. Review/save the summary in the
+Review/save the summary in the
 session ledger (`work/<session>/`) before cleanup removes its underlying
 evidence; only its distilled conclusion survives the session close.
 A changed case commit invalidates the whole live suite. Unchanged exact-input
@@ -343,12 +351,10 @@ make -C fork-maintenance live-without-gpu STACK=develop RUN=<fresh-prefix>
 make -C fork-maintenance live-without-gpu STACK=develop RUN=<fresh-prefix> GATE=live-xpra-detach
 ```
 
-`WITHOUT_GPU_GATES` in `infra/live/profiles.py` is the only list of them:
-`live-rgb`, `live-xpra-detach`, `live-xpra-transport-loss`,
-`live-wayland-keyboard`, `live-x11-clipboard`, `live-wayland-subsurface`,
-`live-wayland-programs` and `live-debian-server-programs`. The last one is
-`live-wayland-programs` with the systems exchanged, because `live-debian-server`
-encodes H.264: without it no Debian executable would be a server there.
+`WITHOUT_GPU_GATES` in `infra/live/profiles.py` is the only list of them: both
+directions of every profile whose encoding is not H.264, fourteen gates.
+[`CPUS=4`](worktrees.md#fewer-processors) gives them as many processors as a hosted
+runner has.
 
 The target starts each member with `RENDER_NODE=none`. The containers get no
 render node, and every member is collected, recomputed and audited like one of
@@ -797,7 +803,7 @@ Both image IDs and all three build inputs remain bound to the frozen run.
 The parser still reads every native trace file and the adaptive-alpha Zed gate
 still requires a complete VA encoder/decoder context for **every** H.264 stream,
 including startup. Missing traces or initial frames are never excluded to make
-the gate pass. Revalidate this boundary through the full eleven-profile suite.
+the gate pass. Revalidate this boundary through the full suite.
 
 ## H.264 packet-sequence authority
 
@@ -1117,7 +1123,7 @@ checks all six visible client responses from retained RGB captures. Late extra
 input, wrong directions, scale, targets, inconsistent
 fixture counters and unchanged pixels fail. Collection independently rebuilds
 the evidence from the raw artifacts; report booleans are not an authority.
-This is part of the same mandatory eleven-profile complete-stack suite, not an
+This is part of the same mandatory complete-stack suite, not an
 isolated scroll product or a gate of its own.
 
 ### Multi-window hardware profiles

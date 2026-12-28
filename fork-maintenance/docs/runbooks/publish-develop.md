@@ -26,6 +26,9 @@ commits and one commit per case ([model](case-commits.md#model)). Only its
 committed history is published; results, reports and uncommitted work are
 never part of it.
 
+Work from an own branch reaches `develop` first
+([steps](worktrees.md#bring-a-branch-into-develop)).
+
 ## Final local gate
 
 Immediately before handoff:
@@ -100,10 +103,10 @@ The handoff states:
 - after every upstream rebase, the complete offline suite, production
   tests-only controls or documented no-test semantic substitutes,
   focused/native gates and both real resulting-stack package builds, all three
-  full author-test legs and all eleven fixed positive live jobs with the
+  full author-test legs and all fixed positive live jobs with the
   complete stack selection actually completed on this base;
 - any required gates still outstanding;
-- for any case validation, the complete current eleven-profile live suite with
+- for any case validation, the complete current live suite with
   all case commits on both endpoints, never case-only or clean-endpoint live
   evidence;
 - that agent-created commits are unsigned by operator policy;
@@ -190,6 +193,6 @@ base of the case commits.
 
 If an active case is later proposed upstream, its case commit (`case-show`) is
 the atomic source of that change. Do not use the complete develop branch or
-its automation diff as the PR. The maintenance workflow creates no topic
-branch or worktree for it: preparing, publishing and opening the PR is a
+its automation diff as the PR. The maintenance workflow creates no branch
+for it: preparing, publishing and opening the PR is a
 separate explicit operator task.

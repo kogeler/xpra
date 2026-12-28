@@ -9,6 +9,7 @@ override RUNNER_HOST := $(CURDIR)
 override PRIVATE_STATE := $(RUNNER_HOST)/private_state.py
 override JOB := $(RUNNER_HOST)/job.py
 override PAYLOAD_HELPER := $(MAINTENANCE_ROOT)/tools/container_payload.py
+override WORKSPACE := $(MAINTENANCE_ROOT)/tools/workspace.py
 override RUNTIME_AUDIT := $(MAINTENANCE_ROOT)/tools/runtime_audit.py
 override RETRY := $(MAINTENANCE_ROOT)/tools/retry.sh
 override STATE_ROOT := $(PROJECT_ROOT)/.artifacts/fork-maintenance/upstream-tests
@@ -34,7 +35,7 @@ override NEUTRAL_INPUTS := neutral_tests.py neutral/pointer_scroll_test.py neutr
 override IMAGE_INPUT_SHA := $(shell { sha256sum .containerignore Containerfile entrypoint.sh selection.py $(NEUTRAL_INPUTS) 2>/dev/null; sha256sum "$(PAYLOAD_HELPER)" 2>/dev/null | sed 's|  .*|  container_payload.py|'; sha256sum "$(RUNTIME_AUDIT)" 2>/dev/null | sed 's|  .*|  runtime_audit.py|'; sha256sum "$(RETRY)" 2>/dev/null | sed 's|  .*|  retry.sh|'; printf '%s\n' "$(WORKFLOW_SHA)"; } | sha256sum | awk '{print $$1}')
 override IMAGE_INPUT_SHORT := $(shell printf '%s' "$(IMAGE_INPUT_SHA)" | cut -c1-16)
 override RUNNER_SHA := $(shell python3 "$(JOB)" runner-sha 2>/dev/null)
-override IMAGE := localhost/xpra-fork-maintenance-upstream-tests:ubuntu-26.04-$(IMAGE_INPUT_SHORT)$(IMAGE_TAG_SUFFIX)
+override IMAGE := localhost/xpra-fork-maintenance-upstream-tests:$(shell python3 "$(WORKSPACE)" identifier)-ubuntu-26.04-$(IMAGE_INPUT_SHORT)$(IMAGE_TAG_SUFFIX)
 override CCACHE_VOLUME := xpra-fork-maintenance-upstream-ccache
 override OWNER_ID := xpra-fork-maintenance-upstream-tests
 
@@ -67,7 +68,7 @@ help:
 		'SELECTION=cases/<id> selects its case.toml and fix.patch' \
 		'SELECTION=stacks/<id> selects stacks/<id>.toml and its case series' \
 		'PATCH_MODE selects case paths; production-clean and patched modes also install the fixed neutral tests' \
-		'make source-check         Verify the source boundary embedded in current develop' \
+		'make source-check         Verify the source boundary embedded in the current branch' \
 		'make source-snapshot      Freeze that source history as a credential-free Git bundle' \
 		'make image                Verify the input-keyed, label-verified Ubuntu 26.04 image' \
 		'make ci XPRA_CI_TARGET=full' \
@@ -121,7 +122,7 @@ inputs-check:
 			printf 'runner input is missing or is a symlink: %s\n' "$$path" >&2; exit 2; \
 		}; \
 	done
-	@for input in Makefile private_state.py job.py ../../tools/background_job.py ../../tools/container_payload.py ../../tools/retry.sh; do \
+	@for input in Makefile private_state.py job.py ../../tools/background_job.py ../../tools/container_payload.py ../../tools/workspace.py ../../tools/retry.sh; do \
 		path="$(RUNNER_HOST)/$$input"; \
 		test ! -L "$$path" && test -f "$$path" || { \
 			printf 'host runner input is missing or is a symlink: %s\n' "$$path" >&2; exit 2; \
@@ -140,9 +141,9 @@ selection-check: inputs-check
 		validate
 
 source-check: inputs-check
-	@test -d "$(SOURCE_HOST)/.git" || { printf 'missing Xpra fork checkout: %s\n' "$(SOURCE_HOST)" >&2; exit 2; }
+	@test "$$(git -C "$(SOURCE_HOST)" rev-parse --show-toplevel 2>/dev/null)" = "$$(cd "$(SOURCE_HOST)" && pwd -P)" || { printf 'missing Xpra fork checkout: %s\n' "$(SOURCE_HOST)" >&2; exit 2; }
 	@[[ "$(SOURCE_TIP_COMMIT)" =~ ^[0-9a-f]{40}$$ ]] || { printf 'invalid source ref %s commit: %s\n' "$(SOURCE_REF)" "$(SOURCE_TIP_COMMIT)" >&2; exit 2; }
-	@[[ "$(EMBEDDED_COMMIT)" =~ ^[0-9a-f]{40}$$ ]] || { printf 'current develop has no single embedded source boundary: %s\n' "$(EMBEDDED_COMMIT)" >&2; exit 2; }
+	@[[ "$(EMBEDDED_COMMIT)" =~ ^[0-9a-f]{40}$$ ]] || { printf 'the current branch has no single embedded source boundary: %s\n' "$(EMBEDDED_COMMIT)" >&2; exit 2; }
 	@[[ "$(BASE_COMMIT)" =~ ^[0-9a-f]{40}$$ ]] || { printf 'invalid selected source commit: %s\n' "$(BASE_COMMIT)" >&2; exit 2; }
 	@[[ "$(WORKFLOW_SHA)" =~ ^[0-9a-f]{64}$$ ]] || { printf 'invalid workflow digest: %s\n' "$(WORKFLOW_SHA)" >&2; exit 2; }
 	@git -C "$(SOURCE_HOST)" cat-file -e "$(BASE_COMMIT)^{commit}"

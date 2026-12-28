@@ -115,10 +115,10 @@ when every case commit replays unchanged: offline fork checks, clean quarantine
 reassessment, tests-only controls for cases which own retained tests,
 case-specific no-test semantic inspection, durable package boundaries against
 the resulting stack, including both real Ubuntu 26.04 and Debian 13 builds,
-patched focused/native gates, all three full author-test legs and all eleven
+patched focused/native gates, all three full author-test legs and all
 fixed positive live profiles with the complete stack selection. Do not execute
 that complete set after each intermediate case adaptation; retain
 input-verified development results and fill final gaps. If the operator does
-not choose this refresh, current `develop` continues to be tested and
+not choose this refresh, `develop` and every own [branch](worktrees.md) continue to be tested and
 published against its existing embedded source regardless of later master
 movement.

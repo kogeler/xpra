@@ -93,7 +93,7 @@ content, and never store a case as a patch file.
 ## Current-state gates
 
 Ordinary case investigation, case work, tests, CI, and live acceptance use
-the unique merge base already embedded in current `develop`. They do not fetch,
+the unique merge base already embedded in the current branch. They do not fetch,
 query, or compare live master refs and do not require local `master` to be
 current. `isolated-start-check` remains on `develop`, locates that embedded
 base, refuses dirty product paths while allowing dirt in the control paths,
@@ -145,11 +145,12 @@ remain part of authorized local work. Case adaptations are stored in their
 case commits; control-plane results remain uncommitted unless the operator
 requests a control commit.
 
-There is no other branch and no Git worktree. Every case operation, check, and
-rewrite runs in the single `develop` checkout; never create a per-case, topic,
-or temporary branch and never run `git worktree`.
+Work in `develop` or in an own branch, in the main checkout or in a worktree;
+every case operation, check and rewrite acts on the current branch.
+[Branches and worktrees](docs/runbooks/worktrees.md) has the rules, among them
+those for tests which run at the same time and for the way into `develop`.
 
-`develop-check` validates the committed `develop` model and requires:
+`develop-check` validates the committed model of the current branch and requires:
 
 - a clean tree;
 - one unique embedded source boundary against local `master` (cached
@@ -369,11 +370,12 @@ render-node descriptor, AMD Mesa/Radeon mapping, non-software renderer metadata,
 and changing nonuniform forwarded frames. The Vulkan and OpenGL primary gates
 are independent positive proofs.
 
-The exact complete-stack live suite has eleven profiles: Zed RGB, adaptive-alpha
+The exact complete-stack live suite has ten profiles: Zed RGB, adaptive-alpha
 Zed H.264, RGB detach, RGB transport loss, keymap input, Vulkan hardware,
-OpenGL hardware, the same with the server on Debian 13 and the client on
-Ubuntu 26.04, X11 clipboard, Wayland subsurface composition and ordinary
-Wayland programs. Every live
+OpenGL hardware, X11 clipboard, Wayland subsurface composition and ordinary
+Wayland programs. Each one runs in both directions, `live-X` with the server on
+Ubuntu 26.04 and the client on Debian 13, and `live-debian-server-X` the other way
+round, with the same checks: twenty members. Every live
 test MUST run the entire current `stacks/develop` on both endpoints.
 Developing or running case-only, partial-stack or clean-endpoint live tests
 is forbidden. For every case validation follow the live loop of
@@ -382,7 +384,7 @@ is forbidden. For every case validation follow the live loop of
 (`live-all ... FROM=<gate>`) to the last gate, then one complete
 `live-all STACK=develop RUN=<prefix>` pass, repeated the same way until a
 complete pass succeeds without a fix; never rerun the whole set to test a fix.
-`live-suite-check` must verify that complete current eleven-profile pass.
+`live-suite-check` must verify that complete current pass.
 An already accepted pass with proved equivalent exercised inputs satisfies
 this requirement; metadata-only history repair does not demand another pass.
 Topical fixtures and case `required_gates` metadata do not waive this policy.
@@ -479,7 +481,7 @@ exception explicitly; never silently discard protected state to obtain an
 empty directory.
 
 Keep direct Xpra behavior separate from parent-product
-orchestration. The live runner owns all eleven profiles itself: direct-TCP and
+orchestration. The live runner owns all profiles itself: direct-TCP and
 OpenSSH-mux detach and transport loss, RGB, adaptive Wayland H.264, both
 multi-window hardware profiles, keymap input, the full-stack
 X11-to-native-Wayland clipboard gate and Wayland subsurface composition. Do not replace these with foreground one-off commands when
@@ -614,7 +616,7 @@ refresh on an unchanged embedded source. It never applies after
 `develop-rebase`: a changed base requires every clean quarantine,
 fork-control, tests-only clean control or documented no-test semantic
 substitute, patched focused/native gate, durable package boundary on the
-resulting stack, full-matrix leg and all eleven positive live gates with the
+resulting stack, full-matrix leg and all positive live gates with the
 complete stack selection even if no case commit needed modification.
 That is the final new-base acceptance set, not a per-edit development sequence.
 

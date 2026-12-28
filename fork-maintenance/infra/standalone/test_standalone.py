@@ -30,6 +30,7 @@ from unittest.mock import patch
 import job
 import outdated
 import tomllib
+from test_workspace import FakePodman
 
 ROOT = Path(__file__).resolve().parent
 WRAPPER = ROOT.parent.parent / "bin" / "xpra"
@@ -596,6 +597,38 @@ class OutdatedTest(unittest.TestCase):
     def test_only_a_fixable_vulnerability_is_an_error(self) -> None:
         self.assertEqual(self.run_with(known="pillow")[0], 0)
         self.assertEqual(self.run_with(known="pillow", pypi="pillow")[0], 1)
+
+
+class SharedComputerTest(unittest.TestCase):
+    """Two checkouts whose jobs have equal names."""
+
+    def test_only_the_objects_of_this_checkout_are_removed(self) -> None:
+        podman = FakePodman()
+        kept = [podman.add("container", job.OWNER, "same", root=Path("/another/checkout")),
+                podman.add("network", job.OWNER, "same", root=Path("/another/checkout")),
+                podman.add("container", job.OWNER, "same-2"), podman.add("container", "live", "same")]
+        podman.add("container", job.OWNER, "same")
+        podman.add("network", job.OWNER, "same")
+        with patch.object(job, "command", side_effect=podman):
+            job.remove_containers("same")
+        self.assertEqual(list(podman.objects), kept)
+
+    def test_the_build_itself_names_its_image(self) -> None:
+        """Another build can take the tag before this one is asked for."""
+        calls = []
+
+        def build(argv: list[str], _entries: object) -> None:
+            calls.append(argv)
+            Path(argv[argv.index("--iidfile") + 1]).write_text("sha256:" + "a" * 64, encoding="ascii")
+
+        with (tempfile.TemporaryDirectory() as raw, patch.object(job.container_payload, "stream_to_process", side_effect=build),
+              patch.object(job, "command", side_effect=AssertionError("the tag says nothing"))):
+            context = Path(raw) / "context"
+            context.mkdir()
+            self.assertEqual(job.build_image("result", context, {}, job.workspace.image_name(job.IMAGE, "debian-13")), "a" * 64)
+            self.assertEqual([path.name for path in Path(raw).iterdir()], ["context"])
+        self.assertIn(f"localhost/xpra-standalone:{job.workspace.identifier()}-debian-13", calls[0])
+        self.assertIn(f"{job.workspace.WORKSPACE}={job.workspace.identifier()}", calls[0])
 
 
 class LocalRunTest(unittest.TestCase):

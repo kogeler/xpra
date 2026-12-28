@@ -31,6 +31,7 @@ import container_payload  # noqa: E402 - needs the tools-path bootstrap above
 import downloads  # noqa: E402 - needs the tools-path bootstrap above
 import podman_policy  # noqa: E402 - needs the tools-path bootstrap above
 import runtime_audit  # noqa: E402 - needs the tools-path bootstrap above
+import workspace  # noqa: E402 - needs the tools-path bootstrap above
 
 STATE_ROOT = PROJECT_ROOT / ".artifacts" / "fork-maintenance" / "upstream-tests"
 LOG_ROOT = STATE_ROOT / "logs"
@@ -39,6 +40,7 @@ IMAGE_BUILD_ROOT = STATE_ROOT / "image-builds"
 SOURCE_ROOT = STATE_ROOT / "sources"
 OWNER = "xpra-fork-maintenance-upstream-tests"
 IMAGE_OWNER = OWNER
+# the one object which all checkouts share: ccache is made for concurrent use
 CCACHE_VOLUME = "xpra-fork-maintenance-upstream-ccache"
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
@@ -79,6 +81,7 @@ RUNNER_INPUTS = (
     TOOLS_ROOT / "podman_policy.py",
     TOOLS_ROOT / "runtime_audit.py",
     TOOLS_ROOT / "downloads.py",
+    TOOLS_ROOT / "workspace.py",
     RUNNER_ROOT / "neutral_tests.py",
     RUNNER_ROOT / "neutral" / "pointer_scroll_test.py",
     RUNNER_ROOT / "neutral" / "pointer_scroll_client.c",
@@ -802,6 +805,22 @@ def inspect_json(argv: list[str]) -> dict[str, Any]:
     return payload[0]
 
 
+def owned_image_labels(*, build_run: str, image_input: str, source: str, workflow: str) -> dict[str, str]:
+    """The complete downstream labels of an image which this checkout has built."""
+    return workspace.labels(IMAGE_OWNER, more={
+        "image-builder": "true",
+        "image-build-run-id": build_run,
+        "image-input": image_input,
+        "source": source,
+        "workflow": workflow,
+    })
+
+
+def container_name(run_id: str) -> str:
+    """Podman has one namespace for all checkouts; RUN is a name inside of this one."""
+    return workspace.object_name(OWNER, token=run_id)
+
+
 def image_identity(
     image: str,
     image_input: str,
@@ -824,19 +843,11 @@ def image_identity(
         labels = item["Config"].get("Labels")
     if not SHA256_RE.fullmatch(image_id) or not isinstance(labels, dict):
         raise JobError(f"invalid owned image metadata: {image}")
-    expected = {
-        "io.xpra.fork-maintenance.image-builder": "true",
-        "io.xpra.fork-maintenance.image-input": image_input,
-        "io.xpra.fork-maintenance.source": source,
-        "io.xpra.fork-maintenance.workflow": workflow,
-    }
-    actual_build_run = str(labels.get("io.xpra.fork-maintenance.image-build-run-id", ""))
     if build_run_id is None:
-        if not UUID4_RE.fullmatch(actual_build_run):
+        build_run_id = str(labels.get("io.xpra.fork-maintenance.image-build-run-id", ""))
+        if not UUID4_RE.fullmatch(build_run_id):
             raise JobError(f"image has an invalid build-run label: {image}")
-        expected["io.xpra.fork-maintenance.image-build-run-id"] = actual_build_run
-    else:
-        expected["io.xpra.fork-maintenance.image-build-run-id"] = build_run_id
+    expected = owned_image_labels(build_run=build_run_id, image_input=image_input, source=source, workflow=workflow)
     actual_labels = {str(key): str(value) for key, value in labels.items()}
     if not exact_maintenance_labels(actual_labels, expected):
         raise JobError(f"image ownership labels do not match: {image}")
@@ -893,13 +904,7 @@ def removable_image_identity(
     if not COMMIT_RE.fullmatch(source) or not UUID4_RE.fullmatch(build_run):
         raise JobError(f"image has invalid removal provenance: {image}")
     require_removable_image_source(source, current_source)
-    expected = {
-        "io.xpra.fork-maintenance.image-builder": "true",
-        "io.xpra.fork-maintenance.image-build-run-id": build_run,
-        "io.xpra.fork-maintenance.image-input": image_input,
-        "io.xpra.fork-maintenance.source": source,
-        "io.xpra.fork-maintenance.workflow": workflow,
-    }
+    expected = owned_image_labels(build_run=build_run, image_input=image_input, source=source, workflow=workflow)
     if not exact_maintenance_labels(actual_labels, expected):
         raise JobError(f"image ownership labels do not match: {image}")
     return image_id
@@ -914,8 +919,8 @@ def test_labels(
     selection_sha256: str,
 ) -> dict[str, str]:
     return {
+        **workspace.labels(OWNER, args.name),
         "io.xpra.fork-maintenance.upstream-test": "true",
-        "io.xpra.fork-maintenance.owner": OWNER,
         "io.xpra.fork-maintenance.run-id": run_id,
         "io.xpra.fork-maintenance.target": args.target,
         "io.xpra.fork-maintenance.selection": args.selection,
@@ -974,13 +979,12 @@ def exact_test_container_labels(
     if inspected_id != image_id or not isinstance(labels, dict):
         return False
     image_labels = {str(key): str(value) for key, value in labels.items()}
-    image_expected = {
-        "io.xpra.fork-maintenance.image-builder": "true",
-        "io.xpra.fork-maintenance.image-build-run-id": image_build_run,
-        "io.xpra.fork-maintenance.image-input": expected["io.xpra.fork-maintenance.image-input"],
-        "io.xpra.fork-maintenance.source": expected["io.xpra.fork-maintenance.source"],
-        "io.xpra.fork-maintenance.workflow": expected["io.xpra.fork-maintenance.workflow"],
-    }
+    image_expected = owned_image_labels(
+        build_run=image_build_run,
+        image_input=expected["io.xpra.fork-maintenance.image-input"],
+        source=expected["io.xpra.fork-maintenance.source"],
+        workflow=expected["io.xpra.fork-maintenance.workflow"],
+    )
     return exact_maintenance_labels(image_labels, image_expected)
 
 
@@ -1025,23 +1029,25 @@ def load_test_prelaunch(name: str) -> dict[str, Any]:
     expected_label_keys = {
         "io.xpra.fork-maintenance.image-id",
         "io.xpra.fork-maintenance.image-input",
-        "io.xpra.fork-maintenance.owner",
         "io.xpra.fork-maintenance.patch-mode",
         "io.xpra.fork-maintenance.run-id",
+        "io.xpra.fork-maintenance.run-name",
         "io.xpra.fork-maintenance.runner",
         "io.xpra.fork-maintenance.selection",
         "io.xpra.fork-maintenance.selection-sha256",
         "io.xpra.fork-maintenance.source",
         "io.xpra.fork-maintenance.source-head",
         "io.xpra.fork-maintenance.source-remote",
+        "io.xpra.fork-maintenance.stand",
         "io.xpra.fork-maintenance.target",
         "io.xpra.fork-maintenance.upstream-test",
         "io.xpra.fork-maintenance.workflow",
+        "io.xpra.fork-maintenance.workspace",
     }
     if (
         not isinstance(labels, dict)
         or set(labels) != expected_label_keys
-        or labels.get("io.xpra.fork-maintenance.owner") != OWNER
+        or not workspace.labels(OWNER, name).items() <= labels.items()
         or labels.get("io.xpra.fork-maintenance.upstream-test") != "true"
         or labels.get("io.xpra.fork-maintenance.run-id") != record["run_id"]
         or labels.get("io.xpra.fork-maintenance.image-id") != record["image_id"]
@@ -1094,7 +1100,7 @@ def test_prelaunch_active(record: dict[str, Any]) -> bool:
 
 
 def prelaunch_container_id(record: dict[str, Any]) -> str | None:
-    name = str(record["name"])
+    name = container_name(record["run_id"])
     exists = command(["podman", "container", "exists", name], check=False)
     if exists.returncode == 1:
         return None
@@ -1196,8 +1202,8 @@ def load_test_record(name: str, *, require_current: bool = True) -> dict[str, st
 
 def test_record_labels(record: dict[str, str]) -> dict[str, str]:
     return {
+        **workspace.labels(OWNER, record["name"]),
         "io.xpra.fork-maintenance.upstream-test": "true",
-        "io.xpra.fork-maintenance.owner": record["owner"],
         "io.xpra.fork-maintenance.run-id": record["run_id"],
         "io.xpra.fork-maintenance.target": record["target"],
         "io.xpra.fork-maintenance.selection": record["selection"],
@@ -1335,7 +1341,7 @@ def container_state(record: dict[str, str], *, require_full_logs: bool = False) 
     actual_name = str(item.get("Name", "")).lstrip("/")
     if actual_id != record["container_id"] or image_id != record["image_id"]:
         raise JobError("owned container immutable identity does not match")
-    if actual_name != record["name"]:
+    if actual_name != container_name(record["run_id"]):
         raise JobError("owned container name does not match")
     if require_full_logs:
         require_complete_test_logs(item)
@@ -1402,11 +1408,8 @@ def _test_start_locked(args: argparse.Namespace) -> int:
         ),
         "job artifact",
     )
-    exists = command(["podman", "container", "exists", name], check=False)
-    if exists.returncode == 0:
-        raise JobError(f"container already exists: {name}")
-    if exists.returncode != 1:
-        raise JobError(f"cannot check container name: {name}")
+    if found := command(["podman", "ps", "--all", "--quiet", *workspace.filters(OWNER, name)]).stdout.split():
+        raise JobError(f"a container of an earlier {name} is left: {found}; see workspace-clean")
     if not COMMIT_RE.fullmatch(args.source) or not COMMIT_RE.fullmatch(args.source_head):
         raise JobError("invalid source identity")
     if args.source_remote not in SOURCE_REMOTES:
@@ -1445,9 +1448,7 @@ def _test_start_locked(args: argparse.Namespace) -> int:
         "process": {"pid": os.getpid(), "start_ticks": start_ticks},
     }
     publish_json(test_prelaunch_path(name), prelaunch)
-    argv = ["podman", "create", "--name", name]
-    for key, value in labels.items():
-        argv.extend(("--label", f"{key}={value}"))
+    argv = [*workspace.create("create", labels), "--name", container_name(run_id)]
     argv.extend(
         (
             *test_runtime_options(args, selection_sha),
@@ -1558,8 +1559,7 @@ def test_foreground(args: argparse.Namespace) -> int:
 def _test_foreground_locked(args: argparse.Namespace) -> int:
     image_id, selection_sha = validate_foreground_args(args)
     argv = [
-        "podman",
-        "run",
+        *workspace.create("run", workspace.labels(OWNER)),
         "--rm",
         "--interactive",
         *test_runtime_options(args, selection_sha),
@@ -1857,7 +1857,7 @@ def test_abort(args: argparse.Namespace) -> int:
                 raise JobError("test start is still active; retry abort after it exits")
             container_id = prelaunch_container_id(prelaunch)
             if container_id is not None:
-                command(["podman", "rm", "--force", container_id])
+                workspace.remove_container(container_id, command)
             remove_test_payload(name)
             remove_test_prelaunch(name)
             print(f"discarded recoverable prelaunch state for {name}")
@@ -1871,7 +1871,7 @@ def test_abort(args: argparse.Namespace) -> int:
         elif state["state"] not in {"running", "lost"}:
             raise JobError(f"test job has an unsupported state: {state['state']}")
         if state["state"] != "lost":
-            command(["podman", "rm", "--force", record["container_id"]])
+            workspace.remove_container(record["container_id"], command)
         remove_test_payload(name)
         remove_test_prelaunch(name)
         test_record_path(name).unlink()
@@ -2004,43 +2004,30 @@ def image_build_argv(
     *,
     iidfile: str | None = "image.iid",
 ) -> list[str]:
-    command_line = [
-        "podman",
-        "build",
+    return [
+        *workspace.create("build", owned_image_labels(
+            build_run=job_id, image_input=args.image_input_sha256, source=args.source, workflow=args.workflow_sha256)),
         "--pull=missing",
         *downloads.build_options(),
         "--build-arg",
         f"BASE_IMAGE={downloads.base_image(pinned_image())}",
-        "--label",
-        "io.xpra.fork-maintenance.image-builder=true",
-        "--label",
-        f"io.xpra.fork-maintenance.image-build-run-id={job_id}",
-        "--label",
-        f"io.xpra.fork-maintenance.image-input={args.image_input_sha256}",
-        "--label",
-        f"io.xpra.fork-maintenance.source={args.source}",
-        "--label",
-        f"io.xpra.fork-maintenance.workflow={args.workflow_sha256}",
+        *(("--iidfile", iidfile) if iidfile is not None else ()),
         "-t",
         args.image,
         "-f",
         "Containerfile",
         "-",
     ]
-    if iidfile is not None:
-        command_line[3:3] = ["--iidfile", iidfile]
-    return command_line
 
 
 def built_image_labels(record: dict[str, Any]) -> dict[str, str]:
     """Return the complete downstream label set for one owned build."""
-    return {
-        "io.xpra.fork-maintenance.image-builder": "true",
-        "io.xpra.fork-maintenance.image-build-run-id": str(record["job_id"]),
-        "io.xpra.fork-maintenance.image-input": str(record["input_sha256"]),
-        "io.xpra.fork-maintenance.source": str(record["source"]),
-        "io.xpra.fork-maintenance.workflow": str(record["workflow_sha256"]),
-    }
+    return owned_image_labels(
+        build_run=str(record["job_id"]),
+        image_input=str(record["input_sha256"]),
+        source=str(record["source"]),
+        workflow=str(record["workflow_sha256"]),
+    )
 
 
 def image_ensure(args: argparse.Namespace) -> int:
@@ -2667,6 +2654,7 @@ def main() -> int:
         JobError,
         background_job.BackgroundJobError,
         container_payload.PayloadError,
+        workspace.WorkspaceError,
         OSError,
         json.JSONDecodeError,
     ) as error:

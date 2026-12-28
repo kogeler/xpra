@@ -2,7 +2,7 @@
 
 Mypy is a development tool, not an installed Xpra dependency. It checks only
 the explicit downstream-owned Python files in `infra/typecheck/mypy.ini`, in
-the `develop` checkout, which already contains the complete stack of case
+the current checkout, which already contains the complete stack of case
 commits. Imported upstream modules supply type context
 with `follow_imports=silent`; their own diagnostics are not emitted. We do not
 run mypy across the upstream project, maintain a global error baseline, add
@@ -53,4 +53,4 @@ an unexamined file merely because its functions became `Any`. New typed modules
 must remain small production boundaries, not test-only replicas. Run this gate
 when a scoped file, its imported type contract, or the checking infrastructure
 changes. It supplements focused/native checks and the mandatory complete
-eleven-profile live suite; it never replaces them.
+live suite; it never replaces them.

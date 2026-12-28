@@ -5,7 +5,7 @@
 A session is one agent task, from its first command to its handoff. While it
 runs, the agent may keep any amount of output below
 `.artifacts/fork-maintenance/`: job results, caches, probes, copies of logs,
-notes. Case work is not output: it lives in the case commits on `develop`
+notes. Case work is not output: it lives in the case commits of its branch
 (see [`case-commits.md`](case-commits.md)), which the agent creates during the
 task. When the task is finished, and **before the final handoff**, the agent
 closes the session. Afterwards the whole
@@ -22,6 +22,11 @@ closes the session. Afterwards the whole
 Raw output never outlives its session. Anything a future agent needs must be
 distilled into the session record; everything else is discarded, including
 reusable caches.
+
+The knowledge base is one for all [worktrees](worktrees.md): it is in the main
+checkout, also when the session worked in another one. There `knowledge-new`,
+`knowledge-index` and `knowledge-check` use the main checkout too, and
+`artifacts-close` leaves nothing but idle lock files.
 
 ## Two kinds of garbage, two owners
 
@@ -53,7 +58,9 @@ for it.
 
 Every change of the inputs makes new images, and the ones before are never used
 again. The named jobs remove their containers, but not their images. The agent
-deletes the old images of this project when it closes the session.
+deletes the old images of this project when it closes the session. In an own
+worktree `workspace-clean` does it for all [objects of that checkout](worktrees.md#what-a-checkout-leaves-behind);
+the rest of this section is for the main checkout, whose images are used again.
 
 - **Ours** is an image with a label `io.xpra.fork-maintenance.*`, or an own probe
   whose name stands in the ledger. A similar name proves nothing: `remote-xpra-*`

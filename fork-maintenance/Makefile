@@ -44,6 +44,7 @@ STANDALONE_CLIENT_RUN ?=
 DISTRO ?=
 BUILD ?=
 ONLY ?=
+CPUS ?=
 SCRATCH ?=
 
 SELECTOR = $(if $(strip $(CASE)),cases/$(strip $(CASE)),$(if $(strip $(STACK)),stacks/$(strip $(STACK))))
@@ -68,6 +69,7 @@ export XPRA_FORK_STANDALONE_CLIENT_RUN := $(STANDALONE_CLIENT_RUN)
 export XPRA_FORK_SELECTOR := $(SELECTOR)
 export XPRA_FORK_BUILD := $(BUILD)
 export XPRA_FORK_ONLY := $(ONLY)
+export XPRA_FORK_CPUS := $(CPUS)
 export XPRA_FORK_DISTRO := $(DISTRO)
 export XPRA_ARTIFACT_CONFIRM := $(CONFIRM)
 export XPRA_KNOWLEDGE_SESSION := $(SESSION)
@@ -86,14 +88,20 @@ AUTOMATION_SHELL := infra/live/start_hardware_fixture.sh infra/live/start_waylan
 # the parts of `check`:
 CHECKS := check-static check-contrib check-tools check-standalone check-live check-upstream-runner lint
 
+# every live test has a second direction, with the server on Debian 13:
+LIVE_TARGETS := live-rgb live-h264 live-xpra-detach live-xpra-transport-loss live-xpra-hardware \
+	live-xpra-opengl-hardware live-wayland-keyboard live-x11-clipboard live-wayland-subsurface live-wayland-programs
+LIVE_EXCHANGED_TARGETS := $(patsubst live-%,live-debian-server-%,$(LIVE_TARGETS))
+
 .PHONY: help check $(CHECKS) typecheck contributor-tests clean artifact-boundary doctor \
 	dev-venv dev-venv-check dev-venv-upgrade list repo-status repo-sync master-update develop-rebase objects-backfill \
-	patch-start-check isolated-start-check develop-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-standalone-build ci-live-test ci-standalone-assemble \
+	patch-start-check isolated-start-check develop-check land-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-standalone-build ci-live-test ci-standalone-assemble \
 	ci-standalone-release ci-downloads-finish ci-downloads-clean \
 	case-list case-new case-show case-commit case-check case-promotable case-drop develop-squash stack-check \
 	case-name-check stack-name-check selector-check optional-selector-check \
 	cycle-name-check cycle-clean-plan cycle-clean \
 	artifacts-clean-plan artifacts-clean artifacts-check artifact-tests \
+	workspace-list workspace-clean workspace-orphans \
 	knowledge-new knowledge-index knowledge-check artifacts-close-plan artifacts-close artifacts-close-check \
 	run-name-check image-run-name-check test-target-check live-options-check \
 	test-image test-image-start test-image-status test-image-logs test-image-wait \
@@ -104,9 +112,7 @@ CHECKS := check-static check-contrib check-tools check-standalone check-live che
 	test-quarantine-no-compat test-wayland test-libyuv \
 	test-full test-full-cython test-full-no-compat \
 	live-all live-without-gpu live-suite-check live-log-audit live-profile-list live-start live-status live-logs live-wait live-collect live-remove live-abort \
-	live-rgb live-h264 live-xpra-detach live-xpra-transport-loss live-xpra-hardware \
-	live-xpra-opengl-hardware live-debian-server live-wayland-keyboard live-x11-clipboard \
-	live-wayland-subsurface live-wayland-programs live-stack-policy-check \
+	$(LIVE_TARGETS) $(LIVE_EXCHANGED_TARGETS) live-stack-policy-check \
 	standalone-start standalone-check standalone-compare standalone-status standalone-logs standalone-wait \
 	standalone-collect standalone-remove standalone-abort standalone-local standalone-lock \
 	standalone-lock-upgrade standalone-outdated standalone-build-check standalone-document
@@ -128,9 +134,9 @@ help:
 		'make -C fork-maintenance objects-backfill' \
 		'    Complete partial-clone objects of local master and HEAD from public upstream HTTPS' \
 		'make -C fork-maintenance patch-start-check' \
-		'    Verify that develop is completely rebased onto local master' \
+		'    Verify that the current branch is completely rebased onto local master' \
 		'make -C fork-maintenance isolated-start-check' \
-		'    Locate the upstream base embedded in develop; product paths must be committed' \
+		'    Locate the upstream base embedded in the current branch; product paths must be committed' \
 		'make -C fork-maintenance case-list' \
 		'make -C fork-maintenance case-show CASE=name' \
 		'make -s -C fork-maintenance case-commit CASE=name' \
@@ -140,7 +146,7 @@ help:
 		'make -C fork-maintenance develop-squash' \
 		'    Fold pending fixup!/amend!/squash! commits into their case commits' \
 		'make -C fork-maintenance case-drop CASE=name' \
-		'    Remove one case commit from develop history (retire it)' \
+		'    Remove one case commit from the history of the current branch (retire it)' \
 		'make -C fork-maintenance cycle-clean-plan CYCLE=cycle-name' \
 		'make -C fork-maintenance cycle-clean CYCLE=cycle-name CONFIRM=printed-sha256' \
 		'    Review, then remove exact finalized cycle results' \
@@ -148,6 +154,11 @@ help:
 		'make -C fork-maintenance artifacts-clean CONFIRM=printed-sha256' \
 		'make -C fork-maintenance artifacts-check' \
 		'    Mid-session housekeeping; keep session work, caches, runtime and unfinished work' \
+		'make -C fork-maintenance workspace-list' \
+		'make -C fork-maintenance workspace-clean' \
+		'    The containers, networks and images of this checkout; remove those which no job owns' \
+		'make -C fork-maintenance workspace-orphans' \
+		'    Main checkout only: remove the objects of worktrees which do not exist any more' \
 		'make -C fork-maintenance knowledge-new SESSION=session-id' \
 		'make -C fork-maintenance knowledge-{index,check}' \
 		'    Start a distilled session record; regenerate or validate the session registry' \
@@ -157,6 +168,8 @@ help:
 		'    End a session: discard everything below .artifacts except the knowledge base' \
 		'make -C fork-maintenance develop-check' \
 		'    Verify every case-commit invariant, each case, the whole stack and the ignore boundary' \
+		'make -C fork-maintenance land-check' \
+		'    Verify that develop can be fast-forwarded to the current branch' \
 		'make -C fork-maintenance ci-layout-check' \
 		'    Verify byte-identical disabled upstream workflows and all thin fork workflows' \
 		'make -C fork-maintenance ci-master-sync' \
@@ -173,11 +186,11 @@ help:
 		'make -C fork-maintenance ci-standalone-release' \
 		'    Hosted manual workflow: publish the executables of all its build jobs' \
 		'make -C fork-maintenance case-check CASE=name' \
-		'    One case commit applies alone on the base and can be removed from develop' \
+		'    One case commit applies alone on the base and can be removed from the branch' \
 		'make -C fork-maintenance case-promotable CASE=name' \
 		'    Fail with the reason when the case must not be offered upstream' \
 		'make -C fork-maintenance stack-check STACK=develop' \
-		'    Every case commit resolves in order and base + cases reproduces develop' \
+		'    Every case commit resolves in order and base + cases reproduces HEAD' \
 		'make -C fork-maintenance test-start STACK=develop TARGET=focused RUN=unique-name' \
 		'    focused, focused-cython and focused-no-compat build Xpra and run selected modules' \
 		'make -C fork-maintenance test-wait RUN=unique-name' \
@@ -196,8 +209,9 @@ help:
 		'    After a fix, continue with the failed gate and the ones after it (never acceptance)' \
 		'make -C fork-maintenance live-without-gpu STACK=develop RUN=unique-prefix [GATE=live-rgb]' \
 		'    The profiles which need no GPU, on this computer without its GPU, or one of them (never acceptance)' \
+		'    CPUS=4, also for every other live target, gives it four processors which no other such job has' \
 		'make -C fork-maintenance live-suite-check STACK=develop RUN=unique-prefix' \
-		'    Every patch validation requires all eleven profiles with all patches on both endpoints' \
+		'    Every patch validation requires all profiles in both directions with all patches on both endpoints' \
 		'make -C fork-maintenance live-log-audit RUN=unique-name' \
 		'    List the errors and warnings of one collected live run which nothing explains' \
 		'make -C fork-maintenance typecheck' \
@@ -205,6 +219,8 @@ help:
 		'make -C fork-maintenance live-x11-clipboard STACK=develop RUN=unique-name' \
 		'make -C fork-maintenance live-wayland-subsurface STACK=develop RUN=unique-name' \
 		'make -C fork-maintenance live-wayland-programs STACK=develop RUN=unique-name' \
+		'make -C fork-maintenance live-debian-server-wayland-programs STACK=develop RUN=unique-name' \
+		'    live-X has the server on Ubuntu 26.04 and the client on Debian 13, live-debian-server-X the other way round' \
 		'make -C fork-maintenance live-wait RUN=unique-name' \
 		'make -C fork-maintenance live-abort RUN=unique-name' \
 		'    Run or abort a durable physical-GPU profile; outputs stay below .artifacts/' \
@@ -246,6 +262,7 @@ check-tools:
 	@$(PYTHON) tools/test_downloads.py
 	@$(PYTHON) tools/test_artifacts.py
 	@$(PYTHON) tools/test_knowledge.py
+	@$(PYTHON) tools/test_workspace.py
 	@$(PYTHON) tools/test_background_job.py
 	@$(PYTHON) tools/test_runtime_audit.py
 	@PYTHONPATH="$(AUTOMATION_ROOT)/tools" $(PYTHON) tools/test_container_payload.py
@@ -304,6 +321,9 @@ artifacts-close:
 
 artifacts-close-check:
 	@$(PYTHON) tools/artifacts.py close-check
+
+workspace-list workspace-clean workspace-orphans:
+	@$(PYTHON) tools/workspace.py $(patsubst workspace-%,%,$@)
 
 artifact-boundary:
 	@$(CONTRIB) doctor >/dev/null
@@ -393,8 +413,8 @@ ci-standalone-release:
 	@$(CONTRIB) ci-standalone-prepare
 	@$(PYTHON) $(STANDALONE)/release.py publish
 
-develop-check:
-	@$(CONTRIB) develop-check
+develop-check land-check:
+	@$(CONTRIB) $@
 
 case-name-check:
 	@[[ "$${XPRA_FORK_CASE}" =~ ^[a-z0-9]+(-[a-z0-9]+)*$$ ]] || { \
@@ -530,6 +550,7 @@ live-start: live-stack-policy-check isolated-start-check selector-check run-name
 		--selection "$${XPRA_FORK_SELECTOR}"; \
 	if [[ -n "$${XPRA_FORK_RENDER_NODE}" ]]; then set -- "$$@" --render-node "$${XPRA_FORK_RENDER_NODE}"; fi; \
 	if [[ -n "$${XPRA_FORK_ZED_DIRECTORY}" ]]; then set -- "$$@" --zed-directory "$${XPRA_FORK_ZED_DIRECTORY}"; fi; \
+	if [[ -n "$${XPRA_FORK_CPUS}" ]]; then set -- "$$@" --cpus "$${XPRA_FORK_CPUS}"; fi; \
 	"$$@"
 
 live-all: live-stack-policy-check isolated-start-check selector-check run-name-check dev-venv-check
@@ -538,12 +559,14 @@ live-all: live-stack-policy-check isolated-start-check selector-check run-name-c
 	if [[ -n "$${XPRA_FORK_RENDER_NODE}" ]]; then set -- "$$@" --render-node "$${XPRA_FORK_RENDER_NODE}"; fi; \
 	if [[ -n "$${XPRA_FORK_ZED_DIRECTORY}" ]]; then set -- "$$@" --zed-directory "$${XPRA_FORK_ZED_DIRECTORY}"; fi; \
 	if [[ -n "$${XPRA_FORK_LIVE_FROM}" ]]; then set -- "$$@" --from "$${XPRA_FORK_LIVE_FROM}"; fi; \
+	if [[ -n "$${XPRA_FORK_CPUS}" ]]; then set -- "$$@" --cpus "$${XPRA_FORK_CPUS}"; fi; \
 	"$$@"
 
 live-without-gpu: live-stack-policy-check isolated-start-check selector-check run-name-check dev-venv-check
 	@set -- $(LIVE_SUITE) without-gpu "$${XPRA_FORK_RUN}" --gate "$${XPRA_FORK_LIVE_GATE}" \
 		--network-profile "$${XPRA_FORK_NETWORK_PROFILE}"; \
 	if [[ -n "$${XPRA_FORK_ZED_DIRECTORY}" ]]; then set -- "$$@" --zed-directory "$${XPRA_FORK_ZED_DIRECTORY}"; fi; \
+	if [[ -n "$${XPRA_FORK_CPUS}" ]]; then set -- "$$@" --cpus "$${XPRA_FORK_CPUS}"; fi; \
 	"$$@"
 
 live-suite-check: live-stack-policy-check run-name-check dev-venv-check
@@ -580,8 +603,8 @@ live-xpra-hardware:
 		APPLICATION=hardware LIFECYCLE=application-exit ENCODING=h264 \
 		H264_CLIENT_POLICY=adaptive-alpha ALPHA_SCENARIOS=default
 
-live-debian-server:
-	@$(MAKE) --no-print-directory live-xpra-opengl-hardware \
+$(LIVE_EXCHANGED_TARGETS): live-debian-server-%:
+	@$(MAKE) --no-print-directory live-$* \
 		STANDALONE_SERVER_RUN="$(STANDALONE_CLIENT_RUN)" STANDALONE_CLIENT_RUN="$(STANDALONE_SERVER_RUN)"
 
 live-xpra-opengl-hardware:

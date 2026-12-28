@@ -11,6 +11,8 @@ import signal
 
 
 PROC = Path("/proc")
+# the sandbox, and its name between fork and exec, which is the name of the thread of the library:
+IMAGE_SANDBOX = re.compile(r"bwrap|gly-.*")
 
 
 def read_process(pid: int) -> dict | None:
@@ -122,6 +124,10 @@ def blocking_remaining(snapshot: dict, observations: list[dict]) -> list[dict]:
     are not waitable by Xpra; once exited and orphaned, container init owns
     their wait. Keep those zombies in raw observations but reject any live
     descendant, or any unreaped peer/direct child.
+
+    One direct child is not started by the peer: gdk-pixbuf reads images with
+    glycin since 2.44, whose loader runs in `bwrap --die-with-parent`. The
+    library gives the peer no way to end it, so it dies after the peer.
     """
     validate_snapshot(snapshot)
     if not isinstance(observations, list) or len(observations) > 128:
@@ -139,7 +145,8 @@ def blocking_remaining(snapshot: dict, observations: list[dict]) -> list[dict]:
                 or not isinstance(process["state"], str) or len(process["state"]) != 1):
             raise ValueError("invalid peer process observation identity")
         seen.add(process["pid"])
-        requires_peer_wait = process["pid"] == root_pid or expected[process["pid"]]["parent_pid"] == root_pid
+        requires_peer_wait = process["pid"] == root_pid or (
+            expected[process["pid"]]["parent_pid"] == root_pid and not IMAGE_SANDBOX.fullmatch(process["comm"]))
         exited_orphan = process["state"].upper() in {"Z", "X"} and process["parent_pid"] == 1
         if requires_peer_wait or not exited_orphan:
             blocking.append(process)

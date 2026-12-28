@@ -11,8 +11,12 @@ printf '%s\n' "$$" > /artifacts/zed.pid
 # always sends as pictures. Start Zed once the client is attached.
 # (`--start-child-after-connect` is not used: this server records it twice and
 # starts two instances.)
+# The server reads /etc/profile for its programs, and that of Debian sets PATH
+# without the directory in which a user has the executable.
+xpra=/home/lab/bin/xpra
+test -x "$xpra"
 waited=0
-until xpra info wayland-0 --socket-dir=/tmp/server-runtime/xpra-sockets 2>/dev/null \
+until "$xpra" info wayland-0 --socket-dir=/tmp/server-runtime/xpra-sockets 2>/dev/null \
         | grep -q '^client\.0\.connection\.active=True$'; do
     waited=$((waited + 1))
     if [ "$waited" -gt 240 ]; then

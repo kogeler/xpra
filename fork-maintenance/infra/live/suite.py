@@ -19,6 +19,7 @@ import log_audit
 import programs
 import runtime_audit
 import shutdown_fixture
+import workspace
 from profiles import (
     DEFAULT_NETWORK_PROFILE,
     DETACH_CHURN_CYCLES,
@@ -27,6 +28,7 @@ from profiles import (
     LIVE_SELECTION,
     NO_RENDER_NODE,
     WITHOUT_GPU_GATES,
+    exchanged_gate,
 )
 
 
@@ -135,7 +137,6 @@ def validate_member(run: str, record: dict[str, object]) -> str:
     return digest
 
 
-EXCHANGED_GATE = "live-debian-server"
 Profile = tuple[str, str, str, str, str]
 Members = list[tuple[str, Profile]]
 
@@ -146,7 +147,8 @@ def exchanged(run: str) -> bool:
 
 
 def gate(run: str, profile: Profile) -> str:
-    return EXCHANGED_GATE if exchanged(run) else LIVE_PROFILE_REQUIRED_GATES[profile]
+    ordinary = LIVE_PROFILE_REQUIRED_GATES[profile]
+    return exchanged_gate(ordinary) if exchanged(run) else ordinary
 
 
 def without_gpu_members(prefix: str, only: str = "") -> Members:
@@ -158,15 +160,15 @@ def without_gpu_members(prefix: str, only: str = "") -> Members:
 
 
 def members(prefix: str) -> Members:
+    """Every profile in both directions, one after the other: a failure shows at once if it belongs to one of them."""
     job.validate_name(prefix)
     # Exercise the shared clipboard/draw queue first, then the other profiles.
     profiles = sorted(
         LIVE_PROFILE_REQUIRED_GATES,
         key=lambda profile: (profile[0] not in {"clipboard", "subsurface"}, profile),
     )
-    result = [(f"{prefix}-{LIVE_PROFILE_REQUIRED_GATES[profile]}", profile) for profile in profiles]
-    result.insert(2, (f"{prefix}-{EXCHANGED_GATE}", EXCHANGED_GATES[EXCHANGED_GATE]))
-    return result
+    return [(f"{prefix}-{name}", profile) for profile in profiles
+            for name in (LIVE_PROFILE_REQUIRED_GATES[profile], exchanged_gate(LIVE_PROFILE_REQUIRED_GATES[profile]))]
 
 
 def runtime_images(run: str, digest: str) -> tuple[str, str]:
@@ -234,17 +236,19 @@ def bound_member(run: str, profile: Profile, expected_inputs: tuple[str, str, st
 
 
 def check(prefix: str) -> dict[str, object]:
-    """Revalidate all eleven retained named results, not a caller-supplied subset."""
+    """Revalidate the retained named results of all profiles in both directions, not a caller-supplied subset."""
     expected_inputs = current_inputs()
     common: tuple[object, ...] | None = None
     zed: tuple[object, object] | None = None
+    # the contexts and images, and the executables, of each direction:
+    built: dict[bool, tuple[object, ...]] = {}
     executables: dict[bool, tuple[str, str]] = {}
     results: dict[str, str] = {}
     for run, profile in members(prefix):
         record, digest = bound_member(run, profile, expected_inputs)
         if record["render_node"] == NO_RENDER_NODE:
             raise job.JobError(f"the complete live suite needs a GPU: {run}")
-        # Application fixtures differ; source, queue, context and physical profile must not.
+        # Application fixtures differ; source, queue and physical profile must not.
         provenance = record["input_provenance"]
         packages = provenance["packages"]
         pair = packages["server"]["archive_sha256"], packages["client"]["archive_sha256"]
@@ -253,20 +257,17 @@ def check(prefix: str) -> dict[str, object]:
         shared = tuple(provenance[key] for key in (
             "source_archive_sha256", "source_workflow_sha256", "server_selection_resolution_sha256",
         )) + (record["render_node"], record["network_profile"])
-        if exchanged(run):
-            # its images and its context differ, everything else must not
-            if common is not None and shared != common[:len(shared)]:
-                raise job.JobError(f"live suite members have different frozen inputs: {run}")
-            results[run] = digest
-            continue
-        shared += (provenance["server_context_sha256"], provenance["server_context_archive_sha256"], *runtime_images(run, digest))
         if common is not None and shared != common:
             raise job.JobError(f"live suite members have different frozen inputs: {run}")
         common = shared
+        # each direction has its own images, because the systems of its endpoints are exchanged
+        own = (provenance["server_context_sha256"], provenance["server_context_archive_sha256"], *runtime_images(run, digest))
+        if built.setdefault(exchanged(run), own) != own:
+            raise job.JobError(f"live suite members of one direction have different frozen inputs: {run}")
         if profile[0] == "zed":
             application = (provenance["zed_archive_sha256"], provenance["zed_binary_sha256"])
             if zed is not None and application != zed:
-                raise job.JobError("live suite Zed payload changed between RGB and H.264")
+                raise job.JobError("live suite Zed payload changed between its members")
             zed = application
         results[run] = digest
     if executables[True] != executables[False][::-1]:
@@ -284,7 +285,7 @@ def check(prefix: str) -> dict[str, object]:
 
 
 def continuation(prefix: str, first: str | None) -> list[tuple[str, tuple[str, str, str, str, str]]]:
-    """The ordered members to run: all eleven, or those from one gate to the last."""
+    """The ordered members to run: all of them, or those from one gate to the last."""
     runs = members(prefix)
     if not first:
         return runs
@@ -329,7 +330,7 @@ def run_members(runs: Members, args: argparse.Namespace, expected: tuple[str, st
             [sys.executable, str(Path(job.__file__)), "wait", run],
             [sys.executable, str(Path(job.__file__)), "remove", run],
         ):
-            result = subprocess.run(invocation, check=False)
+            result = subprocess.run(invocation, check=False, **workspace.inherit(args.reserved))
             if result.returncode:
                 print(f"live suite stopped at {run}; inspect its named logs before retrying", file=sys.stderr)
                 return result.returncode, unexplained
@@ -395,8 +396,10 @@ def main() -> int:
         help="continue with this gate and the ones after it (run only, never acceptance)",
     )
     parser.add_argument("--gate", default="", help="only this gate (without-gpu only)")
+    parser.add_argument("--cpus", type=int, help="run on this number of processors, which no other such job has")
     args = parser.parse_args()
     try:
+        args.reserved = workspace.processors(args.cpus)
         if args.action == "without-gpu":
             return run_without_gpu(args)
         if args.gate:
@@ -404,10 +407,10 @@ def main() -> int:
         if args.action == "run":
             return run_all(args)
         if args.from_gate:
-            raise job.JobError("live suite check always verifies all eleven profiles")
+            raise job.JobError("live suite check always verifies all profiles")
         print(json.dumps(check(args.run), indent=2, sort_keys=True))
         return 0
-    except (job.JobError, OSError, ValueError) as error:
+    except (job.JobError, workspace.WorkspaceError, OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
 

@@ -2,9 +2,9 @@
 
 ## Model
 
-`develop` is the upstream base (`master`) plus the fork's own commits. There is
-no other branch and no Git worktree: every operation below runs in the single
-`develop` checkout. The fork's commits belong to exactly one of two classes,
+`develop` is the upstream base (`master`) plus the fork's own commits. An own
+branch has the same model, and every operation below acts on the current branch
+([branches and worktrees](worktrees.md)). The fork's commits belong to exactly one of two classes,
 which never touch the same files:
 
 | Class | Paths | Message |

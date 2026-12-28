@@ -169,7 +169,7 @@ oracle. Explain option defaults affecting reachability. Distinguish behavior
 really exercised from behavior not proved; successful rendering or paste may
 miss lifecycle or warning failures. For package changes explain payload
 ownership, import/link and runtime proof. Every live endpoint contains the
-complete stack, and patch acceptance requires all eleven profiles. This section
+complete stack, and patch acceptance requires all profiles. This section
 cannot create a case-only live exception.
 
 ### Invariants not to simplify

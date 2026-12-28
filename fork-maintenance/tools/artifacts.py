@@ -28,6 +28,7 @@ from pathlib import Path
 
 import contrib
 import knowledge
+import workspace
 import tomllib
 
 POLICY_PATH = contrib.AUTOMATION_ROOT / "artifacts.toml"
@@ -36,6 +37,8 @@ WORK = Path("work")
 CLEAN = "clean"
 CLOSE = "close"
 GROUPS = ("permanent", "infrastructure", "task", "containers")
+# the jobs of each stand have their records in another place:
+STANDS = {"upstream": contrib.UPSTREAM_TEST_OWNER, "live": "live", "standalone": contrib.STANDALONE_OWNER}
 IDLE_PROTECTIONS = {"retained lifecycle lock", "cleanup transaction infrastructure"}
 ACTIONS = {
     "plan": (CLEAN, "plan"),
@@ -155,63 +158,21 @@ def suffix_identity(name: str, suffixes: tuple[str, ...]) -> str | None:
 
 
 def podman_identities() -> dict[str, set[str]]:
-    """Read-only: even exited containers protect their records until removal."""
-    result: dict[str, set[str]] = {"upstream": set(), "live": set(), "standalone": set()}
-    for owner, group in (
-        (contrib.UPSTREAM_TEST_OWNER, "upstream"),
-        ("live", "live"),
-        (contrib.STANDALONE_OWNER, "standalone"),
-    ):
-        listed = contrib.run(
-            ("podman", "ps", "--all", "--quiet", "--filter", f"label=io.xpra.fork-maintenance.owner={owner}")
-        )
-        ids = listed.stdout.splitlines()
-        if not ids:
-            continue
-        inspected = json.loads(contrib.run(("podman", "inspect", *ids)).stdout)
-        if not isinstance(inspected, list) or len(inspected) != len(ids):
-            contrib.fail("cannot bind every owned container before artifacts cleanup")
-        for item in inspected:
-            labels = item["Config"]["Labels"] or {}
-            if labels.get("io.xpra.fork-maintenance.owner") != owner:
-                contrib.fail("container ownership changed during artifacts planning")
-            name = (
-                str(item["Name"]).lstrip("/")
-                if group == "upstream"
-                else str(
-                    labels.get(
-                        "io.xpra.fork-maintenance.run-id" if group == "live" else "io.xpra.fork-maintenance.run-name",
-                        "",
-                    )
-                )
-            )
-            result[group].add(identity(name))
-    listed = contrib.run(
-        ("podman", "network", "ls", "--quiet", "--filter", "label=io.xpra.fork-maintenance.owner=live")
-    )
-    ids = listed.stdout.splitlines()
-    if ids:
-        inspected = json.loads(contrib.run(("podman", "network", "inspect", *ids)).stdout)
-        if not isinstance(inspected, list) or len(inspected) != len(ids):
-            contrib.fail("cannot bind every owned network before artifacts cleanup")
-        for item in inspected:
-            labels = item.get("labels", item.get("Labels", {})) or {}
-            result["live"].add(identity(str(labels.get("io.xpra.fork-maintenance.run-id", ""))))
+    """Read-only: even exited containers of this checkout protect their records until removal."""
+    result: dict[str, set[str]] = {group: set() for group in STANDS}
+    groups = {stand: group for group, stand in STANDS.items()}
+    for item in workspace.objects(workspace.filters(), ("container", "network")):
+        if item.stand not in groups:
+            contrib.fail(f"a {item.kind} of this checkout has an unknown stand: {item.stand!r}")
+        if item.run:  # a foreground test has no record which needs protection
+            result[groups[item.stand]].add(identity(item.run))
     return result
 
 
-def protections(root: Path, *, inspect_runtime: bool = True) -> dict[Path, str]:
-    names = (
-        podman_identities()
-        if inspect_runtime
-        else {"upstream": set(), "live": set(), "standalone": set()}
-    )
-    # Ownership is an unconditional safety boundary, even if a future policy
-    # edit accidentally omits a runtime/lock namespace from recursive keep.
-    protected = {
-        path.relative_to(root): "retained lifecycle lock" for path in contrib.cleanup_lock_paths(root.parent.parent)
-    }
-    protected[Path("cycle-cleanups")] = "cleanup transaction infrastructure"
+def job_names(root: Path) -> tuple[dict[str, set[str]], dict[Path, str]]:
+    """The jobs which are not removed yet, by their records, and the paths which belong to them."""
+    names: dict[str, set[str]] = {group: set() for group in STANDS}
+    protected: dict[Path, str] = {}
     for path in entries(root, "upstream-tests/runs"):
         if path.name == ".lifecycle.lock":
             continue
@@ -240,6 +201,21 @@ def protections(root: Path, *, inspect_runtime: bool = True) -> dict[Path, str]:
     for path in entries(root, "standalone/runs"):
         names["standalone"].add(identity(path.name))
         protected[path.relative_to(root)] = f"standalone runtime not removed: {path.name}"
+    return names, protected
+
+
+def protections(root: Path, *, inspect_runtime: bool = True) -> dict[Path, str]:
+    # Ownership is an unconditional safety boundary, even if a future policy
+    # edit accidentally omits a runtime/lock namespace from recursive keep.
+    protected = {
+        path.relative_to(root): "retained lifecycle lock" for path in contrib.cleanup_lock_paths(root.parent.parent)
+    }
+    protected[Path("cycle-cleanups")] = "cleanup transaction infrastructure"
+    names, owned = job_names(root)
+    protected.update(owned)
+    if inspect_runtime:
+        for group, found in podman_identities().items():
+            names[group] |= found
     for path in entries(root, "standalone/results"):
         # `collect` stages its result under a leading dot:
         name = path.name.removeprefix(".").removesuffix(".partial") if path.name.startswith(".") else path.name
@@ -299,8 +275,15 @@ def close_blockers(root: Path, policy: Policy, protected: dict[Path, str]) -> di
                 path.relative_to(root),
                 "session close: lifecycle state is not idle; finish it through its owning target",
             )
-    for path, reason in knowledge.inspect(root)[1]:
-        blockers[path] = f"session close: knowledge: {reason}"
+    if (root.parent.parent / ".git").is_file():
+        # a worktree: its session writes the record into the main checkout, and nothing may survive here
+        for path in busy_paths(root / knowledge.ROOT):
+            blockers[path.relative_to(root)] = "session close: the knowledge base is in the main checkout; move it there"
+    else:
+        with knowledge.exclusive(root):
+            problems = knowledge.inspect(root)[1]
+        for path, reason in problems:
+            blockers[path] = f"session close: knowledge: {reason}"
     contrib.require_owned_directory(root.parent, "artifact root")
     for path in sorted(root.parent.iterdir()):
         if path != root:
@@ -480,7 +463,7 @@ def main() -> int:
         if scope == CLOSE and action == "check":
             print(f"session_closed={'no' if incomplete else 'yes'}")
         return 1 if incomplete else 0
-    except (contrib.ContribError, OSError, ValueError, KeyError, TypeError) as error:
+    except (contrib.ContribError, workspace.WorkspaceError, OSError, ValueError, KeyError, TypeError) as error:
         print(f"artifacts: {error}", file=sys.stderr)
         return 2
 

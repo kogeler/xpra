@@ -61,10 +61,10 @@ start a new upstream-refresh cycle. Until then, case work, tests, CI, and live
 acceptance use the embedded source commit without a network query and without
 requiring fork/canonical master equality or a new rebase.
 
-The single `develop` checkout is the only working tree. There is no other
-branch in the workflow, no linked Git worktree and no replaceable canonical
-checkout: every operation, including an upstream rebase, runs in that
-checkout. Runners copy their frozen source and case diffs into private
+Work happens on `develop` or on an own branch, in the main checkout or in a
+linked Git worktree ([rules](docs/runbooks/worktrees.md)); a clone is never a
+place of work. An upstream rebase runs only on `develop` in the main checkout.
+Runners copy their frozen source and case diffs into private
 container payloads; such a copy has no fork remote and is never a source of
 branch history. Automation resolves the repository root as the parent of
 `fork-maintenance/` and fails if that path is not the Git top level.
@@ -163,7 +163,7 @@ every `case-check`, `stack-check` and `ci-layout-check` must pass. It does not
 query master freshness.
 
 `isolated-start-check` is the investigation and runner-start boundary. It
-requires the checked-out branch to remain `develop`, locates the unique
+accepts every branch except `master`, refuses a detached `HEAD`, locates the unique
 embedded source commit without fetch or `ls-remote`, refuses dirty product
 paths, and permits local changes only in the control paths. It uses local
 `master` as the history anchor, falling back to cached `origin/master` only
@@ -171,17 +171,27 @@ when local `master` is absent. It records the branch, HEAD, worktree status,
 and embedded source commit, verifies the selected ref did not move, and must
 not change any of them.
 
-### No other branches or worktrees
+### Own branches and worktrees
 
-Case work never uses a per-case, topic or temporary branch or a
-`git worktree`. Splitting, merging or rewording cases uses an explicit
-non-interactive rebase of `develop` itself. The independence and removability
+An own branch has the same commits as `develop`: control commits and one commit
+per case, without merge commits. Checks, tests and case operations use the
+current branch and never move another one. `land-check` proves that a branch can
+become `develop` with a fast-forward: it stands on top of `develop`, its history
+is valid and its checkout is clean.
+
+Podman objects belong to the checkout which created them: each container, network
+and image has the label `io.xpra.fork-maintenance.workspace`, and a stand reads and
+removes only objects with its own value. Names are random and an image is used by
+the ID which its build returned, so equal `RUN` names in two checkouts do not meet.
+
+Splitting, merging or rewording cases uses an explicit
+non-interactive rebase of the current branch. The independence and removability
 proofs of the checks are in-memory merges (`git merge-tree --write-tree`); they
 create no branch and check out no other tree.
 
 ## Case contract
 
-Every case is exactly one case commit on `develop` plus its documentation
+Every case is exactly one case commit on its branch plus its documentation
 directory `cases/<slug>/`, which only control commits change. A case is either
 a production case or the single `kind = "test-quarantine"` duty case. The case
 commit holds the code change and its focused regression tests: production
@@ -235,7 +245,7 @@ changes.
 
 The manifest schema retains `[evidence].required_gates` as declarative
 behavioral ownership metadata. It never admits a case-selected live run and
-never waives the mandatory eleven-profile complete-stack suite for any case
+never waives the mandatory complete-stack suite for any case
 change. Shared boundaries may be described by multiple cases without
 duplicating live runs: every scenario uses all case commits on both endpoints.
 Declaration alone is not evidence that a gate passed and does not authorize
@@ -573,7 +583,7 @@ exact valid new-base controls instead of repeating them at each numbered phase.
 7. run every patched focused and native gate, all three complete upstream test
    legs (`full`, `full-cython`, and `full-no-compat`), every
    case-specific durable package boundary including both real Ubuntu 26.04 and
-   Debian 13 builds against the complete resulting stack, and all eleven fixed
+   Debian 13 builds against the complete resulting stack, and all fixed
    positive stack live profiles, even if the case commits replayed without
    textual changes;
 8. reproduce any newly failing author test on this exact clean master before
@@ -762,7 +772,7 @@ must not copy concrete profile names, arguments, or values into assertions.
 Both YAML files and the loader are part of the frozen harness digest. The main
 owner and final report bind the selected network-profile name.
 
-All eleven live profiles require the complete current `STACK=develop` selection
+All live profiles require the complete current `STACK=develop` selection
 (every case commit) on BOTH endpoints. Case-only, partial-stack and
 clean-client/server live tests
 are prohibited, including new tests. An
@@ -791,7 +801,7 @@ driver, Xpra source, release build or all-stream VA-context assertion changes.
 
 Every positive live wrapper accepts `NETWORK_PROFILE=<name>`. Omitting it uses
 the `default_profile` declared only in `profiles.yml`. The normal required
-eleven-gate acceptance ladder runs once with that default. Other tracked
+acceptance ladder runs once with that default. Other tracked
 network profiles exercise the same positive gates on operator request; they do
 not create additional mandatory gates or weaken any rendering, codec,
 lifecycle, or cleanup assertion.
@@ -999,7 +1009,7 @@ fixture ownership, test/oracle, package and documentation repairs. Every active
 case must pass `case-check` and the complete stack must pass `stack-check`
 BEFORE the complete acceptance live pass, not afterwards. Check affected fixture
 owners and dependencies as soon as they are edited. After one successful
-uninterrupted eleven-profile pass and `live-suite-check`, fill only missing final
+uninterrupted pass and `live-suite-check`, fill only missing final
 upstream matrix legs. Never run that matrix between live fixes or before own
 live acceptance. A new full run/build needs a recorded missing requirement or
 exact changed exercised input and an explanation why existing proof cannot be
@@ -1025,7 +1035,7 @@ when the build/package boundary itself is being diagnosed, not by habit.
 Final acceptance freezes reviewed code, tests, queue composition, fixture/oracle
 and build inputs, then fills only missing or invalidated requirements:
 clean/focused/native controls, current clean quarantine reassessment, complete
-fork-control tests, `full`, `full-cython`, `full-no-compat`, and all eleven live
+fork-control tests, `full`, `full-cython`, `full-no-compat`, and all live
 profiles with the complete stack on both endpoints for every case validation.
 Live acceptance uses both exact executables under the runtime rule. Evidence from development
 may satisfy an unchanged final requirement; its phase or age alone is not
@@ -1078,7 +1088,7 @@ commands, runner behavior, and live assertions must remain unchanged. Run
 `case-check` and `stack-check` for the rewritten commit, whitespace checks and
 the affected fork-control tests, and describe the proof at handoff. Do not
 repeat unchanged focused, native, or full-matrix checks on that rewrite. The
-complete eleven-profile live coverage remains mandatory; an already accepted
+complete live coverage remains mandatory; an already accepted
 pass with proved equivalent exercised inputs satisfies it, including after
 such a rewrite. Do not rebuild packages or repeat that pass to replace raw
 provenance IDs. If any condition is
@@ -1090,7 +1100,7 @@ clean quarantine reassessment, tests-only controls for production cases which
 own retained tests, documented semantic inspection for those which do not,
 patched focused and native gates, every case-specific durable package boundary
 against the complete resulting stack, all three author-test legs, and
-all eleven fixed positive live profiles with the complete stack selection. These
+all fixed positive live profiles with the complete stack selection. These
 are requirements on the stable new-base candidate, not after each adaptation.
 
 Ordinary acceptance is green. Investigate a failure outside selected paths with
@@ -1117,9 +1127,11 @@ final gates, not automatic execution of the entire ladder after every edit.
 The live runner keeps direct Xpra boundaries distinct from SSH orchestration.
 The mandatory positive suite is Zed RGB, adaptive-alpha Zed H.264, RGB detach,
 RGB transport loss, native-Wayland keymap input, Vulkan H.264, OpenGL H.264,
-X11 clipboard, Wayland subsurface composition and ordinary Wayland programs.
+X11 clipboard, Wayland subsurface composition and ordinary Wayland programs, each
+of them with the server on Ubuntu 26.04 (`live-X`) and on Debian 13
+(`live-debian-server-X`), and with the same assertions in both directions.
 Every case validation ends
-with one complete pass of all eleven through
+with one complete pass of all members through
 `live-all STACK=develop RUN=<fresh-prefix>` without a fix in between. A single
 profile, a `FROM=<gate>` continuation, a case gate declaration or a previous
 partial suite cannot accept an alteration. Each profile uses its own named
@@ -1134,9 +1146,10 @@ Once a complete pass and suite-check succeed, do not repeat them for the same
 exercised inputs. The equivalence rule above also applies to history-only case
 repairs; successful coverage is reused, not waived. Retained reports and exact
 removal transactions remain available under their original identities to
-`live-suite-check`, which revalidates all eleven profiles against the current
-source, complete queue and harness, common context/hardware/network inputs, and
-unchanged Zed payload for the two Zed profiles. Missing, failed, stale, mixed
+`live-suite-check`, which revalidates all profiles against the current
+source, complete queue and harness, common hardware/network inputs, one context and
+one pair of images for each direction, the same two executables exchanged between
+them, and unchanged Zed payload for the four Zed members. Missing, failed, stale, mixed
 or tampered members fail closed. Foreground control-shell interruption leaves
 only the currently running child under its existing named lifecycle, never an
 unowned workload.
@@ -1189,7 +1202,7 @@ mutable installation cache or permission to reuse a mismatched image. Verify
 new layout behavior in a named live run; claim measured cache savings only
 after observing the corresponding fixture-only rebuild.
 
-The positive `live-x11-clipboard` gate is one of the eleven full-stack profiles.
+The positive `live-x11-clipboard` gate is one of the full-stack profiles.
 It requires `STACK=develop`, no `CASE`, and fixes `APPLICATION=clipboard`,
 `LIFECYCLE=application-exit`, `ENCODING=rgb`, strict H.264 policy and the default
 alpha scenario. The complete queue is identical on the native-Wayland server

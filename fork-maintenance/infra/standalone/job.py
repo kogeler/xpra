@@ -54,6 +54,7 @@ import contrib  # noqa: E402
 import downloads  # noqa: E402
 import package_version  # noqa: E402
 import podman_policy  # noqa: E402
+import workspace  # noqa: E402
 
 STATE_ROOT = PROJECT_ROOT / ".artifacts" / "fork-maintenance" / "standalone"
 RUN_ROOT = STATE_ROOT / "runs"
@@ -61,8 +62,7 @@ RESULT_ROOT = STATE_ROOT / "results"
 LOCAL_ROOT = STATE_ROOT / "local"
 LOCK = STATE_ROOT / ".lifecycle.lock"
 OWNER = "xpra-standalone"
-LABEL = "io.xpra.fork-maintenance"
-IMAGE = "localhost/xpra-standalone"
+IMAGE = "xpra-standalone"
 SCHEMA = 1
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
@@ -79,7 +79,7 @@ EXTRA_UNIT_MODULES = (
     "unit.server.window.video_compress_test", "unit.wayland.window_test",
 )
 EXPECTED_ERRORS = (background_job.BackgroundJobError, container_payload.PayloadError, contrib.ContribError,
-                   podman_policy.PodmanPolicyError, OSError, ValueError, KeyError, tarfile.TarError)
+                   podman_policy.PodmanPolicyError, workspace.WorkspaceError, OSError, ValueError, KeyError, tarfile.TarError)
 
 
 class JobError(RuntimeError):
@@ -296,14 +296,20 @@ def document(_args: argparse.Namespace) -> int:
 
 
 def build_image(stage: str, context: Path, arguments: dict[str, str], tag: str, *, scratch: bool = False) -> str:
-    """Build one stage of the Containerfile; podman reuses the unchanged earlier ones, unless it starts from scratch."""
-    argv = ["podman", "build", *(("--target", stage) if stage else ()), *(("--no-cache",) if scratch else ()), "--tag", tag,
-            "--label", f"{LABEL}.owner={OWNER}", "--file", "Containerfile", *downloads.build_options()]
-    for name, value in arguments.items():
-        argv += ["--build-arg", f"{name}={downloads.base_image(value) if name == 'BASE_IMAGE' else value}"]
-    entries = [container_payload.PayloadEntry(path, PurePosixPath(path.name)) for path in sorted(context.iterdir())]
-    container_payload.stream_to_process([*argv, "-"], entries)
-    return command(["podman", "image", "inspect", "--format", "{{.Id}}", tag]).stdout.strip().removeprefix("sha256:")
+    """Build one stage of the Containerfile; podman reuses the unchanged earlier ones, unless it starts from scratch.
+
+    The ID comes from the build itself: another build can take over the tag at any time.
+    """
+    with tempfile.TemporaryDirectory(prefix="image.", dir=context.parent) as scratch_directory:
+        iidfile = Path(scratch_directory) / "id"
+        argv = [*workspace.create("build", workspace.labels(OWNER)), "--iidfile", str(iidfile),
+                *(("--target", stage) if stage else ()), *(("--no-cache",) if scratch else ()), "--tag", tag,
+                "--file", "Containerfile", *downloads.build_options()]
+        for name, value in arguments.items():
+            argv += ["--build-arg", f"{name}={downloads.base_image(value) if name == 'BASE_IMAGE' else value}"]
+        entries = [container_payload.PayloadEntry(path, PurePosixPath(path.name)) for path in sorted(context.iterdir())]
+        container_payload.stream_to_process([*argv, "-"], entries)
+        return iidfile.read_text(encoding="ascii").strip().removeprefix("sha256:")
 
 
 def write_context(context: Path, source: dict[str, Any], build: dict[str, Any]) -> None:
@@ -326,15 +332,14 @@ def worker(args: argparse.Namespace) -> int:
     context = directory / "context"
     write_context(context, source, build)
     arguments = build_arguments(build["distro"], build["architecture"], build["id"])
-    image = build_image("result", context, arguments, f"{IMAGE}:{build['distro']}", scratch=record["scratch"])
+    image = build_image("result", context, arguments, workspace.image_name(IMAGE, build["distro"]), scratch=record["scratch"])
     # the image with the interpreter which the build uses, for the unit tests of the cases:
-    installed = build_image("installed", context, arguments, f"{IMAGE}:{build['distro']}-installed")
+    installed = build_image("installed", context, arguments, workspace.image_name(IMAGE, f"{build['distro']}-installed"))
     background_job.publish_json(directory / "images.json", {"installed": installed, "result": image})
     shutil.rmtree(context)
     container_payload.extract_from_process(
-        ["podman", "run", "--rm", "--network=none", "--name", f"{OWNER}-{args.name}",
-         "--label", f"{LABEL}.owner={OWNER}", "--label", f"{LABEL}.run-name={args.name}",
-         image, "tar", "-c", "-C", "/build/out", "manifest.json", build["executable"]],
+        [*workspace.create("run", workspace.labels(OWNER, args.name)), "--rm", "--network=none",
+         "--name", workspace.object_name(OWNER, "result"), image, "tar", "-c", "-C", "/build/out", "manifest.json", build["executable"]],
         directory / "out")
     validate_build(directory / "out", record)
     print(f"built {build['executable']}", flush=True)
@@ -578,9 +583,10 @@ def wait(args: argparse.Namespace) -> int:
 
 
 def remove_containers(name: str) -> None:
-    filters = ["--filter", f"label={LABEL}.owner={OWNER}", "--filter", f"label={LABEL}.run-name={name}"]
+    filters = workspace.filters(OWNER, name)
     if ids := command(["podman", "ps", "--all", "--quiet", *filters]).stdout.split():
-        command(["podman", "rm", "--force", "--time=1", *ids])
+        for object_id in ids:
+            workspace.remove_container(object_id, command)
     if networks := command(["podman", "network", "ls", "--quiet", *filters]).stdout.split():
         command(["podman", "network", "rm", *networks])
 
@@ -704,7 +710,7 @@ def check_images(build: dict[str, Any], installed: str, context: Path, scenarios
         return {tag: build_image(stage, clean, {
             "BASE_IMAGE": selected["image"], "APT_SNAPSHOT": selected["apt_snapshot"], "PACKAGES": " ".join(packages),
             "TOOLS": " ".join(config["check"]["tools"]), "BRINGS_PYTHON": brings_python,
-        }, f"{IMAGE}-check:{distro}-{tag}")}
+        }, workspace.image_name(f"{IMAGE}-check", f"{distro}-{tag}"))}
 
     def role_images(role: str) -> dict[str, str]:
         packages = runtime_packages(distro, role, architecture, clean=True)
@@ -721,9 +727,9 @@ def check_images(build: dict[str, Any], installed: str, context: Path, scenarios
             debian = config["distro"]["debian-13"]
             jobs.append(pool.submit(lambda: {"browser": build_image("clean", clean, {
                 "BASE_IMAGE": debian["image"], "APT_SNAPSHOT": debian["apt_snapshot"],
-                "PACKAGES": " ".join(config["check"]["browser_tools"])}, f"{IMAGE}-check:browser")}))
+                "PACKAGES": " ".join(config["check"]["browser_tools"])}, workspace.image_name(f"{IMAGE}-check", "browser"))}))
         if "unit" in scenarios:
-            jobs.append(pool.submit(lambda: {"unit": build_image("", unit_context, {}, f"{IMAGE}-check:{distro}-unit")}))
+            jobs.append(pool.submit(lambda: {"unit": build_image("", unit_context, {}, workspace.image_name(f"{IMAGE}-check", f"{distro}-unit"))}))
         return {name: image for job in jobs for name, image in job.result().items()}
 
 
@@ -828,13 +834,12 @@ def lock(args: argparse.Namespace) -> int:
         for name in ("Containerfile", "fetch.sh", "uv-requirements.txt"):
             shutil.copy(RUNNER_ROOT / name, context / name)
         distro = sorted(load_config()["distro"])[0]
-        image = build_image("toolchain", context, build_arguments(distro, host_architecture(), "lock"), f"{IMAGE}:toolchain")
+        image = build_image("toolchain", context, build_arguments(distro, host_architecture(), "lock"), workspace.image_name(IMAGE, "toolchain"))
         inputs = [container_payload.PayloadEntry(RUNNER_ROOT / name, PurePosixPath(name))
                   for name in ("pyproject.toml", "uv.lock") if (RUNNER_ROOT / name).exists()]
         script = "mkdir /lock && cd /lock && tar -x && uv lock -q " + ("--upgrade " if args.upgrade else "") \
             + "&& cat uv.lock"
-        container_payload.exchange_to_file(["podman", "run", "--rm", "--interactive", "--label", f"{LABEL}.owner={OWNER}",
-                                    "--label", f"{LABEL}.run-name=lock",
+        container_payload.exchange_to_file([*workspace.create("run", workspace.labels(OWNER, "lock")), "--rm", "--interactive",
                                     image, "sh", "-euc", script], inputs, returned)
         after = lock_versions(returned)
         target.write_bytes(returned.read_bytes())

@@ -41,6 +41,7 @@ import package_runtime  # noqa: E402 - preserve post-bootstrap import order
 import peer_processes  # noqa: E402 - preserve post-bootstrap import order
 import PIL  # noqa: E402 - preserve post-bootstrap import order
 import podman_policy  # noqa: E402 - needs the tools-path bootstrap above
+import workspace  # noqa: E402 - needs the tools-path bootstrap above
 import runtime_audit  # noqa: E402 - needs the tools-path bootstrap above
 import ssh_fixture  # noqa: E402 - preserve post-bootstrap import order
 import shutdown_fixture  # noqa: E402 - preserve post-bootstrap import order
@@ -76,6 +77,7 @@ DEVELOPMENT_LOCK = dev_environment.PROJECT / "uv.lock"
 BACKGROUND_SUPERVISOR = MAINTENANCE_ROOT / "tools" / "background_job.py"
 PAYLOAD_HELPER = MAINTENANCE_ROOT / "tools" / "container_payload.py"
 PODMAN_POLICY = MAINTENANCE_ROOT / "tools" / "podman_policy.py"
+WORKSPACE_TOOL = MAINTENANCE_ROOT / "tools" / "workspace.py"
 LIVE_CONFIG_MODULE = INFRA_ROOT / "live_config.py"
 NETWORK_PROFILES_CONFIG = MAINTENANCE_ROOT / "profiles.yml"
 LIVE_CLI_CONFIG = MAINTENANCE_ROOT / "live-cli.yml"
@@ -92,7 +94,7 @@ WAIT_SECONDS = 60.0
 CLIPBOARD_MONITOR_SECONDS = 120.0
 CLIPBOARD_JSONL_BYTES = 1024 * 1024
 CLIPBOARD_JSONL_EVENTS = 128
-# the ordinary direction, and the exchanged one of live-debian-server:
+# the ordinary direction, and the exchanged one of the live-debian-server-* gates:
 SYSTEM_PAIRS = (("ubuntu-26.04", "debian-13"), ("debian-13", "ubuntu-26.04"))
 # where a user has the executable, and the interpreter inside of its unpacked files:
 XPRA_EXECUTABLE = str(package_runtime.EXECUTABLE)
@@ -377,6 +379,7 @@ HARNESS_INPUTS = (
     TOOLS_ROOT / "retry.sh",
     TOOLS_ROOT / "downloads.py",
     PODMAN_POLICY,
+    WORKSPACE_TOOL,
     TOOLS_ROOT / "runtime_audit.py",
     NETWORK_PROFILES_CONFIG,
     LIVE_CLI_CONFIG,
@@ -2340,10 +2343,7 @@ def inspect_maintenance_image(
     ):
         raise LabFailure(f"image has invalid provenance labels: {image}")
     expected = {
-        "io.xpra.fork-maintenance.context": context_digest,
-        "io.xpra.fork-maintenance.owner": "live",
-        "io.xpra.fork-maintenance.role": role,
-        "io.xpra.fork-maintenance.source": source_commit,
+        **workspace.labels("live", more={"context": context_digest, "role": role, "source": source_commit}),
     }
     maintenance_labels = {
         key: value for key, value in labels.items() if key.startswith(MAINTENANCE_LABEL_PREFIX)
@@ -2360,6 +2360,28 @@ def inspect_maintenance_image(
     ):
         raise LabFailure(f"image has no immutable identifier: {image}")
     return {"id": image_id, "labels": maintenance_labels}
+
+
+def present_image(image: str, *, role: str, base: str, source_commit: str, context_digest: str) -> str:
+    """The image which an earlier job of this checkout has built from the same inputs, or nothing.
+
+    The members of a suite have to run the same images. The layer cache cannot
+    promise that: two checkouts which build at the same time both add a layer
+    for the same step, and a later build takes any of them.
+    """
+    if run(["podman", "image", "exists", image], check=False, announce=False).returncode:
+        return ""
+    try:
+        found = inspect_maintenance_image(image, role=role, source_commit=source_commit, context_digest=context_digest)["id"]
+    except LabFailure:
+        return ""
+    layers, below = (
+        json.loads(run(["podman", "image", "inspect", name], announce=False).stdout)[0]["RootFS"]["Layers"]
+        if run(["podman", "image", "exists", name], check=False, announce=False).returncode == 0 else []
+        for name in (found, base)
+    )
+    # a newer base image needs a new build
+    return found if below and layers[:len(below)] == below else ""
 
 
 def verify_container_image(container: str, expected_image_id: str) -> None:
@@ -3761,8 +3783,9 @@ def resolve_embedded_source() -> tuple[str, str, int]:
         raise LabFailure(f"Xpra fork checkout is missing: {SOURCE_REPOSITORY}")
     if git_output("rev-parse", "--is-inside-work-tree") != "true":
         raise LabFailure(f"Xpra source is not a working tree: {SOURCE_REPOSITORY}")
-    if git_output("branch", "--show-current") != "develop":
-        raise LabFailure("live acceptance must run from the current develop branch")
+    branch = git_output("branch", "--show-current")
+    if branch in ("", "master"):
+        raise LabFailure("live tests run from a branch with the fork commits, not from master or a detached HEAD")
     head = git_output("rev-parse", "HEAD")
     local_refs = git_output("for-each-ref", "--format=%(refname)", "refs/heads/master").splitlines()
     source_ref = "refs/heads/master" if "refs/heads/master" in local_refs else "refs/remotes/origin/master"
@@ -3770,10 +3793,10 @@ def resolve_embedded_source() -> tuple[str, str, int]:
     if not re.fullmatch(r"[0-9a-f]{40}", head) or not re.fullmatch(
         r"[0-9a-f]{40}", source_tip
     ):
-        raise LabFailure(f"could not resolve develop or {source_ref}")
+        raise LabFailure(f"could not resolve {branch} or {source_ref}")
     bases = git_output("merge-base", "--all", source_tip, head).splitlines()
     if len(bases) != 1 or not re.fullmatch(r"[0-9a-f]{40}", bases[0]):
-        raise LabFailure("current develop has no single embedded source boundary")
+        raise LabFailure(f"{branch} has no single embedded source boundary")
     commit = bases[0]
     describe = git_output("describe", "--long", "--always", "--tags", commit)
     parts = describe.split("-")
@@ -3785,7 +3808,7 @@ def resolve_embedded_source() -> tuple[str, str, int]:
         git_output("rev-parse", "HEAD") != head
         or git_output("rev-parse", source_ref) != source_tip
     ):
-        raise LabFailure("develop or source ref changed while freezing source")
+        raise LabFailure(f"{branch} or source ref changed while freezing source")
     return commit, commit_marker, revision
 
 
@@ -4376,11 +4399,15 @@ def freeze_owned_inputs(
     }
 
 
-def system_build_arguments(manifest: dict[str, Any]) -> list[str]:
-    """The base images follow from the systems for which the two executables were built."""
+def system_image(manifest: dict[str, Any], role: str) -> str:
+    """The pinned base image of the system for which the executable of this role was built."""
     systems = tomllib.loads(STANDALONE_JOB.with_name("distros.toml").read_text(encoding="utf-8"))["distro"]
-    return [value for role in ("server", "client") for value in (
-        "--build-arg", f"{role.upper()}_SYSTEM={downloads.base_image(systems[manifest['packages'][role]['distro']]['image'])}")]
+    return downloads.base_image(systems[manifest["packages"][role]["distro"]]["image"])
+
+
+def system_build_arguments(manifest: dict[str, Any]) -> list[str]:
+    return [value for role in ("server", "client")
+            for value in ("--build-arg", f"{role.upper()}_SYSTEM={system_image(manifest, role)}")]
 
 
 def configured_package_runs() -> dict[str, str]:
@@ -4804,6 +4831,29 @@ def window_geometry(container: str, window_id: str) -> dict[str, int]:
     if not {"x", "y", "width", "height"}.issubset(values):
         raise LabFailure(f"incomplete X11 window geometry: {result.stdout!r}")
     return values
+
+
+SWAY_CLICK = """set -e
+DISPLAY="$1" xdotool windowactivate --sync "$2"
+for action in "set $4.5 $5.5" "press button1" "release button1"; do
+    XDG_RUNTIME_DIR=/tmp/client-runtime swaymsg -s "$3" seat seat0 cursor $action
+done
+"""
+
+
+def click_window(client: str, window_id: str, geometry: dict[str, int], x: int, y: int, sway_socket: str | None) -> None:
+    """Click at this place of the window, like a real mouse: through the compositor, when the client has one.
+
+    An XTEST click does not get out of Xwayland 24.1.10 under Sway 1.11
+    (Ubuntu 26.04), also without Xpra. The place is the middle of the pixel: the
+    Sway of Debian 13 reports the pixel above for its upper edge.
+    """
+    if sway_socket:
+        podman_exec(client, ["sh", "-c", SWAY_CLICK, "click", CLIENT_DISPLAY, window_id, sway_socket,
+                             str(geometry["x"] + x), str(geometry["y"] + y)])
+    else:
+        podman_exec(client, ["env", f"DISPLAY={CLIENT_DISPLAY}", "xdotool", "windowactivate", "--sync", window_id,
+                             "mousemove", "--sync", "--window", window_id, str(x), str(y), "click", "1"])
 
 
 def capture_xwd(
@@ -7922,7 +7972,8 @@ def inspect_logs(directory: Path) -> dict[str, Any]:
         "wayland_protocol": {
             "ack_configure": zed_log.count("ack_configure"),
             "commits": zed_log.count(".commit("),
-            "damage_buffer": zed_log.count("damage_buffer"),
+            # Mesa before 26 reports a completely new picture with the older request
+            "damage": len(re.findall(r"wl_surface#\d+\.damage(?:_buffer)?\(", zed_log)),
         },
     }
 
@@ -9973,6 +10024,7 @@ def exercise_zed_mouse(
     geometry: dict[str, int],
     directory: Path,
     initial: dict[str, Any],
+    sway_socket: str | None = None,
 ) -> dict[str, Any]:
     before_path = directory / "window-before-pointer.rgb.png"
     with Image.open(directory / "window-direct.rgb.png") as source:
@@ -10014,25 +10066,7 @@ def exercise_zed_mouse(
             "screenshot.png",
         )
     }
-    podman_exec(
-        client,
-        [
-            "env",
-            f"DISPLAY={CLIENT_DISPLAY}",
-            "xdotool",
-            "windowactivate",
-            "--sync",
-            window_id,
-            "mousemove",
-            "--sync",
-            "--window",
-            window_id,
-            str(click_x),
-            str(click_y),
-            "click",
-            "1",
-        ],
-    )
+    click_window(client, window_id, geometry, click_x, click_y, sway_socket)
 
     input_path: dict[str, bool] = {}
 
@@ -10223,6 +10257,7 @@ def exercise_zed_h264_stability(
     geometry: dict[str, int],
     directory: Path,
     interaction: dict[str, Any],
+    sway_socket: str | None = None,
 ) -> dict[str, Any]:
     """Alternate the real Zed theme controls and prove sustained H.264."""
 
@@ -10276,28 +10311,7 @@ def exercise_zed_h264_stability(
                 ("system", system_position),
                 ("dark", dark_position),
             ):
-                result = podman_exec(
-                    client,
-                    [
-                        "env",
-                        f"DISPLAY={CLIENT_DISPLAY}",
-                        "xdotool",
-                        "windowactivate",
-                        "--sync",
-                        window_id,
-                        "mousemove",
-                        "--sync",
-                        "--window",
-                        window_id,
-                        str(position[0]),
-                        str(position[1]),
-                        "click",
-                        "1",
-                    ],
-                    check=False,
-                )
-                if result.returncode:
-                    raise LabFailure(f"Zed {state} theme stimulus failed")
+                click_window(client, window_id, geometry, *position, sway_socket)
                 time.sleep(ZED_THEME_TOGGLE_DELAY)
                 if cycle == 0 and state == "system":
                     stem = f"window-h264-theme-{attempt}-light"
@@ -11934,20 +11948,7 @@ def exercise_interaction_fixture(
         announce=False,
     )
     before = convert_xwd(directory, "interaction-before")
-    activate = ["env", f"DISPLAY={CLIENT_DISPLAY}", "xdotool", "windowactivate", "--sync", window_id]
-    if sway_socket:
-        # like a real mouse: through the compositor. An XTEST click does not get out of
-        # Xwayland 24.1.10 under Sway 1.11 (Ubuntu 26.04), also without Xpra.
-        podman_exec(client, activate)
-        for action in (
-            ["set", str(geometry["x"] + click_x), str(geometry["y"] + click_y)], ["press", "button1"], ["release", "button1"],
-        ):
-            podman_exec(client, ["env", "XDG_RUNTIME_DIR=/tmp/client-runtime", "swaymsg", "-s", sway_socket,
-                                 "seat", "seat0", "cursor", *action])
-    else:
-        podman_exec(client, [
-            *activate, "mousemove", "--sync", "--window", window_id, str(click_x), str(click_y), "click", "1",
-        ])
+    click_window(client, window_id, geometry, click_x, click_y, sway_socket)
     wait_for(
         "GTK pointer marker",
         lambda: (
@@ -15468,7 +15469,7 @@ def application_boundary_checks(
     return {
         **zed_graphics_checks(application_gpu, render_node),
         "wayland_ack_configure": log_evidence["wayland_protocol"]["ack_configure"] > 0,
-        "wayland_damage": log_evidence["wayland_protocol"]["damage_buffer"] > 0,
+        "wayland_damage": log_evidence["wayland_protocol"]["damage"] > 0,
         "wayland_commit": log_evidence["wayland_protocol"]["commits"] > 0,
     }
 
@@ -15976,31 +15977,16 @@ def run_scenario(
     client = f"xpra-fork-maintenance-live-client-{suffix}"
     containers: list[str] = []
     container_labels = {
-        server: {
-            "io.xpra.fork-maintenance.context": server_context_digest,
-            "io.xpra.fork-maintenance.image-id": server_image_id,
-            "io.xpra.fork-maintenance.owner": "live",
-            "io.xpra.fork-maintenance.role": "server",
-            "io.xpra.fork-maintenance.run-id": run_id,
-            "io.xpra.fork-maintenance.scenario": scenario.name,
-            "io.xpra.fork-maintenance.source": commit,
-        },
-        client: {
-            "io.xpra.fork-maintenance.context": client_context_digest,
-            "io.xpra.fork-maintenance.image-id": client_image_id,
-            "io.xpra.fork-maintenance.owner": "live",
-            "io.xpra.fork-maintenance.role": "client",
-            "io.xpra.fork-maintenance.run-id": run_id,
-            "io.xpra.fork-maintenance.scenario": scenario.name,
-            "io.xpra.fork-maintenance.source": commit,
-        },
+        server: workspace.labels("live", run_id, {
+            "context": server_context_digest, "image-id": server_image_id, "role": "server",
+            "scenario": scenario.name, "source": commit,
+        }),
+        client: workspace.labels("live", run_id, {
+            "context": client_context_digest, "image-id": client_image_id, "role": "client",
+            "scenario": scenario.name, "source": commit,
+        }),
     }
-    network_labels = {
-        "io.xpra.fork-maintenance.owner": "live",
-        "io.xpra.fork-maintenance.role": "network",
-        "io.xpra.fork-maintenance.run-id": run_id,
-        "io.xpra.fork-maintenance.scenario": scenario.name,
-    }
+    network_labels = workspace.labels("live", run_id, {"role": "network", "scenario": scenario.name})
     ledger_path = directory / "podman-objects.json"
     ledger: dict[str, Any] = {
         "objects": {
@@ -16064,44 +16050,14 @@ def run_scenario(
     collected_containers: set[str] = set()
     report: dict[str, Any] = {"name": scenario.name, "result": "failed"}
     try:
-        run(
-            [
-                "podman",
-                "network",
-                "create",
-                "--label",
-                "io.xpra.fork-maintenance.owner=live",
-                "--label",
-                f"io.xpra.fork-maintenance.run-id={run_id}",
-                "--label",
-                f"io.xpra.fork-maintenance.scenario={scenario.name}",
-                "--label",
-                "io.xpra.fork-maintenance.role=network",
-                network,
-            ]
-        )
+        run([*workspace.create("network create", network_labels), network])
         network_created = True
         bind_object("network")
         server_run = [
-            "podman",
-            "run",
+            *workspace.create("run", container_labels[server]),
             "--detach",
             "--name",
             server,
-            "--label",
-            "io.xpra.fork-maintenance.owner=live",
-            "--label",
-            f"io.xpra.fork-maintenance.run-id={run_id}",
-            "--label",
-            f"io.xpra.fork-maintenance.scenario={scenario.name}",
-            "--label",
-            "io.xpra.fork-maintenance.role=server",
-            "--label",
-            f"io.xpra.fork-maintenance.source={commit}",
-            "--label",
-            f"io.xpra.fork-maintenance.context={server_context_digest}",
-            "--label",
-            f"io.xpra.fork-maintenance.image-id={server_image_id}",
             "--network",
             network,
             "--network-alias",
@@ -16131,25 +16087,10 @@ def run_scenario(
             send_zed_payload(server, zed_archive, zed_archive_sha256)
 
         client_run = [
-            "podman",
-            "run",
+            *workspace.create("run", container_labels[client]),
             "--detach",
             "--name",
             client,
-            "--label",
-            "io.xpra.fork-maintenance.owner=live",
-            "--label",
-            f"io.xpra.fork-maintenance.run-id={run_id}",
-            "--label",
-            f"io.xpra.fork-maintenance.scenario={scenario.name}",
-            "--label",
-            "io.xpra.fork-maintenance.role=client",
-            "--label",
-            f"io.xpra.fork-maintenance.source={commit}",
-            "--label",
-            f"io.xpra.fork-maintenance.context={client_context_digest}",
-            "--label",
-            f"io.xpra.fork-maintenance.image-id={client_image_id}",
             "--network",
             network,
             *live_user_options(),
@@ -16712,6 +16653,7 @@ def run_scenario(
                 geometry,
                 directory,
                 direct,
+                compositor.get("sway_socket"),
             )
             interaction["attempted"] = True
             if args.encoding == "h264":
@@ -16723,6 +16665,7 @@ def run_scenario(
                     geometry,
                     directory,
                     interaction,
+                    compositor.get("sway_socket"),
                 )
             elif args.lifecycle == "application-exit":
                 interaction["empty_damage_fixture"] = exercise_empty_damage_fixture(
@@ -17904,16 +17847,29 @@ def main() -> int:
     client_suffix = (
         f"{commit[:12]}-{client_selection_tag}-{client_context_digest[:12]}"
     )
-    server_image = f"localhost/xpra-fork-maintenance-live-server:{server_suffix}"
-    client_image = f"localhost/xpra-fork-maintenance-live-client:{client_suffix}"
+    server_image = workspace.image_name("xpra-fork-maintenance-live-server", server_suffix)
+    client_image = workspace.image_name("xpra-fork-maintenance-live-client", client_suffix)
+    # what the builds of this run returned; a tag can move to an image of another run meanwhile
+    image_ids = {"server": server_image, "client": client_image}
     if not args.skip_build:
         for target, image, context in (
             ("server", server_image, server_context),
             ("client", client_image, client_context),
         ):
+            if found := present_image(
+                image, role=f"{target}-image", base=system_image(context.manifest, target),
+                source_commit=commit, context_digest=context.digest,
+            ):
+                print(f"using the present {target} image {found}", flush=True)
+                image_ids[target] = found
+                continue
+            iidfile = result_directory / f"{target}.iid"
             build_command = [
-                "podman",
-                "build",
+                *workspace.create("build", workspace.labels("live", more={
+                    "context": context.digest, "role": f"{target}-image", "source": commit,
+                })),
+                "--iidfile",
+                str(iidfile),
                 "--target",
                 target,
                 "--build-arg",
@@ -17922,14 +17878,6 @@ def main() -> int:
                 f"XPRA_SELECTION={context.selection.name}",
                 *downloads.build_options(),
                 *system_build_arguments(context.manifest),
-                "--label",
-                "io.xpra.fork-maintenance.owner=live",
-                "--label",
-                f"io.xpra.fork-maintenance.role={target}-image",
-                "--label",
-                f"io.xpra.fork-maintenance.source={commit}",
-                "--label",
-                f"io.xpra.fork-maintenance.context={context.digest}",
                 "--tag",
                 image,
                 "-",
@@ -17938,18 +17886,20 @@ def main() -> int:
                 stream_build_context(build_command, context.path)
             else:
                 stream_bound_build_context(build_command, context)
+            image_ids[target] = iidfile.read_text(encoding="ascii").strip()
+            iidfile.unlink()
     else:
         run(["podman", "image", "exists", server_image])
         run(["podman", "image", "exists", client_image])
     image_inspections = {
         "server": inspect_maintenance_image(
-            server_image,
+            image_ids["server"],
             role="server-image",
             source_commit=commit,
             context_digest=server_context_digest,
         ),
         "client": inspect_maintenance_image(
-            client_image,
+            image_ids["client"],
             role="client-image",
             source_commit=commit,
             context_digest=client_context_digest,
