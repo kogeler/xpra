@@ -14,6 +14,7 @@ from lab import (CACHE, CLIENT, CLIENT_DISPLAY, DISPLAY, PROGRAM, RGB, SERVER, S
 FIXTURE = "sh -c \"exec check-fixture > /tmp/fixture.txt\""
 RGB_SERVER = [*SERVER, "--video-encoders=none", "--encodings=rgb"]
 RGB_CLIENT = [*CLIENT, *RGB]
+QUEUE = "client.0.connection.quic.congestion.pending-bytes"
 # the network and the encodings keep their defaults, a container does not have these services of a desktop:
 NO_DESKTOP = ["--mdns=no", "--dbus=no", "--notifications=no", "--audio=no", "--webcam=no", "--system-tray=no", "--clipboard=no",
               "--splash=no"]
@@ -47,9 +48,16 @@ def pressed(server: Machine, key: str) -> bool:
     return f"key {key}\n" in server.sh("cat /tmp/fixture.txt", check=False) + "\n"
 
 
+def info(server: Machine, *names: str) -> list[str]:
+    """What the server says about these names, nothing for those which it does not have."""
+    lines = server.sh(f"timeout 5 xpra info {DISPLAY} {' '.join(SOCKETS)} 2>/dev/null", check=False).splitlines()
+    values = dict(line.split("=", 1) for line in lines if "=" in line)
+    return [values.get(name, "") for name in names]
+
+
 def clients(server: Machine) -> str:
     """How many clients the server knows."""
-    return server.sh(f"timeout 5 xpra info {DISPLAY} {' '.join(SOCKETS)} 2>/dev/null | sed -n 's/^clients=//p'", check=False)
+    return info(server, "clients")[0]
 
 
 def shows(client: Machine, colour: tuple[int, int, int]) -> bool:
@@ -155,11 +163,14 @@ def slow_link(lab: Lab) -> None:
     if not attach(lab, client, "quic://server:14500/", DEFAULT_CLIENT):
         return
     slow(server, "2mbit")
-    begun = time.monotonic()
+    begun, waiting, connected = time.monotonic(), [], True
     # the client may not know yet that the server has dropped it:
-    while (elapsed := time.monotonic() - begun) < 100 and clients(server) != "0" and client.pid("xpra attach"):
-        time.sleep(4)
-    if not lab.report("the session survives 100 s", elapsed >= 100, f"it lasted {elapsed:.0f} s"):
+    while (elapsed := time.monotonic() - begun) < 100 and connected and client.pid("xpra attach"):
+        time.sleep(2)
+        count, pending = info(server, "clients", QUEUE)
+        connected = count != "0"
+        waiting.append(f"{int(pending or 0) / 1e6:.1f}")
+    if not lab.report("the session survives 100 s", elapsed >= 100, f"it lasted {elapsed:.0f} s, MB in the queue: {' '.join(waiting)}"):
         return
     server.sh("pkill -USR1 -x check-flood")
 
