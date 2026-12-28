@@ -50,6 +50,16 @@ class RetryTest(unittest.TestCase):
     def test_the_last_failure_is_the_result(self) -> None:
         self.assertEqual(self.download(100), (7, ["2:a b c"] * 4, ["5", "15", "40"]))
 
+    def test_apt_gets_a_new_connection_every_minute(self) -> None:
+        self.program("timeout", 'echo "$*" >> calls; test "$(wc -l < calls)" -gt 2 || exit 124')
+        self.program("apt-get", 'echo "installs $*" >> calls')
+        result = subprocess.run(["sh", str(RETRY), "apt-get", "install", "-y", "gcc"], cwd=self.root, check=False,
+                                capture_output=True, env={"PATH": f"{self.root}:{os.environ['PATH']}"})
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual((self.root / "calls").read_text(encoding="utf-8").splitlines(),
+                         ["60 apt-get install -y gcc --download-only"] * 3 + ["installs install -y gcc"])
+        self.assertFalse((self.root / "pauses").exists())
+
     def test_every_download_of_a_container_is_repeated(self) -> None:
         infra, found, checked = TOOLS.parent / "infra", {}, 0
         for path in sorted(path for name in RECIPES for path in infra.rglob(name)):

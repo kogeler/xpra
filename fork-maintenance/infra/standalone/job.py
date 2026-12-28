@@ -473,7 +473,7 @@ def local(args: argparse.Namespace) -> int:
             print(f"{LOCAL_ROOT / 'xpra'} is up to date")
             return 0
     name = f"local-{build['id'][:16]}"
-    job = argparse.Namespace(name=name)
+    job = argparse.Namespace(name=name, follow=False)
     if not (RESULT_ROOT / name).exists():
         if not (RUN_ROOT / name).exists():
             launch_build(name, record)
@@ -556,8 +556,23 @@ def collect(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def follow(record: dict[str, Any]) -> None:
+    """Print the log of a job while it runs."""
+    with (RUN_ROOT / record["name"] / "job.log").open("rb") as log:
+        running = True
+        while running:
+            running = background_job.process_state(record)["state"] not in ("completed", "lost")
+            shutil.copyfileobj(log, sys.stdout.buffer)
+            sys.stdout.buffer.flush()
+            if running:
+                time.sleep(1)
+
+
 def wait(args: argparse.Namespace) -> int:
-    background_job.wait_process(load_run(args.name))
+    record = load_run(args.name)
+    if args.follow:
+        follow(record)
+    background_job.wait_process(record)
     return collect(args)
 
 
@@ -845,6 +860,8 @@ def parser() -> argparse.ArgumentParser:
     for name, handler in (("worker", worker), ("check-worker", check_worker), ("status", status), ("logs", logs), ("wait", wait),
                           ("collect", collect), ("remove", remove), ("abort", abort)):
         sub = commands.add_parser(name)
+        if name == "wait":
+            sub.add_argument("--follow", action="store_true", help="print the log while the job runs")
         sub.add_argument("name")
         sub.set_defaults(handler=handler)
     begin_check = commands.add_parser("check")

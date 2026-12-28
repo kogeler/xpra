@@ -61,7 +61,9 @@ Every library must fit to the largest pages of the kernels of its architecture
 
 Every command which downloads something for a build or a test runs through
 `tools/retry.sh`, in all containers. Servers break off or send a damaged file,
-and `apt`, `uv` and `pip` do not ask for a damaged one again.
+and `apt`, `uv` and `pip` do not ask for a damaged one again. One of the servers
+behind the name of a mirror can be very slow, so `apt` gets a new connection
+every minute. The release prints the log of each job while it runs.
 
 Use the newest versions. `make -C fork-maintenance standalone-outdated` names
 what is older than its newest release and what has known vulnerabilities; it
