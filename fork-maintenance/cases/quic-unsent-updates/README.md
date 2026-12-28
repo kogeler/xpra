@@ -124,7 +124,9 @@ Neither test shows how a session behaves with a slow link; the scenario does.
 
 `quic-slow-link` of the standalone checks is the run of the table. `tc` limits the link of the server once the
 window is there. The session must survive 100 seconds, then the application paints one colour, and a
-screenshot of the client must show it within 25 seconds. `quic-memory` runs the RGB variant with 8 Mbit/s. The frame
+screenshot of the client must show it within 25 seconds. That also needs
+[`client-lost-repaint`](../client-lost-repaint/README.md): the last picture often arrives right behind another one.
+`quic-memory` runs the RGB variant with 8 Mbit/s. The frame
 rate on a fast link and the delay of the sound have no check.
 
 The eleven live profiles use other transports. They show that the callback changes nothing there.

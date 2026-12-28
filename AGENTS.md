@@ -313,7 +313,8 @@ The currently retained active cases, in stack order, are:
 - `quic-connection-end`;
 - `quic-keepalive`;
 - `quic-unsent-updates`;
-- `python-isolated-helpers`.
+- `python-isolated-helpers`;
+- `client-lost-repaint`.
 
 The quarantine duty case is currently active with one upstream module
 (`unit.auth.auth_email_test`, see its README), and
