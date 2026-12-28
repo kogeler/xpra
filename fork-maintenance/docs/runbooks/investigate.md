@@ -6,9 +6,10 @@ relevant native or compiled modes, and early relevant live checks. Full matrix,
 package, and complete live coverage belongs to final acceptance after review
 and candidate freeze, not to every investigative edit.
 
-## Establish current state without switching branches
+## Establish the current state
 
-Stay on `develop` and prove the start boundary:
+Work in `develop` or in an own [branch or worktree](worktrees.md), and prove the
+start boundary:
 
 ```bash
 make -C fork-maintenance isolated-start-check
@@ -20,12 +21,12 @@ symbol or case, and read only the matching session records before exploring.
 
 The gate allows dirty fork-control files but rejects every uncommitted product
 change. It records the branch, HEAD, and unique source merge base already
-embedded in current `develop`; it never fetches, queries moving master refs,
+embedded in the current branch; it never fetches, queries moving master refs,
 switches, merges, rebases, resets, stashes, stages, or commits. Old logs and
 previous `case-check` results are leads, not evidence about that recorded
 source commit.
 
-The `develop` checkout is the patched product: the embedded base plus every
+The checkout is the patched product: the embedded base plus every
 case commit (see [`case-commits.md`](case-commits.md#model)). Read the clean
 upstream version of a file with `git show <base>:<path>`, using the base the
 gate printed, and a case's own change with `case-show`.

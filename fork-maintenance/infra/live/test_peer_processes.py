@@ -89,6 +89,25 @@ class PeerProcessesTest(unittest.TestCase):
         self.process(11, parent=1, ticks="110", state="Z")
         self.assertEqual([item["pid"] for item in peers.blocking_remaining(snapshot, peers.remaining(snapshot))], [11])
 
+    def test_the_sandbox_of_the_image_library_dies_after_the_peer(self):
+        snapshot = self.snapshot()
+        for pid in (10, 12, 13):
+            (self.root / str(pid) / "stat").unlink()
+        self.process(11, parent=1, ticks="110", state="Z")
+        stat = self.root / "11/stat"
+        # the first look can come between its fork and its exec, or it never gets to the exec:
+        for before, after in (("bwrap", "bwrap"), ("gly-hdl-loader", "bwrap"), ("gly-hdl-loader", "gly-hdl-loader")):
+            snapshot["descendants"][0]["comm"] = before
+            stat.write_text(stat.read_text().replace(stat.read_text().split("(", 1)[1].rsplit(")", 1)[0], after))
+            with self.subTest(before=before, after=after):
+                self.assertEqual(peers.blocking_remaining(snapshot, peers.remaining(snapshot)), [])
+        # it still has to die, and while the peer lives the peer is its parent
+        for parent, state in ((1, "S"), (10, "Z")):
+            self.process(11, parent=parent, ticks="110", state=state)
+            stat.write_text(stat.read_text().replace(stat.read_text().split("(", 1)[1].rsplit(")", 1)[0], "bwrap"))
+            with self.subTest(parent=parent, state=state):
+                self.assertEqual([item["pid"] for item in peers.blocking_remaining(snapshot, peers.remaining(snapshot))], [11])
+
     def test_live_grandchild_is_not_an_init_zombie_exception(self):
         snapshot = self.snapshot()
         for pid in (10, 11, 13):

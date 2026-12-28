@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any
 
 import podman_policy
+import workspace
 
-LABEL = "io.xpra.fork-maintenance"
 OWNER = "xpra-standalone"
 REPOSITORY = Path(__file__).resolve().parents[4]
 SOCKETS = ["--socket-dir=/tmp/xs", "--socket-dirs=/tmp/xs"]
@@ -41,7 +41,10 @@ class CheckError(RuntimeError):
 
 
 def podman(*arguments: str, check: bool = True, stdin: str | None = None, timeout: float = 60) -> str:
-    argv = ["podman", *arguments]
+    return execute(["podman", *arguments], check=check, stdin=stdin, timeout=timeout)
+
+
+def execute(argv: list[str], *, check: bool = True, stdin: str | None = None, timeout: float = 60) -> str:
     podman_policy.validate_podman_argv(argv)
     result = subprocess.run(argv, input=stdin, capture_output=True, text=True, errors="replace", timeout=timeout,
                             check=False)
@@ -160,16 +163,16 @@ class Lab:
         self.report(name, True, value if isinstance(value, str) else "")
         return value
 
-    def labels(self) -> list[str]:
-        return ["--label", f"{LABEL}.owner={OWNER}", "--label", f"{LABEL}.run-name={self.run}"]
+    def create(self, verb: str) -> list[str]:
+        return workspace.create(verb, workspace.labels(OWNER, self.run))
 
     def machine(self, role: str, image: str, *options: str, install: bool = True) -> Machine:
         if not self.network:
             self.network = f"{OWNER}-{self.token}"
-            podman("network", "create", *self.labels(), self.network)
+            execute([*self.create("network create"), self.network])
         name = f"{OWNER}-{self.token}-{role}"
-        identifier = podman("run", "-d", "--init", "--name", name, *self.labels(), "--network", self.network,
-                            "--network-alias", role, "--shm-size=1g", *options, self.images[image]).strip()
+        identifier = execute([*self.create("run"), "-d", "--init", "--name", name, "--network", self.network,
+                              "--network-alias", role, "--shm-size=1g", *options, self.images[image]]).strip()
         machine = Machine(self, name, identifier)
         self.machines.append(machine)
         if install:

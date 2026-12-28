@@ -216,7 +216,7 @@ modes, executable data, configuration, test assertions, source
 selection/application, build commands, and runner behavior. Run `case-check`,
 `stack-check`, whitespace and fork-control checks, and report the proof
 instead. This exception concerns the unchanged unit-test inputs only:
-accepting any case change still requires the complete eleven-profile live suite
+accepting any case change still requires the complete live suite
 with all case commits at both endpoints. Any uncertainty or semantic difference
 requires the affected development checks and final coverage. This exception
 never spans an upstream rebase. After adaptation and candidate freeze following

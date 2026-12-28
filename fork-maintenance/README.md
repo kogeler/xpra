@@ -154,12 +154,12 @@ after each edit. The canonical
 requires live endpoints which run the exact executables, active capability proof, transition
 coverage and asynchronous-error auditing; source-only live builds cannot
 accept what is shipped.
-Every live validation uses the entire eleven-profile suite. A valid named
+Every live validation uses the entire suite. A valid named
 development result can satisfy an unchanged final requirement, with original
 provenance retained.
 
-Work in the single `develop` checkout, which is the patched product; there is
-no other branch and no Git worktree. Verify that product paths are clean (only
+Work in `develop` or in an own branch, in the main checkout or in a
+[worktree](docs/runbooks/worktrees.md); the checkout is the patched product. Verify that product paths are clean (only
 control paths may be dirty) and locate the case:
 
 ```bash
@@ -167,7 +167,7 @@ make -C fork-maintenance isolated-start-check
 make -C fork-maintenance case-show CASE=wayland-keysym-level
 ```
 
-The gate locates the upstream base already embedded in current `develop`; it
+The gate locates the upstream base already embedded in the current branch; it
 does not fetch or compare moving master refs. Edit the case's product files in
 place and fold the change into its commit:
 
@@ -275,7 +275,7 @@ existing embedded source boundary under the case commits.
 
 The examples below are named execution interfaces. Select the relevant focused
 unit boundary early; the full upstream matrix is not a live prerequisite.
-Every live validation runs the complete eleven-profile suite with all case
+Every live validation runs the complete suite with all case
 commits on both endpoints. Final coverage and input-verified reuse follow
 [validation](docs/runbooks/validation.md). Each runner freezes the diff of
 every selected case commit in committed `HEAD` into its private payload (as
@@ -326,9 +326,11 @@ when a gate fails, fix it (under
 rerunning the whole set; then a complete pass, repeated the same way until one
 succeeds without a fix.
 
-The eleven required profiles are Zed RGB, adaptive-alpha Zed H.264, RGB detach,
+The required profiles are Zed RGB, adaptive-alpha Zed H.264, RGB detach,
 RGB transport loss, native-Wayland keymap, Vulkan hardware, OpenGL hardware,
-the same with the server on Debian 13 and the client on Ubuntu 26.04, X11 clipboard, Wayland subsurface composition and ordinary Wayland programs. The preceding per-profile
+X11 clipboard, Wayland subsurface composition and ordinary Wayland programs. Each
+runs twice, as `live-X` with the server on Ubuntu 26.04 and the client on Debian 13,
+and as `live-debian-server-X` the other way round. The preceding per-profile
 commands are member lifecycle examples, not standalone acceptance of a case.
 Every client build also runs the preflight of the X11
 clipboard adapter.
@@ -421,7 +423,7 @@ production cases which own retained tests plus the documented no-test
 semantic inspection for those which do not, patched focused and native gates,
 every case-specific durable package boundary against the complete resulting
 stack including both real Ubuntu 26.04 and Debian 13 builds, all three
-complete upstream workflow legs, and all eleven fixed positive complete-stack
+complete upstream workflow legs, and all fixed positive complete-stack
 live profiles. A new upstream-suite failure is resolved under
 [test ownership and defects](../AGENTS.md#test-ownership-and-defects); it enters
 the single quarantine only after the exact module reproduces on the clean
@@ -468,7 +470,7 @@ before discarding evidence: a deleted named result cannot be reused later.
 
 Every finished session, before its handoff, writes its distilled record and
 closes. A push or a release link the operator waits for comes first (commits
-made during the session stay on `develop`):
+made during the session stay on their branch):
 
 ```bash
 make -C fork-maintenance knowledge-new SESSION=<session>   # then fill it in
@@ -533,6 +535,8 @@ queue-adaptation runbook, without fetching or updating `master`. See
 - [`docs/runbooks/case-commits.md`](docs/runbooks/case-commits.md): one commit
   per case on `develop`: commit classes and trailer, case identity, change,
   add, retire, checks, runners, refresh, publication and commit authority;
+- [`docs/runbooks/worktrees.md`](docs/runbooks/worktrees.md): own branches and
+  worktrees, tests which run at the same time, and the way into `develop`;
 - [`docs/runbooks/validation.md`](docs/runbooks/validation.md): development,
   candidate freeze, final acceptance, and input-verified evidence reuse;
 - [`docs/runbooks/bootstrap.md`](docs/runbooks/bootstrap.md): remotes and host

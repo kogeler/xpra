@@ -313,8 +313,10 @@ def run_owner(marker_id: str, command_file: Path) -> int:
         pending_targets.add(request_id)
         primary_evidence("targets-request", request_id=request_id)
 
-        def targets_received(_clipboard: Gtk.Clipboard, atoms, _unused=None) -> None:
+        def targets_received(_clipboard: Gtk.Clipboard, data: Gtk.SelectionData, _unused=None) -> None:
             pending_targets.remove(request_id)
+            # GTK reports a failed request as a missing array of -1 atoms, and PyGObject 3.56 warns when it converts that
+            atoms = data.get_targets()[1] if data.get_length() >= 0 else ()
             primary_evidence("targets-result", request_id=request_id, count=len(atoms or ()))
             if not atoms or state["stopping"]:
                 return
@@ -328,7 +330,7 @@ def run_owner(marker_id: str, command_file: Path) -> int:
 
             primary.request_text(text_received)
 
-        primary.request_targets(targets_received)
+        primary.request_contents(Gdk.Atom.intern("TARGETS", False), targets_received)
 
     primary.connect("owner-change", primary_owner_changed)
 

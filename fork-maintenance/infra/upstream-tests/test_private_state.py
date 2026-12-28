@@ -277,13 +277,13 @@ class UpstreamMakeContractTest(unittest.TestCase):
     def test_jobs_use_podman_and_the_owned_process_supervisor(self) -> None:
         makefile = MAKEFILE.read_text(encoding="utf-8")
         job = Path(__file__).with_name("job.py").read_text(encoding="utf-8")
-        self.assertIn('"podman", "create", "--name", name', job)
+        self.assertIn('*workspace.create("create", labels), "--name", container_name(run_id)', job)
         self.assertIn('["podman", "start", created],', job)
         self.assertIn("int(args.lifecycle_lock_descriptor)", job)
         self.assertIn("int(args.image_cache_lock_descriptor)", job)
         self.assertIn('command(["podman", "wait", record["container_id"]]', job)
         self.assertIn("background_job.launch(", job)
-        self.assertIn('"podman",\n        "build"', job)
+        self.assertIn('*workspace.create("build", owned_image_labels(', job)
         self.assertIn("image-background-abort", makefile)
 
     def test_collected_results_bind_the_verified_selection_resolution(self) -> None:
@@ -315,7 +315,7 @@ class UpstreamMakeContractTest(unittest.TestCase):
         )[0]
         self.assertLess(
             owned_test_abort.index("container_lifecycle_state(record)"),
-            owned_test_abort.index('["podman", "rm", "--force"'),
+            owned_test_abort.index("workspace.remove_container("),
         )
         self.assertIn("completed test jobs must be collected", test_abort_source)
         self.assertLess(

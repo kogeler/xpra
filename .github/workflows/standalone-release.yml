@@ -94,13 +94,19 @@ jobs:
       matrix:
         gate:
           - live-x11-clipboard
+          - live-debian-server-x11-clipboard
           - live-xpra-detach
+          - live-debian-server-xpra-detach
           - live-xpra-transport-loss
+          - live-debian-server-xpra-transport-loss
           - live-wayland-keyboard
-          - live-debian-server-programs
+          - live-debian-server-wayland-keyboard
           - live-wayland-programs
+          - live-debian-server-wayland-programs
           - live-wayland-subsurface
+          - live-debian-server-wayland-subsurface
           - live-rgb
+          - live-debian-server-rgb
     steps:
       - name: Check out dispatched revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

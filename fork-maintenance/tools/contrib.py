@@ -27,6 +27,7 @@ from typing import Any, NoReturn
 import background_job
 import container_payload
 import podman_policy
+import workspace
 import tomllib
 
 AUTOMATION_ROOT = Path(__file__).resolve().parent.parent
@@ -342,10 +343,11 @@ def is_ancestor(repo: Path, older: str, newer: str) -> bool:
     return result.returncode == 0
 
 
-def require_non_master(repo: Path) -> str:
+def require_work_branch(repo: Path) -> str:
+    """Work and tests use any branch with fork commits: never master, never a detached HEAD."""
     branch = current_branch(repo)
     if branch == BASE_BRANCH:
-        fail("refusing to apply or develop patches on master")
+        fail(f"refusing to work on {BASE_BRANCH}: use {INTEGRATION_BRANCH} or an own branch")
     return branch
 
 
@@ -368,50 +370,39 @@ def require_local_master(repo: Path, base: str = "") -> str:
     return local
 
 
-def require_rebased_develop(repo: Path, base: str) -> str:
+def require_rebased_branch(repo: Path, base: str) -> str:
+    """The current branch has the whole local master below its own linear history."""
     require_local_master(repo, base)
-    result = git(
-        repo,
-        "show-ref",
-        "--verify",
-        "--quiet",
-        f"refs/heads/{INTEGRATION_BRANCH}",
-        check=False,
-    )
-    if result.returncode not in (0, 1):
-        fail("cannot inspect local develop")
-    if result.returncode == 1:
-        fail("local develop is missing")
-    develop = rev_parse(repo, f"refs/heads/{INTEGRATION_BRANCH}")
-    if not is_ancestor(repo, base, develop):
+    branch = require_work_branch(repo)
+    tip = rev_parse(repo, f"refs/heads/{branch}")
+    if not is_ancestor(repo, base, tip):
         fail(
-            f"develop is not rebased onto local {BASE_BRANCH} {base}; "
-            "run develop-rebase before patch work"
+            f"{branch} is not rebased onto local {BASE_BRANCH} {base}; "
+            + ("run develop-rebase before patch work" if branch == INTEGRATION_BRANCH
+               else f"rebase it onto the refreshed {INTEGRATION_BRANCH} before patch work")
         )
     merges = tuple(
         git(
             repo,
             "rev-list",
             "--merges",
-            f"{base}..refs/heads/{INTEGRATION_BRANCH}",
+            f"{base}..{tip}",
         ).stdout.splitlines()
     )
     if merges:
         fail(
-            "develop contains merge commits above current master; upstream history "
+            f"{branch} contains merge commits above current master; upstream history "
             f"must be transferred only by rebase: {merges}"
         )
-    return develop
+    return tip
 
 
 def patch_start_check(repo: Path) -> str:
-    """Verify that develop is completely rebased onto local master."""
+    """Verify that the current branch is completely rebased onto local master."""
     verify_repo(repo, ())
     require_clean(repo)
-    if require_non_master(repo) != INTEGRATION_BRANCH:
-        fail(f"case work stays on {INTEGRATION_BRANCH}; no other branch is supported")
     base = require_local_master(repo)
-    require_rebased_develop(repo, base)
+    require_rebased_branch(repo, base)
     develop_map(repo, base)
     return base
 
@@ -1155,12 +1146,10 @@ def ci_master_sync(repo: Path) -> MasterSyncState:
 def embedded_develop_state(
     repo: Path, purpose: str, *, source_ref: str = "", allow_pending_fixups: bool = False
 ) -> IsolatedState:
-    """Locate the immutable source boundary already embedded in ``develop``."""
+    """Locate the immutable source boundary already embedded in the current branch."""
     verify_repo(repo, ())
     artifact_boundary_check(repo)
-    branch = current_branch(repo)
-    if branch != INTEGRATION_BRANCH:
-        fail(f"{purpose} must stay on {INTEGRATION_BRANCH}")
+    branch = require_work_branch(repo)
     head = rev_parse(repo, "HEAD")
     status = porcelain(repo)
     unexpected_dirty = [
@@ -1184,7 +1173,7 @@ def embedded_develop_state(
         or not GIT_SHA_RE.fullmatch(source_commits[0])
     ):
         fail(
-            f"{INTEGRATION_BRANCH} and {source_ref} "
+            f"{branch} and {source_ref} "
             "have no single usable history boundary"
         )
     source_commit = source_commits[0]
@@ -1193,7 +1182,7 @@ def embedded_develop_state(
         develop_map(repo, source_commit)
     merges = git(repo, "rev-list", "--merges", f"{source_commit}..{head}").stdout.splitlines()
     if merges:
-        fail(f"develop contains fork-side merge commits: {merges}")
+        fail(f"{branch} contains fork-side merge commits: {merges}")
     if (
         current_branch(repo) != branch
         or rev_parse(repo, "HEAD") != head
@@ -1330,13 +1319,13 @@ def isolated_dirty_names(repo: Path) -> tuple[str, ...]:
 
 
 def isolated_start_check(repo: Path) -> IsolatedState:
-    """Freeze the source boundary embedded in ``develop`` without any live query."""
+    """Freeze the source boundary embedded in the current branch without any live query."""
     return embedded_develop_state(repo, "case work")
 
 
 # --- case commits -----------------------------------------------------------
 #
-# Every case is exactly one commit on develop with a ``Fork-Case: <slug>``
+# Every case is exactly one commit of the branch with a ``Fork-Case: <slug>``
 # trailer (see docs/runbooks/case-commits.md). The classification of the fork
 # history is shared with the runners through the selection module.
 
@@ -1380,7 +1369,7 @@ def case_directories() -> tuple[str, ...]:
 def case_commit(repo: Path, slug: str) -> Any:
     found = develop_map(repo).commit_of(slug)
     if found is None:
-        fail(f"case {slug} has no Fork-Case commit in {INTEGRATION_BRANCH}")
+        fail(f"case {slug} has no Fork-Case commit in {current_branch(repo)}")
     return found
 
 
@@ -1459,7 +1448,7 @@ def case_check(repo: Path, slug: str) -> dict[str, Any]:
     if statuses.get(slug) != "apply" or any(status != "apply" for status in statuses.values()):
         fail(f"case {slug} does not apply on the upstream base {state.source_commit}: {statuses}")
     if not removable_from_head(repo, found.commit):
-        fail(f"case {slug} cannot be removed from {INTEGRATION_BRANCH} without a conflict")
+        fail(f"case {slug} cannot be removed from {state.branch} without a conflict")
     blocked_by = dependents(repo, slug)
     check_promotions((slug,))
     return {
@@ -1573,8 +1562,7 @@ def case_squash_todo(repo: Path, state: IsolatedState) -> str:
 def develop_squash(repo: Path) -> str:
     """Fold every pending fixup!/amend!/squash! commit into its case commit."""
     verify_repo(repo, ())
-    if current_branch(repo) != INTEGRATION_BRANCH:
-        fail(f"current branch must be {INTEGRATION_BRANCH}")
+    require_work_branch(repo)
     require_clean_product(repo, "develop-squash")
     state = embedded_develop_state(repo, "develop squash", allow_pending_fixups=True)
     todo = case_squash_todo(repo, state)
@@ -1603,10 +1591,9 @@ def develop_squash(repo: Path) -> str:
 
 
 def case_drop(repo: Path, slug: str) -> str:
-    """Remove one case commit from develop history (retirement)."""
+    """Remove one case commit from the history of the current branch (retirement)."""
     verify_repo(repo, ())
-    if current_branch(repo) != INTEGRATION_BRANCH:
-        fail(f"current branch must be {INTEGRATION_BRANCH}")
+    branch = require_work_branch(repo)
     require_clean_product(repo, "case-drop")
     found = case_commit(repo, slug)
     blocked_by = dependents(repo, slug)
@@ -1615,7 +1602,7 @@ def case_drop(repo: Path, slug: str) -> str:
     result = run(
         (
             "git", "-C", str(repo), "-c", "commit.gpgsign=false", "rebase", "--autostash",
-            "--onto", f"{found.commit}^", found.commit, INTEGRATION_BRANCH,
+            "--onto", f"{found.commit}^", found.commit, branch,
         ),
         check=False,
         env=NONINTERACTIVE_GIT_ENV,
@@ -2108,13 +2095,13 @@ def validate_upstream_status(values: dict[str, str], name: str, root: Path) -> s
     if schema == "4":
         if not SHA256_RE.fullmatch(values["image_input_sha256"]) or not SHA256_RE.fullmatch(values["image_labels_sha256"]):
             fail(f"collected upstream image digests are invalid: {name}")
-        labels = {
-            "io.xpra.fork-maintenance.image-builder": "true",
-            "io.xpra.fork-maintenance.image-build-run-id": values["run_id"],
-            "io.xpra.fork-maintenance.image-input": values["image_input_sha256"],
-            "io.xpra.fork-maintenance.source": values["source"],
-            "io.xpra.fork-maintenance.workflow": values["workflow_sha256"],
-        }
+        labels = workspace.labels(UPSTREAM_TEST_OWNER, more={
+            "image-builder": "true",
+            "image-build-run-id": values["run_id"],
+            "image-input": values["image_input_sha256"],
+            "source": values["source"],
+            "workflow": values["workflow_sha256"],
+        })
         expected_labels_sha256 = sha256_bytes(json.dumps(labels, sort_keys=True, separators=(",", ":")).encode())
         if validation == "1" and values["image_labels_sha256"] != expected_labels_sha256:
             fail(f"successful upstream image labels do not match its owner: {name}")
@@ -2855,68 +2842,12 @@ def standalone_result_targets(root: Path, cycle: str) -> list[CleanupTarget]:
 
 
 def runtime_cycle_blockers(cycle: str) -> tuple[str, ...]:
-    blockers: list[str] = []
-    for owner in (UPSTREAM_TEST_OWNER, "live", STANDALONE_OWNER):
-        listed = run(
-            (
-                "podman",
-                "ps",
-                "--all",
-                "--quiet",
-                "--filter",
-                f"label=io.xpra.fork-maintenance.owner={owner}",
-            ),
-            check=False,
-        )
-        if listed.returncode:
-            fail("cannot inspect Podman containers before cycle cleanup")
-        for object_id in listed.stdout.splitlines():
-            inspected = run(("podman", "inspect", object_id), check=False)
-            if inspected.returncode:
-                fail(f"cannot inspect Podman container before cleanup: {object_id}")
-            try:
-                payload = json.loads(inspected.stdout)
-                item = payload[0]
-                labels = item["Config"]["Labels"] or {}
-                container_name = str(item["Name"]).lstrip("/")
-            except (IndexError, KeyError, TypeError, json.JSONDecodeError) as error:
-                fail(f"invalid Podman container inspection for {object_id}: {error}")
-            run_name = str(labels.get("io.xpra.fork-maintenance.run-id", ""))
-            if owner == "live":
-                identity = run_name
-            elif owner == STANDALONE_OWNER:
-                identity = str(labels.get("io.xpra.fork-maintenance.run-name", ""))
-            else:
-                identity = container_name
-            if cycle_matches(identity, cycle):
-                blockers.append(f"podman-container:{object_id}")
-
-    networks = run(
-        (
-            "podman",
-            "network",
-            "ls",
-            "--quiet",
-            "--filter",
-            "label=io.xpra.fork-maintenance.owner=live",
-        ),
-        check=False,
-    )
-    if networks.returncode:
-        fail("cannot inspect Podman networks before cycle cleanup")
-    for object_id in networks.stdout.splitlines():
-        inspected = run(("podman", "network", "inspect", object_id), check=False)
-        if inspected.returncode:
-            fail(f"cannot inspect Podman network before cleanup: {object_id}")
-        try:
-            payload = json.loads(inspected.stdout)
-            item = payload[0]
-            labels = item.get("labels", item.get("Labels", {})) or {}
-        except (IndexError, TypeError, json.JSONDecodeError) as error:
-            fail(f"invalid Podman network inspection for {object_id}: {error}")
-        if cycle_matches(str(labels.get("io.xpra.fork-maintenance.run-id", "")), cycle):
-            blockers.append(f"podman-network:{object_id}")
-    return tuple(sorted(blockers))
+    """Containers and networks of this checkout which belong to a job of the cycle."""
+    try:
+        found = workspace.objects(workspace.filters(), ("container", "network"))
+    except (workspace.WorkspaceError, OSError) as error:
+        fail(f"cannot inspect Podman before cycle cleanup: {error}")
+    return tuple(sorted(f"podman-{item.kind}:{item.id}" for item in found if cycle_matches(item.run, cycle)))
 
 
 def cleanup_plan_payload(repo: Path, plan: CleanupPlan) -> dict[str, Any]:
@@ -3900,7 +3831,7 @@ def develop_rebase(repo: Path) -> str:
             "(read runbooks with git show ORIG_HEAD:<path>), or git rebase --abort"
             f"{suffix}"
         )
-    require_rebased_develop(repo, base)
+    require_rebased_branch(repo, base)
     return base
 
 
@@ -3939,6 +3870,24 @@ def develop_check(repo: Path) -> dict[str, Any]:
     }
 
 
+def land_check(repo: Path) -> dict[str, Any]:
+    """The current branch can become develop with a fast-forward, and is a valid develop then."""
+    verify_repo(repo, ())
+    require_clean(repo)
+    branch = require_work_branch(repo)
+    if branch == INTEGRATION_BRANCH:
+        fail(f"land-check is for an own branch, this is {INTEGRATION_BRANCH} itself")
+    develop, head = rev_parse(repo, f"refs/heads/{INTEGRATION_BRANCH}"), rev_parse(repo, "HEAD")
+    if develop == head:
+        fail(f"{branch} has no commit which {INTEGRATION_BRANCH} does not have")
+    if not is_ancestor(repo, develop, head):
+        fail(f"{branch} is not on top of {INTEGRATION_BRANCH} {develop}; rebase it and repeat its acceptance")
+    result = develop_check(repo)
+    if rev_parse(repo, f"refs/heads/{INTEGRATION_BRANCH}") != develop:
+        fail(f"{INTEGRATION_BRANCH} moved during land-check; rebase {branch} again")
+    return {"branch": branch, "develop": develop, **result}
+
+
 def print_resolution(resolution: dict[str, Any]) -> None:
     print(json.dumps(resolution, indent=2, sort_keys=True))
 
@@ -3964,7 +3913,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands.add_parser(
         "patch-start-check",
-        help="verify an explicitly completed upstream sync and develop rebase",
+        help="verify that the current branch is completely rebased onto local master",
     )
     commands.add_parser(
         "isolated-start-check",
@@ -3991,15 +3940,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="validate the checkout of the manual release and locate its source boundary",
     )
     commands.add_parser("ci-live-prepare", help="the same for a live test, which gets no token")
-    commands.add_parser("develop-check", help="validate every invariant of the develop case commits")
-    commands.add_parser("case-list", help="list every case with its develop commit")
+    commands.add_parser("develop-check", help="validate every invariant of the commits of the current branch")
+    commands.add_parser("land-check", help="verify that develop can be fast-forwarded to the current branch")
+    commands.add_parser("case-list", help="list every case with its commit")
     for name, text in (
         ("case-new", "create a case directory with a manifest template and README skeleton"),
-        ("case-show", "show the develop commit of one case"),
-        ("case-commit", "print only the develop commit SHA of one case"),
+        ("case-show", "show the commit of one case"),
+        ("case-commit", "print only the commit SHA of one case"),
         ("case-check", "validate one case commit: applies alone, removable, product-only"),
         ("case-promotable", "fail unless the case may be offered upstream"),
-        ("case-drop", "remove one case commit from develop history"),
+        ("case-drop", "remove one case commit from the history of the current branch"),
     ):
         command = commands.add_parser(name, help=text)
         command.add_argument("case")
@@ -4109,6 +4059,9 @@ def main(argv: list[str] | None = None) -> int:
         resolution = develop_check(repo)
         print_resolution(resolution)
         print("develop_check=passed")
+    elif args.command == "land-check":
+        print_resolution(land_check(repo))
+        print("land_check=passed")
     elif args.command == "case-list":
         for slug, commit, subject in case_rows(repo):
             print(f"{slug}\t{commit}\t{case_promotion(slug)[0]}\t{subject}")

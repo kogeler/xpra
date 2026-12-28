@@ -45,6 +45,7 @@ import background_job  # noqa: E402 - needs the tools-path bootstrap above
 import container_payload  # noqa: E402 - needs the tools-path bootstrap above
 import dev_environment  # noqa: E402 - needs the tools-path bootstrap above
 import podman_policy  # noqa: E402 - needs the tools-path bootstrap above
+import workspace  # noqa: E402 - needs the tools-path bootstrap above
 
 live_run: Any | None = None
 
@@ -53,6 +54,7 @@ SUPERVISOR = Path(__file__).resolve()
 BACKGROUND_SUPERVISOR = TOOLS_ROOT / "background_job.py"
 PAYLOAD_HELPER = TOOLS_ROOT / "container_payload.py"
 PODMAN_POLICY = TOOLS_ROOT / "podman_policy.py"
+WORKSPACE_TOOL = TOOLS_ROOT / "workspace.py"
 LIVE_CONFIG_MODULE = INFRA_ROOT / "live_config.py"
 NETWORK_PROFILES_CONFIG = MAINTENANCE_ROOT / "profiles.yml"
 LIVE_CLI_CONFIG = MAINTENANCE_ROOT / "live-cli.yml"
@@ -110,6 +112,7 @@ HARNESS_INPUTS = (
     TOOLS_ROOT / "retry.sh",
     TOOLS_ROOT / "downloads.py",
     PODMAN_POLICY,
+    WORKSPACE_TOOL,
     TOOLS_ROOT / "runtime_audit.py",
     NETWORK_PROFILES_CONFIG,
     LIVE_CLI_CONFIG,
@@ -709,13 +712,7 @@ def record_is_current(record: dict[str, Any]) -> bool:
 
 
 def podman_ids(kind: str, run: str) -> list[str]:
-    filters = [
-        "--filter",
-        "label=io.xpra.fork-maintenance.owner=live",
-        "--filter",
-        f"label=io.xpra.fork-maintenance.run-id={run}",
-        "--quiet",
-    ]
+    filters = [*workspace.filters("live", run), "--quiet"]
     if kind == "container":
         result = command(["podman", "ps", "--all", *filters])
     elif kind == "network":
@@ -773,10 +770,7 @@ def owned_objects(run: str) -> dict[str, list[str]]:
 
 def verify_owned_object(kind: str, object_id: str, run: str) -> None:
     labels = podman_labels(kind, object_id)
-    expected = {
-        "io.xpra.fork-maintenance.owner": "live",
-        "io.xpra.fork-maintenance.run-id": run,
-    }
+    expected = workspace.labels("live", run)
     if any(labels.get(key) != value for key, value in expected.items()):
         raise JobError(f"refusing unowned {kind}: {object_id}")
 
@@ -815,8 +809,7 @@ def object_ledger_entries(run: str) -> list[dict[str, Any]]:
                 or not isinstance(immutable_id, str)
                 or (immutable_id and not SHA256_RE.fullmatch(immutable_id))
                 or not isinstance(labels, dict)
-                or labels.get("io.xpra.fork-maintenance.owner") != "live"
-                or labels.get("io.xpra.fork-maintenance.run-id") != run
+                or not workspace.labels("live", run).items() <= labels.items()
                 or labels.get("io.xpra.fork-maintenance.scenario") != scenario
                 or labels.get("io.xpra.fork-maintenance.role") != expected_role
                 or not all(isinstance(key, str) and isinstance(value, str) for key, value in labels.items())
@@ -1292,11 +1285,12 @@ def freeze_worker(args: argparse.Namespace) -> int:
 def start(args: argparse.Namespace) -> int:
     prepare_private_state()
     run = validate_name(args.run)
+    reserved = workspace.processors(args.cpus)
     with lifecycle_lock(run):
-        return _start_locked(args, run)
+        return _start_locked(args, run, reserved)
 
 
-def _start_locked(args: argparse.Namespace, run: str) -> int:
+def _start_locked(args: argparse.Namespace, run: str, reserved: tuple[int, ...] = ()) -> int:
     runner = live_runner_module()
     validate_selector(args.selection)
     try:
@@ -1544,6 +1538,7 @@ def _start_locked(args: argparse.Namespace, run: str) -> int:
                 argv=argv,
                 cwd=frozen_harness,
                 environment=environment,
+                pass_fds=reserved,
             )
         except background_job.LaunchStateRetained as error:
             main_launch_retained = True
@@ -1794,10 +1789,7 @@ def image_provenance_validation(
         ):
             return False
         expected_labels = {
-            "io.xpra.fork-maintenance.context": values["context"],
-            "io.xpra.fork-maintenance.owner": "live",
-            "io.xpra.fork-maintenance.role": values["role"],
-            "io.xpra.fork-maintenance.source": source_commit,
+            **workspace.labels("live", more={"context": values["context"], "role": values["role"], "source": source_commit}),
         }
         if labels != expected_labels:
             return False
@@ -2958,7 +2950,7 @@ def remove_owned_objects(run: str) -> None:
             raise JobError(f"unrecorded live Podman {kind} objects require owner review: {sorted(extras)}")
     for kind, object_id in removals:
         if kind == "container":
-            command(["podman", "rm", "--force", object_id])
+            workspace.remove_container(object_id, command)
         else:
             command(["podman", "network", "rm", object_id])
     remaining = owned_objects(run)
@@ -3150,6 +3142,7 @@ def parser() -> argparse.ArgumentParser:
     )
     start_parser.add_argument("--render-node")
     start_parser.add_argument("--zed-directory")
+    start_parser.add_argument("--cpus", type=int, help="run on this number of processors, which no other such job has")
     start_parser.set_defaults(handler=start)
     for name, handler in (
         ("status", status),
@@ -3173,6 +3166,7 @@ def main() -> int:
     except (
         JobError,
         background_job.BackgroundJobError,
+        workspace.WorkspaceError,
         OSError,
         json.JSONDecodeError,
     ) as error:

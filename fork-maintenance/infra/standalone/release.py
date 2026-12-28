@@ -265,7 +265,7 @@ def run_live(source: dict[str, Any], architecture: str, gate: str) -> None:
                       for distro in ("ubuntu-26.04", "debian-13"))
     command = ["make", "--no-print-directory", "-C", str(job.MAINTENANCE_ROOT), "live-without-gpu", "CASE=", "STACK=develop",
                "RUN=hosted", f"GATE={gate}", f"STANDALONE_SERVER_RUN={server}", f"STANDALONE_CLIENT_RUN={client}"]
-    if gate == "live-rgb":
+    if gate in ("live-rgb", "live-debian-server-rgb"):
         command.append(f"ZED_DIRECTORY={zed_directory(architecture)}")
     subprocess.run(command, check=True)
 

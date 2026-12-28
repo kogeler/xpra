@@ -102,7 +102,7 @@ is upstream's and covered by `unit.net.protocol_test`
 ## Durable live or package boundary
 
 The live SSH detach and transport-loss profiles close exec-SSH transports with
-the complete stack on both endpoints; all eleven profiles are required.
+the complete stack on both endpoints; all profiles are required.
 `live-xpra-detach` lists the processes of the client container after each
 detach and rejects any which is left.
 
@@ -120,4 +120,4 @@ Follow [validation](../../docs/runbooks/validation.md): the manifest's focused
 modules `unit.net.ssh_tunnel_close_test`, `unit.net.ssh_exec_client_test`,
 `unit.net.ssh_test`, `unit.net.bytestreams_test` and `unit.net.protocol_test`
 (patched, and tests-only as the clean control), the full legs and the complete
-eleven-profile live suite.
+live suite.

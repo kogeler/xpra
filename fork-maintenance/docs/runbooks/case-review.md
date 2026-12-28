@@ -543,7 +543,8 @@ upstream refresh.
   the image does not build and no scenario runs. A case which
   owns no test, no live input and no dependent can be removed with `case-drop`
   instead. For the unit tests, the ablation of a whole case is
-  `PATCH_MODE=tests-only`. No other branch and no worktree is created.
+  `PATCH_MODE=tests-only`. An own [worktree](worktrees.md) keeps an ablation away
+  from other work.
 - A change of the harness which a run needs, for example to force an order of
   events, is uncommitted control work. Name it in the record; at the exit take
   it back, or make it a proposal.

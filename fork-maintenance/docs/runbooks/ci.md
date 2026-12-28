@@ -164,7 +164,7 @@ as `@v7`, a branch, or an unversioned SHA comment is forbidden.
 
 ## Local reproduction
 
-Each hosted matrix leg can be reproduced from `develop` with Git, Python, GNU
+Each hosted matrix leg can be reproduced from any branch with Git, Python, GNU
 Make, Podman, and network access:
 
 ```bash
@@ -197,6 +197,6 @@ report the local suite separately from the hosted results.
 
 One complete green run on GitHub, on the final code, is enough. Do not start a
 hosted run again to look for a test which passes only sometimes: that is done
-here, with `live-without-gpu` on as many processors as a hosted runner has,
-three passes of the set in a row. A test which failed on GitHub is still
+here, with [`live-without-gpu CPUS=4`](worktrees.md#fewer-processors), as many
+processors as a hosted runner has, three passes of the set in a row. A test which failed on GitHub is still
 explained and fixed; a pass of a later run explains nothing.

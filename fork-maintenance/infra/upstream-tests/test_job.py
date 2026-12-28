@@ -19,6 +19,9 @@ from unittest.mock import Mock, call, patch
 
 import job
 
+sys.path.insert(0, str(job.TOOLS_ROOT))
+from test_workspace import FakePodman  # noqa: E402 - needs the tools path above
+
 
 def image_args() -> argparse.Namespace:
     return argparse.Namespace(
@@ -381,11 +384,8 @@ class CiImageTest(unittest.TestCase):
         args = image_args()
         build_run = "12345678-1234-4abc-8def-123456789abc"
         labels = {
-            "io.xpra.fork-maintenance.image-builder": "true",
-            "io.xpra.fork-maintenance.image-build-run-id": build_run,
-            "io.xpra.fork-maintenance.image-input": args.image_input_sha256,
-            "io.xpra.fork-maintenance.source": args.source,
-            "io.xpra.fork-maintenance.workflow": args.workflow_sha256,
+            **job.owned_image_labels(build_run=build_run, image_input=args.image_input_sha256, source=args.source,
+                                     workflow=args.workflow_sha256),
             "org.opencontainers.image.base.name": "ubuntu:26.04",
         }
         inspection = {
@@ -405,6 +405,7 @@ class CiImageTest(unittest.TestCase):
             for key, value in (
                 ("io.xpra.fork-maintenance.source", "5" * 40),
                 ("io.xpra.fork-maintenance.unexpected", "value"),
+                ("io.xpra.fork-maintenance.workspace", "another copy"),
             ):
                 with self.subTest(key=key), self.assertRaises(job.JobError):
                     inspection["Labels"] = {**labels, key: value}
@@ -957,6 +958,27 @@ class ImageEvidenceTest(unittest.TestCase):
 
 
 class BackgroundContainerTest(unittest.TestCase):
+    def test_a_name_is_taken_only_inside_of_this_checkout(self) -> None:
+        args = argparse.Namespace(
+            image="localhost/xpra:test", image_input_sha256="1" * 64, name="same", patch_mode="patched", selection="stacks/develop",
+            source="2" * 40, source_head="3" * 40, source_remote="origin", target="full", workflow_sha256="4" * 64)
+        podman = FakePodman()
+        podman.add("container", job.OWNER, "same", root=Path("/another/checkout"))
+        podman.add("container", "live", "same")
+
+        class Reached(Exception):
+            pass
+
+        with (
+            patch.object(job, "require_absent"), patch.object(job, "command", side_effect=podman),
+            patch.object(job, "image_identity", side_effect=Reached),
+        ):
+            with self.assertRaises(Reached):
+                job._test_start_locked(args)
+            podman.add("container", job.OWNER, "same")
+            with self.assertRaisesRegex(job.JobError, "of an earlier same is left"):
+                job._test_start_locked(args)
+
     def test_runtime_uses_file_logs_in_every_patch_mode(self) -> None:
         for mode in ("clean", "tests-only", "patched"):
             with self.subTest(mode=mode):
@@ -1224,6 +1246,10 @@ class BackgroundContainerTest(unittest.TestCase):
 
         create_argv = next(argv for argv in calls if argv[:2] == ["podman", "create"])
         self.assertIn(job.CONTAINER_NOTIFY_FIFO, create_argv)
+        # another checkout can run a job with this name at the same time:
+        self.assertNotIn(args.name, create_argv)
+        self.assertIn(f"{job.workspace.RUN_NAME}={args.name}", create_argv)
+        self.assertRegex(create_argv[create_argv.index("--name") + 1], rf"{job.OWNER}-[0-9a-f-]{{36}}$")
         self.assertTrue(prelaunch_seen_before_create)
         self.assertEqual(calls[-1], ["podman", "start", created])
         # The starter keeps the cache lock through immutable-ID handoff, but
@@ -1473,7 +1499,7 @@ class BackgroundContainerTest(unittest.TestCase):
                 "kind": "test-prelaunch",
                 "labels": {
                     "io.xpra.fork-maintenance.image-id": "6" * 64,
-                    "io.xpra.fork-maintenance.owner": job.OWNER,
+                    **job.workspace.labels(job.OWNER, name),
                     "io.xpra.fork-maintenance.run-id": "12345678-1234-4abc-8def-123456789abc",
                     "io.xpra.fork-maintenance.upstream-test": "true",
                 },
@@ -1504,7 +1530,7 @@ class BackgroundContainerTest(unittest.TestCase):
                 ) as command,
             ):
                 self.assertEqual(job.test_abort(argparse.Namespace(name=name)), 0)
-            command.assert_called_once_with(["podman", "rm", "--force", container_id])
+            command.assert_called_once_with(["podman", "rm", "--force", container_id], check=False)
             self.assertFalse(marker.exists())
             self.assertFalse(payload.exists())
 
@@ -1514,14 +1540,15 @@ class BackgroundContainerTest(unittest.TestCase):
             "image_id": "6" * 64,
             "labels": {
                 "io.xpra.fork-maintenance.image-id": "6" * 64,
-                "io.xpra.fork-maintenance.owner": job.OWNER,
+                **job.workspace.labels(job.OWNER, name),
                 "io.xpra.fork-maintenance.run-id": "12345678-1234-4abc-8def-123456789abc",
                 "io.xpra.fork-maintenance.upstream-test": "true",
             },
             "name": name,
+            "run_id": "12345678-1234-4abc-8def-123456789abc",
         }
         item = {
-            "Config": {"Labels": {"io.xpra.fork-maintenance.owner": "someone-else"}},
+            "Config": {"Labels": {"io.xpra.fork-maintenance.stand": "someone-else"}},
             "Id": "5" * 64,
             "Image": "sha256:" + "6" * 64,
             "Name": "/" + name,
@@ -1544,7 +1571,7 @@ class BackgroundContainerTest(unittest.TestCase):
         expected = {
             "io.xpra.fork-maintenance.image-id": "6" * 64,
             "io.xpra.fork-maintenance.image-input": "7" * 64,
-            "io.xpra.fork-maintenance.owner": job.OWNER,
+            **job.workspace.labels(job.OWNER, name),
             "io.xpra.fork-maintenance.run-id": "12345678-1234-4abc-8def-123456789abc",
             "io.xpra.fork-maintenance.source": "8" * 40,
             "io.xpra.fork-maintenance.upstream-test": "true",
@@ -1554,6 +1581,7 @@ class BackgroundContainerTest(unittest.TestCase):
             "image_id": "6" * 64,
             "labels": expected,
             "name": name,
+            "run_id": "12345678-1234-4abc-8def-123456789abc",
         }
         inherited = {
             "io.xpra.fork-maintenance.image-builder": "true",
@@ -1569,11 +1597,12 @@ class BackgroundContainerTest(unittest.TestCase):
             },
             "Id": "5" * 64,
             "Image": "sha256:" + "6" * 64,
-            "Name": "/" + name,
+            "Name": "/" + job.container_name(record["run_id"]),
         }
         image = {
             "Id": "sha256:" + "6" * 64,
             "Labels": {
+                **job.workspace.labels(job.IMAGE_OWNER),
                 **inherited,
                 "io.xpra.fork-maintenance.image-input": expected["io.xpra.fork-maintenance.image-input"],
                 "io.xpra.fork-maintenance.source": expected["io.xpra.fork-maintenance.source"],
@@ -1658,12 +1687,12 @@ class BackgroundContainerTest(unittest.TestCase):
                             "container_status": "exited" if lifecycle_state == "completed" else "",
                         },
                     ),
-                    patch.object(job, "command") as command,
+                    patch.object(job, "command", return_value=subprocess.CompletedProcess([], 0, "", "")) as command,
                 ):
                     self.assertEqual(job.test_abort(argparse.Namespace(name=name)), 0)
                 if lifecycle_state == "completed":
                     command.assert_called_once_with(
-                        ["podman", "rm", "--force", record["container_id"]]
+                        ["podman", "rm", "--force", record["container_id"]], check=False
                     )
                 else:
                     command.assert_not_called()
@@ -1689,11 +1718,11 @@ class BackgroundContainerTest(unittest.TestCase):
                     "container_lifecycle_state",
                     return_value={"state": "running", "container_status": "running"},
                 ),
-                patch.object(job, "command") as command,
+                patch.object(job, "command", return_value=subprocess.CompletedProcess([], 0, "", "")) as command,
             ):
                 self.assertEqual(job.test_abort(argparse.Namespace(name="running-test")), 0)
             command.assert_called_once_with(
-                ["podman", "rm", "--force", record["container_id"]]
+                ["podman", "rm", "--force", record["container_id"]], check=False
             )
             self.assertFalse(owner.exists())
 

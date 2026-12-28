@@ -5,11 +5,14 @@ A session may write any amount of scratch below ``.artifacts/fork-maintenance``.
 Before it ends it distills what future agents need into one concise Markdown
 record at ``knowledge/sessions/<session>.md``. ``knowledge/INDEX.md`` is the
 generated session registry that agents read first; it is never edited by hand.
+There is one knowledge base for all worktrees, in the main checkout: a record
+has to outlive the worktree of its session.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import os
 import re
@@ -20,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import contrib
+import workspace
 
 ROOT = Path("knowledge")
 SESSIONS = "sessions"
@@ -86,6 +90,12 @@ class Record:
     cases: tuple[str, ...]
     keywords: tuple[str, ...]
     summary: str
+
+
+def exclusive(state_root: Path) -> contextlib.AbstractContextManager[None]:
+    """Keep the agents of other checkouts out while the base is read as a whole or changed."""
+    root = state_root / ROOT
+    return workspace.directory_lock(root) if root.is_dir() and not root.is_symlink() else contextlib.nullcontext()
 
 
 def items(value: str, field: str) -> tuple[str, ...]:
@@ -215,6 +225,11 @@ def inspect(state_root: Path) -> tuple[tuple[Record, ...], tuple[tuple[Path, str
 
 def write_index(repo: Path) -> int:
     state_root = contrib.cleanup_state_root(repo)
+    with exclusive(state_root):
+        return _write_index_locked(state_root)
+
+
+def _write_index_locked(state_root: Path) -> int:
     records, problems = inspect(state_root)
     blocking = [problem for problem in problems if problem[0] != ROOT / INDEX]
     if blocking:
@@ -246,9 +261,10 @@ def new_record(repo: Path, session: str) -> Path:
         directory.mkdir(mode=0o700, exist_ok=True)
         contrib.require_owned_directory(directory, "knowledge directory", private=False)
     path = state_root / ROOT / SESSIONS / f"{session}.md"
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-        stream.write(TEMPLATE.format(date=datetime.date.today().isoformat(), kinds="|".join(KINDS)))
+    with exclusive(state_root):
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(TEMPLATE.format(date=datetime.date.today().isoformat(), kinds="|".join(KINDS)))
     return path
 
 
@@ -256,21 +272,23 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("new", "index", "check"))
     args = parser.parse_args()
-    repo = contrib.REPOSITORY_ROOT
     try:
+        repo = workspace.main_checkout(contrib.REPOSITORY_ROOT)
         if args.action == "new":
             print(new_record(repo, os.environ.get("XPRA_KNOWLEDGE_SESSION", "")))
             return 0
         if args.action == "index":
             print(f"sessions={write_index(repo)}")
             return 0
-        records, problems = inspect(contrib.cleanup_state_root(repo))
+        state_root = contrib.cleanup_state_root(repo)
+        with exclusive(state_root):
+            records, problems = inspect(state_root)
         for path, reason in problems:
             print(f"knowledge: {path}: {reason}", file=sys.stderr)
         print(f"sessions={len(records)}")
         print(f"knowledge={'invalid' if problems else 'valid'}")
         return 1 if problems else 0
-    except (contrib.ContribError, OSError) as error:
+    except (contrib.ContribError, workspace.WorkspaceError, OSError) as error:
         print(f"knowledge: {error}", file=sys.stderr)
         return 2
 

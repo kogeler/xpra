@@ -57,6 +57,14 @@ class DevelopmentEnvironmentTest(unittest.TestCase):
             dev.sync()
         self.assertEqual([path for path in (self.environment, *self.environment.rglob("*")) if path.stat().st_mode & 0o002], [])
 
+    def test_the_first_command_of_a_worktree_makes_private_directories(self) -> None:
+        environment = self.project / ".artifacts" / "fork-maintenance" / "dev-venv"
+        with (patch.object(dev, "uv", lambda *_arguments: environment.mkdir()), patch.object(dev, "check"),
+              patch.object(dev, "ENVIRONMENT", environment)):
+            dev.sync()
+        for path in (environment.parent.parent, environment.parent, environment):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o700)
+
     def test_uv_is_installed_only_where_it_is_missing(self) -> None:
         with (patch.object(dev.shutil, "which", return_value="/usr/bin/uv"), patch.object(dev.subprocess, "run") as run):
             dev.install_uv()

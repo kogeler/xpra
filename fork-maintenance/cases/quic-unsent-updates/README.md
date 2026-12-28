@@ -139,7 +139,7 @@ screenshot of the client must show it within 25 seconds. The report has the leng
 `quic-memory` runs the RGB variant with 8 Mbit/s. The frame
 rate on a fast link and the delay of the sound have no check.
 
-The eleven live profiles use other transports. They show that the callback changes nothing there.
+The live tests use other transports. They show that the callback changes nothing there.
 
 ## Invariants not to simplify
 

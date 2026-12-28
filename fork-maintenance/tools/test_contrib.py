@@ -1350,7 +1350,7 @@ class CiLayoutTest(unittest.TestCase):
 
     def test_the_release_runs_every_live_test_which_a_runner_can_run(self) -> None:
         gates = contrib.without_gpu_gates()
-        self.assertEqual(len(gates), 8)
+        self.assertEqual(len(gates), 14)
         workflow = self.repo / contrib.RELEASE_WORKFLOW
         original = workflow.read_text(encoding="utf-8")
         for gate in gates:
@@ -1680,6 +1680,7 @@ class CycleCleanupTest(unittest.TestCase):
             "finished": "2026-08-28T12:00:00Z",
         }
         labels = {
+            **contrib.workspace.labels(contrib.UPSTREAM_TEST_OWNER),
             "io.xpra.fork-maintenance.image-builder": "true",
             "io.xpra.fork-maintenance.image-build-run-id": values["run_id"],
             "io.xpra.fork-maintenance.image-input": values["image_input_sha256"],
@@ -3345,6 +3346,81 @@ class CaseCommitTest(unittest.TestCase):
         self.assertIn("Code: the `Fork-Case: brand-new` commit on `develop`", readme)
         with self.assertRaisesRegex(contrib.ContribError, "already exists"):
             contrib.scaffold_case(self.repo, "brand-new")
+
+
+class OwnBranchTest(CaseCommitTest):
+    """Everything which case work needs also runs in a linked worktree with its own branch, and moves only that branch."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.main = self.repo
+        self.repo = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "other"
+        command("git", "worktree", "add", "-q", "-b", "own-work", str(self.repo), cwd=self.main)
+        self.control = self.repo / "fork-maintenance"
+        for name, value in (
+            ("AUTOMATION_ROOT", self.control),
+            ("CASES_ROOT", self.control / "cases"),
+            ("STACKS_ROOT", self.control / "stacks"),
+        ):
+            self.enterContext(patch.object(contrib, name, value))
+        self.develop = command("git", "rev-parse", "develop", cwd=self.main)
+
+    def tearDown(self) -> None:
+        # whatever a test did, neither develop nor the other checkout noticed
+        self.assertEqual(command("git", "rev-parse", "develop", cwd=self.main), self.develop)
+        self.assertEqual(command("git", "status", "--porcelain=v1", cwd=self.main), "")
+        super().tearDown()
+
+    def test_start_checks_use_the_current_branch(self) -> None:
+        self.assertTrue((self.repo / ".git").is_file())
+        self.add_case("one", self.edit("xpra/a.py", "line 5\n", "line five\n"))
+        self.assertEqual(contrib.isolated_start_check(self.repo).branch, "own-work")
+        self.assertEqual(contrib.patch_start_check(self.repo), self.base)
+        contrib.stack_check(self.repo)
+
+    def test_master_and_a_detached_head_are_refused(self) -> None:
+        checks = (contrib.isolated_start_check, contrib.patch_start_check, contrib.stack_check, contrib.develop_check,
+                  contrib.develop_squash, lambda repo: contrib.case_drop(repo, "one"), contrib.land_check)
+        for arguments, message in ((("master",), "refusing to work on master"), (("--detach", "own-work"), "detached HEAD")):
+            command("git", "switch", "-q", *arguments, cwd=self.repo)
+            for check in checks:
+                with self.subTest(arguments=arguments, check=check), self.assertRaisesRegex(contrib.ContribError, message):
+                    check(self.repo)
+
+    def test_a_branch_which_is_behind_master_does_not_start(self) -> None:
+        moved = command("git", "commit-tree", "-p", self.base, "-m", "upstream", f"{self.base}^{{tree}}", cwd=self.main)
+        command("git", "update-ref", "refs/heads/master", moved, cwd=self.main)
+        with self.assertRaisesRegex(contrib.ContribError, "own-work is not rebased .* refreshed develop"):
+            contrib.patch_start_check(self.repo)
+
+    def test_only_develop_is_refreshed(self) -> None:
+        for check in (contrib.repo_sync, contrib.develop_rebase):
+            with self.subTest(check=check), self.assertRaisesRegex(contrib.ContribError, "develop"):
+                check(self.repo)
+
+    def test_a_finished_branch_can_land(self) -> None:
+        with self.assertRaisesRegex(contrib.ContribError, "has no commit"):
+            contrib.land_check(self.repo)
+        self.add_case("one", self.edit("xpra/a.py", "line 5\n", "line five\n"))
+        self.assertEqual(contrib.land_check(self.repo)["develop"], self.develop)
+        (self.repo / "fork-maintenance" / "note.txt").write_text("not committed\n", encoding="utf-8")
+        with self.assertRaisesRegex(contrib.ContribError, "local changes"):
+            contrib.land_check(self.repo)
+        with self.assertRaisesRegex(contrib.ContribError, "for an own branch"):
+            contrib.land_check(self.main)
+
+    def test_a_branch_beside_develop_cannot_land(self) -> None:
+        self.write({"fork-maintenance/note.txt": "own\n"})
+        self.commit("own work")
+        beside = command("git", "commit-tree", "-p", self.develop, "-m", "other", f"{self.develop}^{{tree}}", cwd=self.main)
+        command("git", "update-ref", "refs/heads/develop", beside, cwd=self.main)
+        with self.assertRaisesRegex(contrib.ContribError, "not on top of develop"):
+            contrib.land_check(self.repo)
+        # and a merge is not a way around the rebase
+        command("git", "merge", "-q", "--no-edit", "develop", cwd=self.repo)
+        with self.assertRaisesRegex(contrib.ContribError, "merge commits"):
+            contrib.land_check(self.repo)
+        command("git", "update-ref", "refs/heads/develop", self.develop, cwd=self.main)
 
 
 class RepositoryStateTest(unittest.TestCase):
