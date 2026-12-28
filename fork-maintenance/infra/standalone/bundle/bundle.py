@@ -85,12 +85,15 @@ def copy_python() -> None:
 
 
 def relative_scripts() -> None:
-    """Scripts start the interpreter of this build, wherever it is: pip and uv write such headers too."""
+    """Scripts start the interpreter of this build, wherever it is: pip and uv write such headers too.
+
+    It is isolated (`-I`): the variables and packages which a user has for another Python would break it.
+    """
     scripts = [path for path in regular_files() if PYTHON not in path.parents and SHEBANG.match(path.read_bytes())]
     for path in scripts:
         way = os.path.relpath(INTERPRETER, path.parent)
         header = ("#!/bin/sh\n"
-                  f"'''exec' \"$(dirname -- \"$(realpath -- \"$0\")\")/{way}\" \"$0\" \"$@\"\n"
+                  f"'''exec' \"$(dirname -- \"$(realpath -- \"$0\")\")/{way}\" -I \"$0\" \"$@\"\n"
                   "' '''\n").encode()
         path.write_bytes(SHEBANG.sub(lambda _match, h=header: h, path.read_bytes(), count=1))
     if PREFIX / "bin/xpra" not in scripts:
@@ -266,12 +269,12 @@ def pack(executable: str) -> None:
         # "=" overwrites the value of another version, if this one is started inside of its session
         "boot": {"commands": {"": {
             "exe": "{xpra}/python/bin/python3.14",
-            "args": ["{xpra}/bin/xpra"],
+            "args": ["-I", "{xpra}/bin/xpra"],
             "env": {"=XORG_CONFIG_PREFIX": "{xpra}"},
         }, "cups-backend": {
             "description": "The CUPS backend which sends a print job to the client",
             "exe": "{xpra}/python/bin/python3.14",
-            "args": ["{xpra}/lib/cups/backend/xpraforwarder"],
+            "args": ["-I", "{xpra}/lib/cups/backend/xpraforwarder"],
             "env": {"=PATH": "{xpra}/bin:/usr/bin:/bin"},
         }}},
     }}}
