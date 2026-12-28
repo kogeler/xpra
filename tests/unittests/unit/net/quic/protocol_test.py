@@ -227,6 +227,53 @@ class FailedConnectTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_AIOQUIC, "aioquic not available")
+class KeepaliveTest(unittest.TestCase):
+
+    def silence(self, replies: int, keepalive: bool) -> int:
+        """ the number of pings of a connection which ends when that many of them had a reply """
+        import socket
+        from xpra.net.quic import client
+        pings = []
+
+        class SilentProtocol(asyncio.DatagramProtocol):
+            connection_terminated = None
+            connect = open = MagicMock()
+            wait_connected = AsyncMock()
+
+            async def ping(self) -> None:
+                pings.append(self)
+                if len(pings) > replies:
+                    self.connection_terminated = terminated(0)
+                    raise ConnectionError
+
+        class ThreadedLoop:
+            """ runs everything in the calling thread """
+            def sync(self, f, *args):
+                async def run():
+                    self.loop = asyncio.get_running_loop()
+                    result = await f(*args)
+                    await asyncio.sleep(0.2)
+                    assert len(asyncio.all_tasks()) == 1, "something still runs after the end of the connection"
+                    return result
+                return asyncio.run(run())
+
+        async def get_address_options(host: str, port: int) -> tuple:
+            return ((socket.AF_INET, socket.SOCK_DGRAM, 0, "", (host, port)), )
+
+        with patch.object(client, "get_threaded_loop", return_value=ThreadedLoop()), \
+                patch.object(client, "get_address_options", get_address_options), \
+                patch.object(client, "KEEPALIVE_INTERVAL", 0.01, create=True), \
+                patch.object(client, "SOCKET_KEEPALIVE", keepalive, create=True):
+            client._quic_connect(SilentProtocol, "127.0.0.1", 9, "/", False)
+        return len(pings)
+
+    def test_pings_until_the_connection_ends(self):
+        for keepalive, pings in ((True, 4), (False, 0)):
+            with self.subTest(keepalive=keepalive):
+                assert self.silence(3, keepalive) == pings
+
+
+@unittest.skipUnless(HAVE_AIOQUIC, "aioquic not available")
 class WebTransportWithoutDatagramsTest(unittest.TestCase):
 
     def test_client_protocol(self):

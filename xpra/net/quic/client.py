@@ -32,6 +32,7 @@ from aioquic.asyncio.protocol import QuicConnectionProtocol
 from xpra.os_util import POSIX
 from xpra.config import InitExit
 from xpra.exit_codes import ExitCode
+from xpra.net.bytestreams import SOCKET_KEEPALIVE
 from xpra.net.common import pretty_socket
 from xpra.net.http.common import format_http_host
 from xpra.net.socket_util import create_udp_socket
@@ -53,6 +54,8 @@ IPV6 = socket.has_ipv6 and envbool("XPRA_IPV6", True)
 PREFER_IPV6 = IPV6 and envbool("XPRA_PREFER_IPV6", POSIX)
 HOSTS_PREFER_IPV4 = os.environ.get("XPRA_HOSTS_PREFER_IPV4", "localhost,127.0.0.1").split(",")
 FAST_OPEN = envbool("XPRA_QUIC_FAST_OPEN", True)
+# the same as for TCP sockets, in seconds:
+KEEPALIVE_INTERVAL = 10
 
 WS_HEADERS: dict[str, str | int] = {
     ":method": "CONNECT",
@@ -392,6 +395,20 @@ async def _watch_handshake(protocol: XpraQuicConnectionProtocol, conn, timeout: 
     conn.handshake_failed(ExitCode.CONNECTION_FAILED, "QUIC handshake timed out")
 
 
+async def _keepalive(protocol: XpraQuicConnectionProtocol) -> None:
+    # QUIC drops a connection when nothing is received during its idle timeout,
+    # the reply to each ping renews it at both ends:
+    while True:
+        await asyncio.sleep(KEEPALIVE_INTERVAL)
+        if protocol.connection_terminated:
+            return
+        try:
+            await protocol.ping()
+        except ConnectionError:
+            # terminated before the reply
+            return
+
+
 def _quic_connect(create_protocol, host: str, port: int, path: str, fast_open: bool):
     tl = get_threaded_loop()
     log(f"getting the list of address options for {host!r}:{port}")
@@ -419,6 +436,8 @@ def _quic_connect(create_protocol, host: str, port: int, path: str, fast_open: b
             log(f"{protocol}.open({host!r}, {port}, {path!r})")
             conn = protocol.open(host, port, path)
             log(f"quic connection {conn}")
+            if SOCKET_KEEPALIVE:
+                asyncio.ensure_future(_keepalive(protocol))
             if fast_open:
                 from xpra.scripts.picker import CONNECT_TIMEOUT
                 asyncio.ensure_future(_watch_handshake(protocol, conn, CONNECT_TIMEOUT))
