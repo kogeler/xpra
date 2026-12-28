@@ -601,7 +601,7 @@ four builds as workflow artifacts and invokes only
 `SHA256SUMS` and the user document as an ordinary release. The
 [standalone runbook](fork-maintenance/docs/runbooks/standalone.md#publish) is the
 single source for the version, the order of the publication, its rollback and
-the retention of three releases. Agent dispatch requires a separate explicit
+the retention of ten releases. Agent dispatch requires a separate explicit
 operator publication request.
 
 The hosted `ci-upstream-tests` path does not run `ci-layout-check`: GitHub has
@@ -1073,7 +1073,7 @@ commits, case directories, or unrelated Podman objects.
   existing fork `master` ref; agent dispatch requires an explicit request.
 - The manual `standalone-release.yml` service identity may create only its own
   draft, release, tag and files, take that same release back when a step fails,
-  and delete older releases of the same program beyond the newest three. A
+  and delete older releases of the same program beyond the newest ten. A
   marker in the release text decides what is its own; every other release,
   draft and tag stays untouched. Agent dispatch requires an explicit
   publication request.

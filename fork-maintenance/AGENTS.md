@@ -627,7 +627,7 @@ two carry uncommitted control work with `--autostash`; `develop-rebase`
 refuses any uncommitted change. The hosted-only
 `ci-master-sync` target may fast-forward fork `master`; `ci-standalone-release`
 may create its own draft, release, tag and files, take that release back after a
-failure, and delete its own releases beyond the newest three. Agent dispatch of
+failure, and delete its own releases beyond the newest ten. Agent dispatch of
 either workflow requires separate explicit operator instructions.
 
 Case commits are the storage of case work: the agent creates, fixes up,

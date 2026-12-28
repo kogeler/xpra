@@ -156,7 +156,7 @@ Publishing needs a command of the operator. The manual workflow
    commit: the four executables, their manifests, `standalone.md` and `SHA256SUMS`;
 5. compare names, sizes and digests on GitHub with the local files;
 6. publish the draft, and compare once more;
-7. keep the three newest releases of this program and delete older ones.
+7. keep the ten newest releases of this program and delete older ones.
 
 It runs only from `develop`, because the live tests do. One failed job stops the
 release of all files, also of those for amd64: their live tests, which need a
