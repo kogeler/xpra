@@ -69,7 +69,8 @@ The active case commits, in stack order, are:
 38. `quic-connection-end`;
 39. `quic-keepalive`;
 40. `quic-unsent-updates`;
-41. `python-isolated-helpers`.
+41. `python-isolated-helpers`;
+42. `client-lost-repaint`.
 
 The quarantine duty case is currently active: it skips two tests of the
 upstream `unit.auth.auth_email_test` module in all three legs (see

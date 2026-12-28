@@ -364,7 +364,8 @@ Only these case commits exist, in this stack order:
 38. `quic-connection-end`;
 39. `quic-keepalive`;
 40. `quic-unsent-updates`;
-41. `python-isolated-helpers`.
+41. `python-isolated-helpers`;
+42. `client-lost-repaint`.
 
 ## Stack contract
 
