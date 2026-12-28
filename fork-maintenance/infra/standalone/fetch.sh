@@ -3,7 +3,7 @@
 # fetch.sh URL SHA256 FILE: download one pinned archive; use it with retry.sh.
 set -eu
 matches() {
-  echo "$2  $1" | sha256sum --status -c - 2> /dev/null
+  [ -e "$1" ] && echo "$2  $1" | sha256sum --status -c - 2> /dev/null
 }
 store=${XPRA_DOWNLOADS:-/downloads}/sha256  # see downloads.py; it does not have to exist
 if [ -d "$store" ] && matches "$store/$2" "$2"; then

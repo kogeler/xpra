@@ -20,7 +20,7 @@ in_parts() {
 }
 
 matches() {  # FILE SHA256
-  echo "$2  $1" | sha256sum --status -c - 2> /dev/null
+  [ -e "$1" ] && echo "$2  $1" | sha256sum --status -c - 2> /dev/null
 }
 
 # The lines are the names of package files with their SHA-256, as apt has them from its signed lists.
