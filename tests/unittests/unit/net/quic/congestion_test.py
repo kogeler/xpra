@@ -165,6 +165,86 @@ class QuicCongestionTest(unittest.TestCase):
         sender.on_data_delivery(QuicDeliveryState.ACKED, 0, 1000, False)
         check(0, 0)
 
+    @staticmethod
+    def make_window_source(conn):
+        """ a real window source, made by the server side of a client which uses this connection """
+        from xpra.server.source.window import WindowsConnection
+        from xpra.server.window.batch_config import DamageBatchConfig
+        from xpra.util.objects import typedict
+        client = WindowsConnection()
+        client.init_state()
+        client.protocol = SimpleNamespace(_conn=conn)
+        client.auto_refresh_delay = 0
+        client.encoding = ""
+        client.make_batch_config = lambda *_args: DamageBatchConfig()
+        for name in ("call_in_encode_thread", "queue_packet", "video_helper", "cuda_device_context"):
+            setattr(client, name, MagicMock())
+        client.encode_queue_size = lambda: 0
+        for name in ("encodings", "core_encodings", "server_core_encodings", "window_icon_encodings", "rgb_formats"):
+            setattr(client, name, ())
+        for name in ("encoding_options", "icons_encoding_options", "default_encoding_options"):
+            setattr(client, name, typedict())
+        window = MagicMock()
+        window.get_dimensions.return_value = (100, 100)
+        window.get_property.return_value = 24
+        window.get.side_effect = lambda _name, default=None: default
+        with patch("xpra.server.window.video_compress.WindowVideoSource.init_encoders"):
+            return client.make_window_source(1, window)
+
+    def test_window_updates_wait_for_a_long_queue(self):
+        from time import monotonic as now
+        from aioquic.quic.stream import QuicStream
+        from xpra.net.quic.connection import XpraQuicConnection
+        from xpra.server.window import compress
+        # the bytes which QUIC has delivered during the last second, the longest queue which is not too long for them,
+        # and the most that the client may still have to acknowledge, which is not all in the queue yet:
+        for acked, longest, unacked in ((0, 64 * 1024, 64 * 1024), (250_000, 64 * 1024, 125_000), (25_000_000, 2_500_000, 12_500_000)):
+            for queued, sent_bytes, allowed in ((longest, unacked, True), (longest + 1, 0, False), (0, unacked + 1, False)):
+                with self.subTest(acked=acked, queued=queued, sent=sent_bytes), patch("xpra.net.quic.congestion.monotonic") as monotonic, \
+                        patch.object(compress.GLib, "timeout_add", return_value=1):
+                    quic = self.make_quic()
+                    conn = XpraQuicConnection(SimpleNamespace(quic_connection=quic), 0, lambda: None, "localhost", 443)
+                    source = self.make_window_source(conn)
+                    source.send_delayed_regions = MagicMock()
+                    source._damage_delayed = SimpleNamespace(expired=True, damage_time=100)
+                    source.statistics.damage_ack_pending[1] = (now(), "rgb", 1, sent_bytes, {}, now())
+                    for i in range(11):
+                        monotonic.return_value = 100 + i / 10
+                        sent = packet(i)
+                        sent.sent_bytes = acked // 10
+                        conn.congestion_control.on_packet_sent(packet=sent)
+                        if acked and i:
+                            conn.congestion_control.on_packet_acked(now=monotonic.return_value, packet=sent)
+                    quic._streams[0] = QuicStream(stream_id=0)
+                    quic._streams[0].sender.write(bytes(queued))
+                    conn.congestion_control.update_pending_streams(quic)
+                    source.may_send_delayed()
+                    self.assertEqual(source.send_delayed_regions.call_count, int(allowed))
+
+    def test_window_updates_wait_for_the_encoder(self):
+        from xpra.net.quic.connection import XpraQuicConnection
+        from xpra.server.window import compress
+        quic = XpraQuicConnection(SimpleNamespace(quic_connection=self.make_quic()), 0, lambda: None, "localhost", 443)
+        other = SimpleNamespace()
+        # the window has 100x100 pixels: what is being encoded, how many updates wait for that, and may another one follow?
+        for conn, pending, waiting, allowed in (
+            (quic, (), 0, True),
+            (quic, ((100, 99), ), 0, True),
+            (quic, ((100, 100), ), 0, False),
+            (quic, ((100, 50), (100, 50)), 0, False),
+            (quic, (), 1, False),
+            (other, ((100, 100), ), 1, True),
+        ):
+            with self.subTest(quic=conn is quic, pending=pending, waiting=waiting), patch.object(compress.GLib, "timeout_add", return_value=1):
+                source = self.make_window_source(conn)
+                source.queue_size = lambda n=waiting: n
+                source.send_delayed_regions = MagicMock()
+                source._damage_delayed = SimpleNamespace(expired=True, damage_time=100)
+                source.statistics.encoding_pending = {i: (100, w, h) for i, (w, h) in enumerate(pending)}
+                # this timer does not wait for the client:
+                self.assertEqual(source.delayed_region_soft_timeout(), not allowed)
+                self.assertEqual(source.send_delayed_regions.call_count, int(allowed))
+
     def test_pending_stream_scope(self):
         from aioquic.quic.connection import QuicConnectionState
         from aioquic.quic.packet_builder import QuicDeliveryState

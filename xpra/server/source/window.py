@@ -820,6 +820,16 @@ class WindowsConnection(StubClientConnection):
     def get_window_source(self, wid: int):
         return self.window_sources.get(wid)
 
+    def has_transport_backlog(self, unacked_bytes: int, encoding: bool) -> bool:
+        """
+        A QUIC connection queues everything we give it, however slow the link is.
+        The write queue of the other transports is limited by their socket.
+        Updates which are still `encoding` will be added to that queue.
+        """
+        conn = getattr(self.protocol, "_conn", None)
+        control = getattr(conn, "congestion_control", None)
+        return bool(control and (encoding or control.has_backlog(unacked_bytes)))
+
     def make_window_source(self, wid: int, window):
         if ws := self.window_sources.get(wid):
             return ws
@@ -853,7 +863,7 @@ class WindowsConnection(StubClientConnection):
             self.window_icon_encodings, self.encoding_options, self.icons_encoding_options,
             self.rgb_formats,
             self.default_encoding_options,
-            mmap_write_area, bandwidth_limit, jitter, datagram)
+            mmap_write_area, bandwidth_limit, jitter, datagram, self.has_transport_backlog)
         self.window_sources[wid] = ws
         ws.painted = lambda *area: self.repaint_subsurfaces(wid, 0, *area)
         self.share_draw_sequence(ws, wid)
@@ -902,7 +912,7 @@ class WindowsConnection(StubClientConnection):
             self.window_icon_encodings, self.encoding_options, self.icons_encoding_options,
             self.rgb_formats,
             self.default_encoding_options,
-            mmap_write_area, bandwidth_limit, jitter, datagram,
+            mmap_write_area, bandwidth_limit, jitter, datagram, self.has_transport_backlog,
             parent_wid=parent_wid, offset_x=offset_x, offset_y=offset_y,
             logical_width=logical_width, logical_height=logical_height,
             native_width=native_width, native_height=native_height,
