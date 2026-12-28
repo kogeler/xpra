@@ -4,11 +4,13 @@ ARG BASE_IMAGE
 FROM ${BASE_IMAGE} AS base
 ARG DEBIAN_FRONTEND=noninteractive
 ARG APT_SNAPSHOT
-RUN apt-get update -q && apt-get install -qy --no-install-recommends ca-certificates \
- && apt-get update -q --snapshot "${APT_SNAPSHOT}"
+COPY retry.sh /build/
+RUN sh /build/retry.sh apt-get update -q --error-on=any \
+ && sh /build/retry.sh apt-get install -qy --no-install-recommends ca-certificates \
+ && sh /build/retry.sh apt-get update -q --error-on=any --snapshot "${APT_SNAPSHOT}"
 
 FROM base AS fixtures
-RUN apt-get install -qy --no-install-recommends --snapshot "${APT_SNAPSHOT}" gcc libc6-dev libx11-dev
+RUN sh /build/retry.sh apt-get install -qy --no-install-recommends --snapshot "${APT_SNAPSHOT}" gcc libc6-dev libx11-dev
 COPY fixture.c flood.c video.c /src/
 RUN for name in fixture flood video; do gcc -O2 -Wall -Werror -o /check-$name /src/$name.c -lX11 || exit 1; done
 
@@ -20,7 +22,7 @@ ARG BRINGS_PYTHON=no
 # where it cannot load its libraries, and the installation of ssl-cert (for cups-daemon) needs it:
 RUN printf '#!/bin/sh\ncat /etc/hostname\n' > /usr/local/bin/hostname && chmod 0755 /usr/local/bin/hostname \
  && dpkg-divert --quiet --local --rename --add /usr/bin/hostname && ln -s /usr/local/bin/hostname /usr/bin/hostname
-RUN test -n "${PACKAGES}" && apt-get install -qy --no-install-recommends --snapshot "${APT_SNAPSHOT}" ${PACKAGES}
+RUN test -n "${PACKAGES}" && sh /build/retry.sh apt-get install -qy --no-install-recommends --snapshot "${APT_SNAPSHOT}" ${PACKAGES}
 RUN useradd --create-home --uid 1001 --shell /bin/bash lab && install -d -o lab -g lab -m 0700 /run/user/1001 \
  && install -d -m 0755 /run/sshd \
  && { test "${BRINGS_PYTHON}" = yes || { ! command -v python3 && ! dpkg -l | grep -q python3; }; } && ! dpkg -l | grep xpra
@@ -34,7 +36,7 @@ CMD ["sleep", "infinity"]
 FROM clean AS tools
 ARG TOOLS
 USER root
-RUN apt-get install -qy --no-install-recommends --snapshot "${APT_SNAPSHOT}" ${TOOLS} \
+RUN sh /build/retry.sh apt-get install -qy --no-install-recommends --snapshot "${APT_SNAPSHOT}" ${TOOLS} \
  && ! command -v python3
 COPY --from=fixtures /check-fixture /check-flood /check-video /usr/local/bin/
 USER lab

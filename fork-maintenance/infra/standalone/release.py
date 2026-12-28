@@ -249,9 +249,7 @@ def zed_directory(architecture: str) -> Path:
     pin, target = config[architecture], job.STATE_ROOT / f"zed-{config['version']}-{architecture}"
     target.mkdir(mode=0o700, parents=True)
     archive = target / "archive"
-    subprocess.run(["curl", "-sSfL", "--retry", "3", "-o", str(archive), pin["url"]], check=True)
-    if job.background_job.sha256_file(archive) != pin["sha256"]:
-        raise ReleaseError(f"the download of Zed {config['version']} for {architecture} is not the pinned one")
+    subprocess.run(["sh", job.RETRY, "sh", job.RUNNER_ROOT / "fetch.sh", pin["url"], pin["sha256"], archive], check=True)
     with tarfile.open(archive) as stream:
         stream.extractall(target, filter="data")
     archive.unlink()

@@ -107,6 +107,7 @@ HARNESS_INPUTS = (
     TOOLS_ROOT / "contrib.py",
     BACKGROUND_SUPERVISOR,
     PAYLOAD_HELPER,
+    TOOLS_ROOT / "retry.sh",
     PODMAN_POLICY,
     TOOLS_ROOT / "runtime_audit.py",
     NETWORK_PROFILES_CONFIG,

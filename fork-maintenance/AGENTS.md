@@ -67,6 +67,8 @@ binds every change of a case, also a small one made during testing.
 - `bin/xpra`: starts the local build of that executable;
 - `tools/background_job.py`: common owned process supervisor;
 - `tools/container_payload.py`: common validated Podman tar transport;
+- `tools/retry.sh`: repeats a command which downloads something; every download
+  in a container goes through it;
 - `tools/podman_policy.py`: common bounded user-namespace policy;
 - `tools/contrib.py`: branch, sync, case-commit, and manifest safety gates;
 - `artifacts.toml` and `tools/artifacts.py`: permanent artifact storage classes,

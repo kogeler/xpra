@@ -80,7 +80,7 @@ AUTOMATION_SHELL := infra/live/start_hardware_fixture.sh infra/live/start_waylan
 	infra/live/start_wayland_keyboard_fixture.sh \
 	infra/live/start_wayland_subsurface_fixture.sh \
 	infra/live/start_zed.sh \
-	infra/standalone/dependencies.sh infra/standalone/fetch.sh infra/standalone/libraries.sh bin/xpra \
+	infra/standalone/dependencies.sh infra/standalone/fetch.sh infra/standalone/libraries.sh bin/xpra tools/retry.sh \
 	infra/upstream-tests/entrypoint.sh
 
 # the parts of `check`:
@@ -242,6 +242,7 @@ check-contrib: contributor-tests
 
 check-tools:
 	@$(PYTHON) tools/test_typecheck.py
+	@$(PYTHON) tools/test_retry.py
 	@$(PYTHON) tools/test_artifacts.py
 	@$(PYTHON) tools/test_knowledge.py
 	@$(PYTHON) tools/test_background_job.py

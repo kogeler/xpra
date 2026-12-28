@@ -8,6 +8,7 @@
 !peer_processes.py
 !ssh_fixture.py
 !shutdown_fixture.py
+!retry.sh
 !churn_fixture.py
 !persistent_fixture.py
 !xpra-live-user-manager.service

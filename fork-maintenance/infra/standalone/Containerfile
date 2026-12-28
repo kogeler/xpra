@@ -5,16 +5,18 @@ FROM ${BASE_IMAGE} AS toolchain
 ARG DEBIAN_FRONTEND=noninteractive
 ARG APT_SNAPSHOT
 ARG BUILD_PACKAGES
-RUN apt-get update -q && apt-get install -qy --no-install-recommends ca-certificates \
- && apt-get update -q --snapshot "${APT_SNAPSHOT}" \
- && apt-get install -qy --no-install-recommends --snapshot "${APT_SNAPSHOT}" ${BUILD_PACKAGES}
+COPY retry.sh /build/
+RUN sh /build/retry.sh apt-get update -q --error-on=any \
+ && sh /build/retry.sh apt-get install -qy --no-install-recommends ca-certificates \
+ && sh /build/retry.sh apt-get update -q --error-on=any --snapshot "${APT_SNAPSHOT}" \
+ && sh /build/retry.sh apt-get install -qy --no-install-recommends --snapshot "${APT_SNAPSHOT}" ${BUILD_PACKAGES}
 COPY fetch.sh uv-requirements.txt /build/
 ARG PYTHON_URL
 ARG PYTHON_SHA256
 # uv has its own directory: `uv sync` removes everything it does not know from the build environment
-RUN sh /build/fetch.sh "${PYTHON_URL}" "${PYTHON_SHA256}" /tmp/python.tar.gz \
+RUN sh /build/retry.sh sh /build/fetch.sh "${PYTHON_URL}" "${PYTHON_SHA256}" /tmp/python.tar.gz \
  && tar -C /opt -xzf /tmp/python.tar.gz && rm /tmp/python.tar.gz \
- && /opt/python/bin/python3 -m pip install -q --root-user-action=ignore --disable-pip-version-check \
+ && sh /build/retry.sh /opt/python/bin/python3 -m pip install -q --root-user-action=ignore --disable-pip-version-check \
       --require-hashes --only-binary :all: --prefix /opt/uv -r /build/uv-requirements.txt
 ENV PATH=/opt/python/bin:/opt/uv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     PYTHONDONTWRITEBYTECODE=1 \

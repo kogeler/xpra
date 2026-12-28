@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 INSTALL = Path("/opt/libva-trace-install")
 WORK = Path("/tmp/xpra-libva-trace-build")
 RECORD = Path("/opt/xpra-fork-maintenance/libva-trace.json")
+RETRY = ("sh", "/opt/xpra-fork-maintenance/retry.sh")
 VERSION_RE = re.compile(r"[0-9A-Za-z.+:~\-]+")
 
 
@@ -104,9 +105,9 @@ def build_library() -> None:
         raise RuntimeError("distribution deb822 archive configuration is missing")
     for path in sources:
         path.write_text(enable_source_types(path.read_text(encoding="utf-8")), encoding="utf-8")
-    subprocess.run(["apt-get", "update"], check=True)
+    subprocess.run([*RETRY, "apt-get", "update", "--error-on=any"], check=True)
     subprocess.run([
-        "apt-get", "source", "--download-only", "--only-source",
+        *RETRY, "apt-get", "source", "--download-only", "--only-source",
         f"libva={identity['source_version']}",
     ], cwd=WORK, check=True)
     archives = {path.name: digest(path) for path in sorted(WORK.iterdir()) if path.is_file()}

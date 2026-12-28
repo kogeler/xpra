@@ -219,12 +219,12 @@ class CiImageTest(unittest.TestCase):
         compiler = next(command for command in commands if "-m pip install" in command)
         self.assertEqual(
             shlex.split(compiler, comments=True),
-            ["python3", "-m", "pip", "install", "--break-system-packages", "Cython==3.2.9"],
+            ["sh", "/opt/xpra-fork-maintenance/retry.sh", "python3", "-m", "pip", "install", "--break-system-packages", "Cython==3.2.9"],
         )
 
     def test_image_installs_numpy_for_native_opengl_array_regressions(self) -> None:
         recipe = (job.RUNNER_ROOT / "Containerfile").read_text(encoding="utf-8")
-        install = recipe.replace("\\\n", " ").split("&& apt-get -y install", 1)[1].split("&&", 1)[0]
+        install = recipe.replace("\\\n", " ").split("apt-get -y install", 1)[1].split("&&", 1)[0]
         packages = shlex.split(install, comments=True)
         self.assertIn("python3-numpy", packages)
         self.assertIn("python3-opengl", packages)

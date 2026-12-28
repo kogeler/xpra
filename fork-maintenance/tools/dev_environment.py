@@ -22,6 +22,7 @@ PROJECT = MAINTENANCE_ROOT / "infra" / "dev"
 ENVIRONMENT = MAINTENANCE_ROOT.parent / ".artifacts" / "fork-maintenance" / "dev-venv"
 # for a hosted runner without uv, from the pin of the standalone build:
 UV_ENVIRONMENT = ENVIRONMENT.with_name("uv-venv")
+RETRY = MAINTENANCE_ROOT / "tools" / "retry.sh"
 UV_REQUIREMENTS = MAINTENANCE_ROOT / "infra" / "standalone" / "uv-requirements.txt"
 
 
@@ -57,7 +58,7 @@ def install_uv() -> None:
         return
     UV_ENVIRONMENT.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     subprocess.run([sys.executable, "-m", "venv", "--clear", str(UV_ENVIRONMENT)], check=True)
-    subprocess.run([str(UV_ENVIRONMENT / "bin/python"), "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
+    subprocess.run(["sh", str(RETRY), str(UV_ENVIRONMENT / "bin/python"), "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
                     "--require-hashes", "--only-binary", ":all:", "-r", str(UV_REQUIREMENTS)], check=True)
     os.environ["PATH"] = f"{UV_ENVIRONMENT / 'bin'}:{os.environ['PATH']}"
 
