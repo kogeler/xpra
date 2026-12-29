@@ -200,16 +200,20 @@ modules are those of the build, so a case which changes them is refused.
 ### Throttled checks
 
 ```bash
-make -C fork-maintenance standalone-check BUILD=mybuild-ubuntu RUN=mycheck-slow THROTTLE=0.5 ONLY=ssh,quic
+make -C fork-maintenance standalone-check BUILD=mybuild-ubuntu RUN=mycheck-slow THROTTLE=0.2 ONLY=ssh,quic
 ```
 
-`THROTTLE` gives each container so many processors, 0.5 is half of one. A hosted runner is
+`THROTTLE` gives each container so many processors, 0.2 is a fifth of one. A hosted runner is
 several times slower than this computer, and an order of events which never occurs
 here failed there one release after the other. The CI repeats all scenarios except `unit` and
-the measurement `quic-memory` in this way. Use it here for every new or changed
-scenario. A failure has a cause like every other: a step which waits for a time
+the measurement `quic-memory` in this way, with 0.5 of its slower processors. Use 0.2 here for every new or
+changed scenario, on both distributions. That is what it takes: a fault of `updates-together` which had stopped a
+release appeared in 2 of 4 runs with 0.2, and in none with 0.3. A failure has a cause like every other: a step which waits for a time
 instead of an event, or a defect of Xpra. A longer time limit is right only when the step
 was still making progress.
+
+A scenario never waits for a time where it can wait for an event. A window of the client is not enough before input or
+drawing: the server hides a window until the client has reported it. Wait for its first picture with `lab.picture()`.
 
 The result directory holds the logs, pictures and `report.json`. A failure is
 never explained away: fix the product through a case, or the check when it is

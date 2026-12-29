@@ -34,6 +34,7 @@ ZED = job.MAINTENANCE_ROOT / "infra" / "live" / "zed.toml"
 HARDWARE = ("hardware-x11", "hardware-wayland")
 # these take no part in the throttled checks: a measurement, and tests without a second computer
 NOT_THROTTLED = ("quic-memory", "unit")
+# on a hosted runner about as slow as 0.2 on the computer of the operator:
 THROTTLE = "0.5"
 Gh = Callable[..., str]
 

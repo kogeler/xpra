@@ -13,7 +13,7 @@ import features
 import lab as labs
 import quic
 from lab import (BUILD_VARIABLES, CACHE, CLIENT, CLIENT_DISPLAY, DISPLAY, PROGRAM, RGB, SERVER, SOCKETS, CheckError, Lab, Machine,
-                 certificates, client_window, middle_pixel, traceback_in, wait_for)
+                 certificates, client_window, middle_pixel, picture, traceback_in, wait_for)
 
 HERE = Path(__file__).resolve().parent
 GTK_WINDOW = "GTK Widget Factory|gtk3-widget-factory"
@@ -126,8 +126,7 @@ def packages(lab: Lab) -> None:
                       "--bind-tcp=0.0.0.0:14500 --start='sh -c \"exec /home/lab/bin/check-fixture > /tmp/fixture.txt\"'")
     lab.attempt("required packages: the server is ready", lambda: "xpra is ready" in server.log("server.log"), 30)
     client.background("client.log", "xpra attach tcp://server:14500/", "DISPLAY=desktop:50")
-    if lab.attempt("required packages: the window appears", lambda: client_window(desktop, "check-fixture"), 25):
-        time.sleep(1)
+    if lab.attempt("required packages: the window shows its picture", lambda: picture(desktop), 25):
         pixel = middle_pixel(desktop)
         desktop.sh(f"export {CLIENT_DISPLAY}; xdotool mousemove --window {client_window(desktop, 'check-fixture')} 120 80 click 1 key a")
         lab.attempt("required packages: a key reaches the application", lambda: "key a" in server.sh("cat /tmp/fixture.txt"), 8)
@@ -221,7 +220,7 @@ def session(lab: Lab, transport: str, opengl: bool = False) -> None:
     def attach(log: str) -> bool:
         paint = "--opengl=force:native" if opengl else "--opengl=no"
         client.background(log, f"xpra attach {uri} {' '.join(CLIENT + RGB + options)} {paint}", CLIENT_DISPLAY)
-        return bool(lab.attempt(f"{log}: the window appears", lambda: client_window(client, "check-fixture")))
+        return bool(lab.attempt(f"{log}: the window shows its picture", lambda: picture(client)))
 
     def exercise(key: str, label: str) -> None:
         window, pixel, clicks = client_window(client, "check-fixture"), middle_pixel(client), fixture().count("button 1")
@@ -233,7 +232,6 @@ def session(lab: Lab, transport: str, opengl: bool = False) -> None:
         lab.attempt(f"{label}: the client shows the update", lambda: middle_pixel(client) not in ("", pixel), 8)
 
     if attach("client1.log"):
-        time.sleep(1)  # the picture follows the window
         exercise("a", "first connection")
         if opengl:
             lab.attempt("the client paints with OpenGL",
@@ -246,7 +244,6 @@ def session(lab: Lab, transport: str, opengl: bool = False) -> None:
         lab.attempt("the client exits", lambda: not client.pid("xpra attach"), 15)
         lab.report("the application survives the detach", server.pid("^check-fixture"))
         if attach("client2.log"):
-            time.sleep(1)
             exercise("b", "second connection")
     if opengl:
         server.sh("pkill -x check-fixture")
@@ -378,8 +375,12 @@ def self_start(lab: Lab) -> None:
     lab.report("server log: nothing failed to start", text and not FAILED_START.search(text),
                "\n".join(re.findall(r".*(?:Error|No module named|can't open).*", text)[:6]))
     server.sh(ready + "timeout 20 xpra stop :100", check=False)
-    out = server.sh("(timeout 8 xpra start :101 --daemon=no --minimal --landlock=strict --start=check-fixture > /tmp/landlock.log "
-                    "2>&1 & sleep 6; pgrep -f ^check-fixture; wait)", check=False)
+    server.background("landlock.log", "sh -c 'timeout 60 xpra start :101 --daemon=no --minimal --landlock=strict --start=check-fixture; "
+                      "touch /tmp/landlock-ended'")
+    # either the application runs, or the server has refused to start:
+    wait_for("the end of the start under strict landlock",
+             lambda: server.sh("pgrep -f ^check-fixture || ls /tmp/landlock-ended 2>/dev/null", check=False), 60)
+    out = server.sh("pgrep -f ^check-fixture", check=False)
     text = server.log("landlock.log")
     # the version of Landlock in the kernel of this host, asked without Xpra:
     abi = int(server.sh(f"{CACHE}*/xpra.tar.gz/python/bin/python3.14 -c 'import ctypes; print(ctypes.CDLL(None).syscall(444, None, 0, 1))'"))
@@ -558,7 +559,7 @@ def close_dialogs(lab: Lab) -> None:
         wait_for("Xvfb", lambda c=client: c.sh(f"{CLIENT_DISPLAY} xdpyinfo > /dev/null 2>&1 && echo ok", check=False))
         client.background("client1.log", f"xpra attach tcp://server{backend}:14501/ {' '.join([*CLIENT, *RGB])} --keyboard-sync=yes "
                           "--opengl=no", CLIENT_DISPLAY)
-        if not lab.attempt(f"{backend}: the dialog appears", lambda c=client: client_window(c, "check-dialog"), 30):
+        if not lab.attempt(f"{backend}: the dialog appears", lambda c=client: picture(c, "check-dialog"), 30):
             continue
         time.sleep(1)
         client.sh(CLOSE_DIALOGS, check=False)

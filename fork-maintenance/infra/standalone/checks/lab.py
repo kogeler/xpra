@@ -209,6 +209,16 @@ def middle_pixel(client: Machine, title: str = "check-fixture") -> str:
                      "-width 1 -height 1 | pnmtoplainpnm | tail -1", check=False)
 
 
+def picture(client: Machine, title: str = "check-fixture") -> str:
+    """What the window shows, nothing while it is black.
+
+    The server hides a window until the client has reported it: input and pictures before that are lost.
+    So a test goes on when the first picture is there, not when the window of the client is.
+    """
+    pixel = middle_pixel(client, title)
+    return "" if pixel == "0 0 0" else pixel
+
+
 def certificates(server: Machine, client: Machine) -> list[str]:
     """A certificate for the name `server`, and its CA for the client."""
     server.sh("mkdir -p ~/tls && cd ~/tls && openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=check-ca "
