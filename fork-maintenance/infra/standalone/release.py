@@ -29,6 +29,7 @@ TAG_PREFIX = "standalone-"
 OWNER = "xpra-standalone-release"
 MARKER = "<!-- xpra-standalone-release: "
 KEEP = 10
+ARTIFACTS = job.PROJECT_ROOT / ".artifacts"
 ZED = job.MAINTENANCE_ROOT / "infra" / "live" / "zed.toml"
 # these need a render node, which the hosted runner does not have:
 HARDWARE = ("hardware-x11", "hardware-wayland")
@@ -245,8 +246,13 @@ def received_build(source: dict[str, Any], distro: str, architecture: str, ident
     directory = job.RESULT_ROOT / name
     if not directory.is_dir():
         raise ReleaseError(f"there is no build for {distro} on {architecture}")
+    # the transfer does not keep the private modes, and makes the directories which are missing:
+    for path in (directory, *directory.parents):
+        if not path.is_relative_to(ARTIFACTS):
+            break
+        path.chmod(0o700)
     for path in directory.iterdir():
-        path.chmod(0o600)  # the transfer does not keep the private modes
+        path.chmod(0o600)
     build = job.load_build(name)[0]["build"]
     expected = {"distro": distro, "architecture": architecture,
                 "executable": job.executable_name(source["version"], distro, architecture),

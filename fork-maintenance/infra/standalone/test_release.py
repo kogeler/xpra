@@ -147,7 +147,11 @@ class ReceivedBuildsTest(unittest.TestCase):
     SOURCE = {"commit": COMMIT, "base_commit": "b" * 40, "product_tree_sha256": "a" * 64, "version": "8.0-r1-1"}
 
     def setUp(self) -> None:
-        self.results = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.outside = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.artifacts = self.outside / ".artifacts"
+        self.results = self.artifacts / "fork-maintenance" / "results"
+        self.results.mkdir(parents=True)
+        self.enterContext(patch.object(release, "ARTIFACTS", self.artifacts))
         self.enterContext(patch.object(release.job, "RESULT_ROOT", self.results))
         config = release.job.load_config()
         self.systems = [(distro, architecture) for distro in sorted(config["distro"]) for architecture in sorted(config["architecture"])]
@@ -167,7 +171,16 @@ class ReceivedBuildsTest(unittest.TestCase):
             "manifest_sha256": hashlib.sha256(b"{}").hexdigest()}), encoding="utf-8")
         for path in directory.iterdir():
             path.chmod(0o644)
+        for path in (directory, self.results, self.results.parent, self.artifacts, self.outside):
+            path.chmod(0o755)
         return directory
+
+    def test_everything_received_becomes_private(self) -> None:
+        directory = self.results / release.received_build(self.SOURCE, "debian-13", "arm64")
+        modes = {path: path.stat().st_mode & 0o777 for path in (*directory.iterdir(), directory, *directory.parents[:4])}
+        self.assertEqual(modes.pop(self.outside), 0o755)
+        self.assertEqual(set(modes.values()), {0o600, 0o700})
+        self.assertEqual({mode for path, mode in modes.items() if path.is_dir()}, {0o700})
 
     def test_the_builds_of_all_systems_are_taken(self) -> None:
         self.assertEqual(release.received_builds(self.SOURCE), [
