@@ -100,6 +100,19 @@ def webtransport(lab: Lab) -> None:
     lab.report("server.log: no traceback", not traceback_in(log), f"{log.count('Traceback')}: {traceback_in(log)}" if traceback_in(log) else "")
 
 
+def early_handshake(lab: Lab) -> None:
+    """A client whose event loop is late does not take a completed handshake for a missing one."""
+    server, client = lab.machine("server", "server-tools"), lab.machine("client", "client-tools")
+    start_server(lab, server, client, RGB_SERVER, FIXTURE)
+    client.sh("xpra --version")
+    probe = Path(__file__).with_name("handshake.py").read_text(encoding="utf-8")
+    out = client.sh(f"{CACHE}*/xpra.tar.gz/python/bin/python3.14 -I - 2>&1", check=False, stdin=probe)
+    lab.save("handshake.txt", out)
+    report = json.loads(out.splitlines()[-1]) if out.endswith("}") else {"completed": 0, "ended": out[-600:]}
+    lab.report("20 handshakes are completed", report["completed"] == 20, report["completed"])
+    lab.report("the sessions outlive the timeout of the handshake", not report["ended"], report["ended"])
+
+
 def connection_end(lab: Lab) -> None:
     """Without the pings of Xpra, only QUIC can tell one side that the other one is gone."""
     pairs = {name: (lab.machine(name, "server-tools", "--cap-add=NET_ADMIN"), lab.machine(f"client{name}", "client-tools"))

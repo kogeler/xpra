@@ -177,6 +177,7 @@ here, and the release runs all without a GPU on every file.
 | `ssh`, `quic`, `quic-opengl` | window, input, detach, attach again, stop without leftovers, clean environment of the application |
 | `quic-webtransport` | every request on a QUIC connection is answered, and each session ends alone; a client with `wt://` |
 | `quic-end` | without pings, each side learns that the other one is gone |
+| `quic-handshake` | a client whose event loop is late keeps its session after the timeout of the handshake |
 | `quic-idle` | a key arrives after a minute of silence |
 | `quic-slow-link` | with default options, a session survives an application which draws more than the link carries |
 | `quic-memory` | the memory of the server does not grow |
