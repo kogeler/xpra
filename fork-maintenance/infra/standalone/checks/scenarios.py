@@ -523,6 +523,43 @@ def updates_together(lab: Lab) -> None:
         lab.report(f"{name}: no traceback", not found, found)
 
 
+BUSY_SERVER = """
+import sys, time
+from threading import Thread
+from xpra.scripts.main import main
+from xpra.util.background_worker import add_work_item
+
+def busy():
+    while True:
+        add_work_item(lambda: time.sleep(0.5))
+        time.sleep(0.4)
+
+Thread(target=busy, daemon=True).start()
+sys.argv = sys.argv[1:]
+sys.exit(main(sys.argv[0], sys.argv))
+"""
+
+
+def signal_end(lab: Lab) -> None:
+    """A server which is ended by a signal cleans up first, also when its background thread is busy."""
+    server = lab.machine("server", "server-tools")
+    server.sh("mkdir -p -m 700 /tmp/xs /tmp/xsessions; xpra --version; cat > /tmp/busy.py", stdin=BUSY_SERVER)
+    build = server.sh(f"ls -d {CACHE}*/xpra.tar.gz")
+    server.background("server.log", f"sh -c '{build}/python/bin/python3.14 /tmp/busy.py {build}/bin/xpra seamless {DISPLAY} --backend=x11 "
+                      f"{' '.join(SERVER)} --start=check-fixture; echo $? > /tmp/exit.txt'", f"XORG_CONFIG_PREFIX={build}")
+    if not lab.attempt("the server is ready", lambda: "xpra is ready" in server.log("server.log"), 30):
+        return
+    sessions = server.sh("ls /tmp/xsessions")
+    lab.report("the session has a directory", bool(sessions), sessions)
+    server.sh("kill -TERM $(cat /tmp/xsessions/*/server.pid)")
+    code = lab.attempt("the server ends", lambda: server.sh("cat /tmp/exit.txt 2>/dev/null", check=False), 10)
+    lab.report("it exits with the code of the signal", code == "143", code)
+    left = server.sh("ls -A /tmp/xsessions")
+    lab.report("the directory of the session is removed", not left, left)
+    found = traceback_in(server.log("server.log"))
+    lab.report("server.log: no traceback", not found, found)
+
+
 def unit(lab: Lab) -> None:
     """The unit tests of the cases and of QUIC, with the Python and the packages of the build."""
     machine = lab.machine("unit", "unit", install=False)
@@ -558,6 +595,7 @@ SCENARIOS = {
     "quic-slow-link": quic.slow_link,
     "quic-memory": quic.memory,
     "updates-together": updates_together,
+    "signal-end": signal_end,
     "html5": features.html5,
     "sound": features.sound,
     "printing": features.printing,

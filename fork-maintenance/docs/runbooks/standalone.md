@@ -168,6 +168,7 @@ here, and the release runs all without a GPU on every file.
 | `environment` | variables, packages and warnings of a user for another Python do not reach Xpra |
 | `self-start` | the daemon, the commands, a client with default options, `upgrade`, `top`, the helpers, strict landlock (its refusal on a kernel which is too old) |
 | `updates-together` | the window shows the second of two updates which reach the client at the same time |
+| `signal-end` | a server which gets SIGTERM while its background thread is busy cleans up, and exits with 143 |
 | `html5` | the bundled HTML5 client in a real browser |
 | `sound`, `printing` | a tone and a document of an application reach the client |
 | `logins` | file, PAM, OTP and the confirmation dialog accept the right answer and refuse a wrong one |
