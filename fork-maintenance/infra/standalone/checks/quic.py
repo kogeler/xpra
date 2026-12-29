@@ -28,7 +28,7 @@ def start_server(lab: Lab, server: Machine, client: Machine, options: list[str],
     server.sh("mkdir -p -m 700 /tmp/xs /tmp/xsessions")
     server.background("server.log", f"xpra seamless {DISPLAY} --backend=x11 {' '.join(options)} --bind-quic=0.0.0.0:14500 "
                       f"--bind-tcp=0.0.0.0:14501 {' '.join(tls)} --start-child='{application}'")
-    lab.attempt(f"{server.name.rsplit('-', 1)[-1]}: the server is ready", lambda: "xpra is ready" in server.log("server.log"), 30)
+    lab.attempt(f"{server.name.rsplit('-', 1)[-1]}: the server is ready", lambda: "xpra is ready" in server.log("server.log"))
 
 
 def attach(lab: Lab, client: Machine, uri: str, options: list[str], environment: str = "") -> bool:
@@ -36,7 +36,7 @@ def attach(lab: Lab, client: Machine, uri: str, options: list[str], environment:
     wait_for("Xvfb", lambda: client.sh(f"{CLIENT_DISPLAY} xdpyinfo > /dev/null 2>&1 && echo ok", check=False))
     client.background("client1.log", f"sh -c 'xpra attach {uri} {' '.join(options)} --opengl=no --ssl-ca-certs=/home/lab/ca.pem; "
                       "echo $? > /tmp/exit.txt'", f"{CLIENT_DISPLAY} {environment}")
-    return bool(lab.attempt(f"{client.name.rsplit('-', 1)[-1]}: the window shows its picture", lambda: picture(client), 30))
+    return bool(lab.attempt(f"{client.name.rsplit('-', 1)[-1]}: the window shows its picture", lambda: picture(client)))
 
 
 def press(client: Machine, key: str) -> None:
@@ -81,10 +81,10 @@ def webtransport(lab: Lab) -> None:
     # the server takes two clients of the same user for one which connects again:
     if attach(lab, other, "wt://server:14500/", options, "XPRA_USER_UUID=other"):
         press(other, "w")
-        lab.attempt("a key of the WebTransport client reaches the application", lambda: pressed(server, "w"), 8)
+        lab.attempt("a key of the WebTransport client reaches the application", lambda: pressed(server, "w"))
         lab.report("both clients are connected", clients(server) == "2")
         other.sh("pkill -INT -f 'xpra attach'")
-        lab.attempt("the WebTransport client leaves alone", lambda: clients(server) == "1", 10)
+        lab.attempt("the WebTransport client leaves alone", lambda: clients(server) == "1", 30)
     probe = Path(__file__).with_name("webtransport.py").read_text(encoding="utf-8")
     out = other.sh(f"{CACHE}*/xpra.tar.gz/python/bin/python3.14 -I - 200 2>&1", check=False, stdin=probe, timeout=600)
     lab.save("webtransport.txt", out)
@@ -95,7 +95,7 @@ def webtransport(lab: Lab) -> None:
         lab.report(f"requests, {name}", answer == {"statuses": statuses, "ended": ended, "terminated": ""}, answer)
     lab.report("200 connections get every answer", report["unanswered"] == 0, report["unanswered"])
     press(client, "z")
-    lab.attempt("the first client still works", lambda: pressed(server, "z"), 8)
+    lab.attempt("the first client still works", lambda: pressed(server, "z"))
     log = server.log("server.log")
     lab.report("server.log: no traceback", not traceback_in(log), f"{log.count('Traceback')}: {traceback_in(log)}" if traceback_in(log) else "")
 
@@ -165,7 +165,7 @@ def idle(lab: Lab) -> None:
     time.sleep(66)  # QUIC gives up after 60 s without a packet
     for name, machine, key in (("QUIC", client, "q"), ("TCP", other, "t")):
         press(machine, key)
-        lab.attempt(f"{name}: a key reaches the application after a minute of silence", lambda k=key: pressed(server, k), 8)
+        lab.attempt(f"{name}: a key reaches the application after a minute of silence", lambda k=key: pressed(server, k))
 
 
 def slow_link(lab: Lab) -> None:

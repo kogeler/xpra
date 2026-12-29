@@ -209,8 +209,10 @@ here failed there one release after the other. The CI repeats all scenarios exce
 the measurement `quic-memory` in this way, with 0.5 of its slower processors. Use 0.2 here for every new or
 changed scenario, on both distributions. That is what it takes: a fault of `updates-together` which had stopped a
 release appeared in 2 of 4 runs with 0.2, and in none with 0.3. A failure has a cause like every other: a step which waits for a time
-instead of an event, or a defect of Xpra. A longer time limit is right only when the step
-was still making progress.
+instead of an event, or a defect of Xpra.
+
+A wait for an event ends after `DEADLINE` (60 s) in `checks/lab.py`. This limit only ends a scenario which hangs. A
+scenario gives a limit of its own only where the time itself is checked, and says what the time is measured against.
 
 A scenario never waits for a time where it can wait for an event. A window of the client is not enough before input or
 drawing: the server hides a window until the client has reported it. Wait for its first picture with `lab.picture()`.
