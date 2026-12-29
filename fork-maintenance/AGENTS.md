@@ -556,15 +556,16 @@ local refs or rebases, merges, commits, signs, or publishes `develop`.
 
 The thin `standalone-release.yml` workflow is manual-only, runs from `develop`,
 checks out the dispatched revision with full history and no persisted credentials
-and pins every action to its reviewed full SHA. Its four parallel build jobs, one
-for each distribution and architecture, are read-only and invoke only
-`make -C fork-maintenance ci-standalone-build`. Its live jobs, one for each gate
-of `WITHOUT_GPU_GATES`, need the builds, are read-only, get no token and invoke
-only `make -C fork-maintenance ci-live-test` on arm64. These jobs and the CI of
-`develop` keep their [downloads](docs/runbooks/standalone.md#downloads-which-github-keeps-between-the-runs)
+and pins every action to its reviewed full SHA. It runs no tests: these belong to
+the CI of `develop`, which must be green for the same commit. Its four parallel build
+jobs, one for each distribution and architecture, are read-only and invoke only
+`make -C fork-maintenance ci-standalone-build`. The CI invokes
+`ci-standalone-test`, `ci-standalone-throttled` and, for each gate of
+`WITHOUT_GPU_GATES` on both architectures, `ci-live-test`, all without a token. The jobs
+of both workflows keep their [downloads](docs/runbooks/standalone.md#downloads-which-github-keeps-between-the-runs)
 in the cache of GitHub, and compare them by hash before every use; one more job
 with job-scoped `actions: write` deletes the superseded ones. The publishing
-job needs all of them, has job-scoped `contents: write` and invokes only
+job needs all four builds, has job-scoped `contents: write` and invokes only
 `make -C fork-maintenance ci-standalone-release`. What that target may create and
 delete is defined in the [runbook](docs/runbooks/standalone.md#publish). Agent
 dispatch requires a separate explicit operator publication request.

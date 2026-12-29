@@ -281,8 +281,9 @@ if [ "$(wc -l < asked)" -gt {count} ]; then cp sent "$1"; else echo damaged > "$
 
     def test_the_tracked_pin(self) -> None:
         config = release.tomllib.loads((release.job.MAINTENANCE_ROOT / "infra/live/zed.toml").read_text(encoding="utf-8"))
-        self.assertRegex(config["arm64"]["sha256"], "^[0-9a-f]{64}$")
-        self.assertIn(f"/v{config['version']}/", config["arm64"]["url"])
+        for architecture in release.job.load_config()["architecture"]:
+            self.assertRegex(config[architecture]["sha256"], "^[0-9a-f]{64}$")
+            self.assertIn(f"/v{config['version']}/", config[architecture]["url"])
 
 
 class BuildTest(unittest.TestCase):
@@ -327,6 +328,21 @@ class BuildTest(unittest.TestCase):
         release.build_and_check("debian-13", "arm64")
         self.podman.assert_called_once_with(["podman", "image", "rm", "4" * 64])
 
+    def test_the_release_only_builds(self) -> None:
+        release.build("debian-13", "arm64")
+        self.assertEqual([step[0] for step in self.steps], ["start", "wait", "remove"])
+        self.podman.assert_not_called()
+
+    def test_the_throttled_checks_take_the_build_of_another_job(self) -> None:
+        with patch.object(release, "received_build", return_value="release-debian-13-arm64") as received:
+            release.check_throttled({"commit": COMMIT}, "debian-13", "arm64")
+            received.assert_called_once_with({"commit": COMMIT}, "debian-13", "arm64")
+        check = self.steps[0]
+        self.assertEqual(check[:6], ["check", "release-debian-13-arm64-throttled-check", "--build", "release-debian-13-arm64",
+                                     "--throttle", release.THROTTLE])
+        self.assertEqual(set(release.hosted_scenarios()) - set(check[-1].split(",")), set(release.NOT_THROTTLED))
+        self.assertNotIn("start", [step[0] for step in self.steps])
+
     def test_other_bytes_stop_the_job(self) -> None:
         self.different = True
         with self.assertRaises(release.subprocess.CalledProcessError):
@@ -362,6 +378,12 @@ class StepTest(unittest.TestCase):
                 # no token: it does not ask GitHub, not even whether the version is published already
                 self.assertEqual(release.main(), 0)
                 live.assert_called_once_with(source, "arm64", "live-rgb")
+            with patch.dict(release.os.environ, {"XPRA_CI_DISTRO": "debian-13", "XPRA_CI_ARCHITECTURE": "arm64"}):
+                for step, function, arguments in (("test", "build_and_check", ()), ("throttled", "check_throttled", (source, ))):
+                    with (self.subTest(step=step), patch.object(release.sys, "argv", ["release.py", step]),
+                          patch.object(release, function) as called):
+                        self.assertEqual(release.main(), 0)
+                        called.assert_called_once_with(*arguments, "debian-13", "arm64")
             for step in ("build", "assemble", "publish"):
                 with (self.subTest(step=step), patch.object(release.sys, "argv", ["release.py", step]),
                       self.assertRaisesRegex(release.ReleaseError, "published already")):

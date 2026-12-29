@@ -507,7 +507,9 @@ XPRA_CI_TARGET=full make -C fork-maintenance ci-upstream-tests
 The other values are `full-cython` and `full-no-compat`. Each target invocation
 applies the case commit diffs of `stacks/develop` to the embedded base before
 its one leg. The workflow contains no build or test implementation and never
-starts live/GPU profiles. Run `ci-layout-check`
+starts GPU profiles. The same push builds the four executables, runs their scenarios
+twice, once with throttled processors, and every live test which needs no GPU: see the
+[CI runbook](docs/runbooks/ci.md). Run `ci-layout-check`
 during every explicit upstream refresh so new or modified canonical workflows
 remain disabled exact renames.
 

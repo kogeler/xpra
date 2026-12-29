@@ -86,8 +86,8 @@ another content is downloaded again.
 
 | Cache | Used by |
 |---|---|
-| `downloads-<distribution>-<architecture>-<hash>` | one build of the release with its checks; the CI of `develop` shares the one of `ubuntu-26.04-amd64` |
-| `downloads-live-arm64-<hash>` | the live tests of the release, which need both distributions |
+| `downloads-<distribution>-<architecture>-<hash>` | the builds and checks of one executable, in the CI and in the release; the upstream tests share the one of `ubuntu-26.04-amd64` |
+| `downloads-live-<architecture>-<hash>` | the live tests, which need both distributions |
 
 The last part of the key is the hash of all names in the directory, so a new
 cache is saved only when something was added or dropped, also after a failed job.
@@ -159,7 +159,7 @@ make -C fork-maintenance standalone-wait RUN=mycheck-ubuntu
 The checks run on clean systems with only the documented packages: no Python of
 the system, an ordinary user, an empty `/opt`. `ONLY=ssh,quic` selects
 scenarios while developing; acceptance needs all of them on both distributions
-here, and the release runs all without a GPU on every file.
+here, and the CI of `develop` runs all without a GPU on every file.
 
 | Scenario | What it proves |
 |---|---|
@@ -197,6 +197,20 @@ This is the clean control for the QUIC modules, which the [upstream tests](upstr
 because their container has an older aioquic than Xpra accepts. The compiled
 modules are those of the build, so a case which changes them is refused.
 
+### Throttled checks
+
+```bash
+make -C fork-maintenance standalone-check BUILD=mybuild-ubuntu RUN=mycheck-slow THROTTLE=0.5 ONLY=ssh,quic
+```
+
+`THROTTLE` gives each container so many processors, 0.5 is half of one. A hosted runner is
+several times slower than this computer, and an order of events which never occurs
+here failed there one release after the other. The CI repeats all scenarios except `unit` and
+the measurement `quic-memory` in this way. Use it here for every new or changed
+scenario. A failure has a cause like every other: a step which waits for a time
+instead of an event, or a defect of Xpra. A longer time limit is right only when the step
+was still making progress.
+
 The result directory holds the logs, pictures and `report.json`. A failure is
 never explained away: fix the product through a case, or the check when it is
 wrong.
@@ -207,23 +221,18 @@ Publishing needs a command of the operator. The manual workflow
 `standalone-release.yml` does everything, and its Make targets work only there:
 
 1. build the four executables, each in a job of its own on a runner of its
-   architecture, all at the same time; build each a second time from scratch and
-   compare the bytes; run every scenario which needs no GPU
-   (`ci-standalone-build`);
-2. run every [live test which needs no GPU](live-tests.md#the-gates-which-need-no-gpu)
-   with both arm64 executables, each in a job of its own (`ci-live-test`);
-3. after all of these have passed, take the four builds, compare them with the
-   recorded digests and the dispatched commit (`ci-standalone-release`, as all
-   that follows);
-4. create a draft release with the tag `standalone-<version>` at the dispatched
+   architecture, all at the same time (`ci-standalone-build`);
+2. take the four builds, compare them with the recorded digests and the
+   dispatched commit (`ci-standalone-release`, as all that follows);
+3. create a draft release with the tag `standalone-<version>` at the dispatched
    commit: the four executables, their manifests, `standalone.md` and `SHA256SUMS`;
-5. compare names, sizes and digests on GitHub with the local files;
-6. publish the draft, and compare once more;
-7. keep the ten newest releases of this program and delete older ones.
+4. compare names, sizes and digests on GitHub with the local files;
+5. publish the draft, and compare once more;
+6. keep the ten newest releases of this program and delete older ones.
 
-It runs only from `develop`, because the live tests do. One failed job stops the
-release of all files, also of those for amd64: their live tests, which need a
-GPU, run here before the release.
+It runs only from `develop` and tests nothing. The [CI](ci.md) of the same commit has
+built the same bytes and tested them on hosted runners, so the operator starts the
+release only when the complete CI is green. The live tests which need a GPU run here.
 
 The text of each release carries a marker with its tag, commit and run. Nothing
 without that marker is changed or deleted, so older DEB releases and manual ones
@@ -239,4 +248,4 @@ Before asking for a release: raise the number of the fork if needed, run
 `standalone-outdated`, and finish the [acceptance](validation.md) of the amd64
 executables here, with the GPU scenarios and the live suite. Afterwards download
 the amd64 files on clean systems and follow [`docs/standalone.md`](../standalone.md);
-the arm64 files cannot be started here, the release itself has tested them.
+the arm64 files cannot be started here, the CI has tested them.

@@ -898,7 +898,18 @@ The develop test workflow:
 - fetches full checkout history without persisting credentials and, for each
   matrix value, invokes exactly
   `make -C fork-maintenance ci-upstream-tests` with that value in
-  `XPRA_CI_TARGET`.
+  `XPRA_CI_TARGET`;
+- has one job for each distribution and architecture, in parallel with a timeout
+  of 90 minutes, which invokes exactly `make -C fork-maintenance ci-standalone-test`: it
+  refuses a runner which is not of `XPRA_CI_ARCHITECTURE`, builds the executable of
+  `XPRA_CI_DISTRO` twice, the second time from scratch, requires equal bytes, and
+  runs its checks which need no GPU;
+- after these have passed, has one job for each of these executables which invokes
+  exactly `make -C fork-maintenance ci-standalone-throttled`, and one for each gate of
+  `WITHOUT_GPU_GATES` in `infra/live/profiles.py` on each architecture which invokes
+  exactly `make -C fork-maintenance ci-live-test`: they take the executables of the same
+  workflow run and refuse another product;
+- gives no token of GitHub to a test, and refuses to run one which has it.
 
 The master-sync workflow:
 
@@ -928,38 +939,33 @@ The release workflow:
   every action to its reviewed full SHA, checks out with `fetch-depth: 0` and no
   persisted credentials, and runs on GitHub-hosted Ubuntu 26.04, for amd64 and
   for arm64;
+- runs no tests: the operator starts it only for a commit whose complete CI is green;
 - has one read-only build job for each distribution and architecture, which run in
   parallel with a timeout of 90 minutes, print the log of their work at once, and invoke exactly
   `make -C fork-maintenance ci-standalone-build`: it refuses a runner which is not
-  of `XPRA_CI_ARCHITECTURE`, builds the executable of `XPRA_CI_DISTRO` twice, the
-  second time from scratch, requires equal bytes, and runs its checks which need
-  no GPU;
+  of `XPRA_CI_ARCHITECTURE` and builds the executable of `XPRA_CI_DISTRO`;
 - takes nothing from the cache of GitHub without comparing its SHA-256 with one
   from outside of the cache; only a job of its own, with job-scoped
   `actions: write`, deletes superseded caches;
-- has one read-only live job for each gate of `WITHOUT_GPU_GATES` in
-  `infra/live/profiles.py`, which start only after all build jobs have passed and
-  invoke exactly `make -C fork-maintenance ci-live-test`: it refuses a token of
-  GitHub, takes both arm64 executables of the same workflow run, refuses another
-  product, and runs `XPRA_CI_LIVE_GATE` on both endpoints with the complete stack;
 - has one publishing job with job-scoped `contents: write`, which starts only
-  after all build and live jobs have passed and invokes exactly
+  after all build jobs have passed and invokes exactly
   `make -C fork-maintenance ci-standalone-release`. It takes the builds as
   artifacts of the same workflow run, refuses one which is missing, changed or
   not built from its own commit, and publishes them as the [runbook](docs/runbooks/standalone.md#publish) defines: a complete
   and compared draft first, its own release taken back after a failure, and only
   its own releases beyond the newest ten deleted;
 - accepts in every target only the hosted event, repository, branch, workflow and
-  checkout SHA of this workflow;
-- runs no profile which needs a render node or a hardware codec: these stay in the
-  complete live suite on the operator's computer, which the hosted gates never
-  replace.
+  checkout SHA of this workflow.
+
+No hosted job runs a profile which needs a render node or a hardware codec: these stay in the
+complete live suite on the operator's computer, which the hosted gates never
+replace.
 
 No dependency installation, Podman command, case-diff logic, test command,
 dynamic test discovery, fallback, skip policy, or cleanup implementation
 belongs in YAML. The fixed matrices of `develop.yml` and
 `standalone-release.yml` are only hosted-runner fan-out; Make and Python validate
-their values. Each of the three test jobs of `develop.yml` derives the
+their values. Each of the three upstream test jobs of `develop.yml` derives the
 `develop`/checkout-`origin/master` merge base, freezes that already embedded
 commit and the diffs of all case commits without a live remote query, applies
 them (`STACK=develop`) inside the container, and runs exactly its selected

@@ -131,7 +131,7 @@ class Lab:
     def __init__(self, run: str, scenario: str, build: dict[str, Any], executable: Path, output: Path,
                  images: dict[str, str], unit_modules: tuple[str, ...] = (),
                  runtime: Sequence[dict[str, Any]] = (), without_modules: tuple[str, ...] = (),
-                 source: dict[str, str] | None = None) -> None:
+                 source: dict[str, str] | None = None, throttle: float = 0) -> None:
         self.run = run
         self.scenario = scenario
         self.build = build
@@ -142,6 +142,8 @@ class Lab:
         self.runtime = runtime
         self.without_modules = without_modules
         self.source = source or {}
+        # so many processors for each container, to meet the orders of events of a slow computer:
+        self.limits = [f"--cpus={throttle}"] if throttle else []
         self.results: list[dict[str, Any]] = []
         self.machines: list[Machine] = []
         self.network = ""
@@ -172,7 +174,7 @@ class Lab:
             execute([*self.create("network create"), self.network])
         name = f"{OWNER}-{self.token}-{role}"
         identifier = execute([*self.create("run"), "-d", "--init", "--name", name, "--network", self.network,
-                              "--network-alias", role, "--shm-size=1g", *options, self.images[image]]).strip()
+                              "--network-alias", role, "--shm-size=1g", *self.limits, *options, self.images[image]]).strip()
         machine = Machine(self, name, identifier)
         self.machines.append(machine)
         if install:

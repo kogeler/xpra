@@ -522,7 +522,134 @@ def repository_files(root: Path, description: str) -> tuple[str, ...]:
     return tuple(files)
 
 
+CACHE_PATH = "          path: ${{ runner.temp }}/downloads"
+BUILD_MATRIX = (
+    "    strategy:",
+    "      fail-fast: false",
+    "      matrix:",
+    "        distro:",
+    "          - ubuntu-26.04",
+    "          - debian-13",
+    "        architecture:",
+    "          - amd64",
+    "          - arm64",
+    "        include:",
+    "          - architecture: amd64",
+    "            runner: ubuntu-26.04",
+    "          - architecture: arm64",
+    "            runner: ubuntu-26.04-arm",
+)
+
+
+def checkout_step(depth: int = 0) -> tuple[str, ...]:
+    return (
+        "      - name: Check out this revision",
+        f"        uses: actions/checkout@{CHECKOUT_ACTION_SHA}",
+        "        with:",
+        f"          fetch-depth: {depth}",
+        "          persist-credentials: false",
+    )
+
+
+def step_with_downloads(kind: str, name: str, target: str, *environment: str) -> tuple[str, ...]:
+    """One Make target between restoring and saving the downloads of its kind."""
+    return (
+        "      - name: Take the downloads of earlier runs",
+        "        id: earlier",
+        f"        uses: actions/cache/restore@{CACHE_ACTION_SHA}",
+        "        with:",
+        CACHE_PATH,
+        f"          key: downloads-{kind}-none",
+        "          restore-keys: |",
+        f"            downloads-{kind}-",
+        f"      - name: {name}",
+        "        env:",
+        "          XPRA_DOWNLOADS: ${{ runner.temp }}/downloads",
+        *(f"          {line}" for line in environment),
+        f"        run: make -C fork-maintenance {target}",
+        "      - name: Name the content of the downloads",
+        "        id: downloads",
+        "        if: always()",
+        "        env:",
+        "          XPRA_DOWNLOADS: ${{ runner.temp }}/downloads",
+        f"          XPRA_CI_DOWNLOADS: {kind}",
+        "          XPRA_CI_KEEP_DAYS: 14",
+        "          XPRA_CI_STATUS: ${{ job.status }}",
+        "        run: make -C fork-maintenance ci-downloads-finish",
+        "      - name: Keep the downloads for the next runs",
+        "        if: always() && steps.downloads.outputs.key != '' && steps.downloads.outputs.key != steps.earlier.outputs.cache-matched-key",
+        f"        uses: actions/cache/save@{CACHE_ACTION_SHA}",
+        "        with:",
+        CACHE_PATH,
+        "          key: ${{ steps.downloads.outputs.key }}",
+    )
+
+
+def hand_over_step() -> tuple[str, ...]:
+    return (
+        "      - name: Hand the executable to the next jobs",
+        f"        uses: actions/upload-artifact@{UPLOAD_ACTION_SHA}",
+        "        with:",
+        "          name: release-${{ matrix.distro }}-${{ matrix.architecture }}",
+        "          path: .artifacts/fork-maintenance/standalone/results/release-${{ matrix.distro }}-${{ matrix.architecture }}",
+        "          include-hidden-files: true",
+        "          if-no-files-found: error",
+        "          overwrite: true",
+        "          compression-level: 0",
+        "          retention-days: 7",
+    )
+
+
+def take_step(name: str, pattern: str) -> tuple[str, ...]:
+    return (
+        f"      - name: {name}",
+        f"        uses: actions/download-artifact@{DOWNLOAD_ACTION_SHA}",
+        "        with:",
+        f"          pattern: {pattern}",
+        "          path: .artifacts/fork-maintenance/standalone/results",
+    )
+
+
+def keep_failure_step(name: str, *paths: str) -> tuple[str, ...]:
+    return (
+        "      - name: Keep the results of a failure",
+        "        if: failure()",
+        f"        uses: actions/upload-artifact@{UPLOAD_ACTION_SHA}",
+        "        with:",
+        f"          name: failed-{name}",
+        *((f"          path: {paths[0]}", ) if len(paths) == 1 else
+          ("          path: |", *(f"            {path}" for path in paths))),
+        "          include-hidden-files: true",
+        "          if-no-files-found: ignore",
+        "          overwrite: true",
+        "          retention-days: 7",
+    )
+
+
+def downloads_job(*needs: str) -> tuple[str, ...]:
+    return (
+        "  downloads:",
+        "    name: Delete superseded downloads",
+        "    needs:",
+        *(f"      - {name}" for name in needs),
+        "    if: always()",
+        "    runs-on: ubuntu-26.04",
+        "    timeout-minutes: 10",
+        "    permissions:",
+        "      actions: write",
+        "      contents: read",
+        "    steps:",
+        *checkout_step(1),
+        "      - name: Keep only the newest downloads of each kind",
+        "        env:",
+        "          GH_TOKEN: ${{ github.token }}",
+        "        run: make -C fork-maintenance ci-downloads-clean",
+    )
+
+
 def fork_workflow_semantics() -> tuple[str, ...]:
+    system = "${{ matrix.distro }}-${{ matrix.architecture }}"
+    checks = ".artifacts/fork-maintenance/standalone/results/*-check"
     return (
         "name: CI",
         "on:",
@@ -545,59 +672,51 @@ def fork_workflow_semantics() -> tuple[str, ...]:
         "          - full-cython",
         "          - full-no-compat",
         "    steps:",
-        "      - name: Check out develop",
-        f"        uses: actions/checkout@{CHECKOUT_ACTION_SHA}",
-        "        with:",
-        "          fetch-depth: 0",
-        "          persist-credentials: false",
-        "      - name: Take the downloads of earlier runs",
-        "        id: earlier",
-        f"        uses: actions/cache/restore@{CACHE_ACTION_SHA}",
-        "        with:",
-        "          path: ${{ runner.temp }}/downloads",
-        "          key: downloads-ubuntu-26.04-amd64-none",
-        "          restore-keys: |",
-        "            downloads-ubuntu-26.04-amd64-",
-        "      - name: Run patched upstream test leg",
-        "        env:",
-        "          XPRA_DOWNLOADS: ${{ runner.temp }}/downloads",
-        "          XPRA_CI_TARGET: ${{ matrix.target }}",
-        "        run: make -C fork-maintenance ci-upstream-tests",
-        "      - name: Name the content of the downloads",
-        "        id: downloads",
-        "        if: always()",
-        "        env:",
-        "          XPRA_DOWNLOADS: ${{ runner.temp }}/downloads",
-        "          XPRA_CI_DOWNLOADS: ubuntu-26.04-amd64",
-        "          XPRA_CI_KEEP_DAYS: 14",
-        "          XPRA_CI_STATUS: ${{ job.status }}",
-        "        run: make -C fork-maintenance ci-downloads-finish",
-        "      - name: Keep the downloads for the next runs",
-        "        if: always() && steps.downloads.outputs.key != '' && steps.downloads.outputs.key != steps.earlier.outputs.cache-matched-key",
-        f"        uses: actions/cache/save@{CACHE_ACTION_SHA}",
-        "        with:",
-        "          path: ${{ runner.temp }}/downloads",
-        "          key: ${{ steps.downloads.outputs.key }}",
-        "  downloads:",
-        "    name: Delete superseded downloads",
-        "    needs:",
-        "      - upstream-tests",
-        "    if: always()",
-        "    runs-on: ubuntu-26.04",
-        "    timeout-minutes: 10",
-        "    permissions:",
-        "      actions: write",
-        "      contents: read",
+        *checkout_step(),
+        *step_with_downloads("ubuntu-26.04-amd64", "Run patched upstream test leg", "ci-upstream-tests",
+                             "XPRA_CI_TARGET: ${{ matrix.target }}"),
+        "  standalone:",
+        "    name: Build and check (${{ matrix.distro }}, ${{ matrix.architecture }})",
+        "    runs-on: ${{ matrix.runner }}",
+        "    timeout-minutes: 90",
+        *BUILD_MATRIX,
         "    steps:",
-        "      - name: Check out dispatched revision",
-        f"        uses: actions/checkout@{CHECKOUT_ACTION_SHA}",
-        "        with:",
-        "          fetch-depth: 1",
-        "          persist-credentials: false",
-        "      - name: Keep only the newest downloads of each kind",
-        "        env:",
-        "          GH_TOKEN: ${{ github.token }}",
-        "        run: make -C fork-maintenance ci-downloads-clean",
+        *checkout_step(),
+        *step_with_downloads(system, "Build and check one executable", "ci-standalone-test",
+                             "XPRA_CI_DISTRO: ${{ matrix.distro }}", "XPRA_CI_ARCHITECTURE: ${{ matrix.architecture }}"),
+        *hand_over_step(),
+        *keep_failure_step(system, checks),
+        "  throttled:",
+        "    name: Throttled checks (${{ matrix.distro }}, ${{ matrix.architecture }})",
+        "    needs: standalone",
+        "    runs-on: ${{ matrix.runner }}",
+        "    timeout-minutes: 90",
+        *BUILD_MATRIX,
+        "    steps:",
+        *checkout_step(),
+        *take_step("Take the executable", f"release-{system}"),
+        *step_with_downloads(system, "Check it on slow computers", "ci-standalone-throttled",
+                             "XPRA_CI_DISTRO: ${{ matrix.distro }}", "XPRA_CI_ARCHITECTURE: ${{ matrix.architecture }}"),
+        *keep_failure_step(f"throttled-{system}", checks),
+        "  live:",
+        "    name: Live test (${{ matrix.gate }}, ${{ matrix.architecture }})",
+        "    needs: standalone",
+        "    runs-on: ${{ matrix.runner }}",
+        "    timeout-minutes: 120",
+        "    strategy:",
+        "      fail-fast: false",
+        "      matrix:",
+        "        gate:",
+        *(f"          - {gate}" for gate in without_gpu_gates()),
+        *BUILD_MATRIX[BUILD_MATRIX.index("        architecture:"):],
+        "    steps:",
+        *checkout_step(),
+        *take_step("Take both executables", "release-*-${{ matrix.architecture }}"),
+        *step_with_downloads("live-${{ matrix.architecture }}", "Run one live test without a GPU", "ci-live-test",
+                             "XPRA_CI_ARCHITECTURE: ${{ matrix.architecture }}", "XPRA_CI_LIVE_GATE: ${{ matrix.gate }}"),
+        *keep_failure_step("${{ matrix.gate }}-${{ matrix.architecture }}", ".artifacts/fork-maintenance/jobs/live",
+                           ".artifacts/fork-maintenance/live-results", "!.artifacts/fork-maintenance/live-results/*/inputs"),
+        *downloads_job("upstream-tests", "standalone", "throttled", "live"),
     )
 
 
@@ -638,6 +757,8 @@ def without_gpu_gates() -> tuple[str, ...]:
 
 
 def release_workflow_semantics() -> tuple[str, ...]:
+    """It only builds and publishes: the CI of the same commit has tested it."""
+    system = "${{ matrix.distro }}-${{ matrix.architecture }}"
     return (
         "name: Standalone release",
         "on:",
@@ -645,187 +766,28 @@ def release_workflow_semantics() -> tuple[str, ...]:
         "permissions: {}",
         "jobs:",
         "  build:",
-        "    name: Build and check (${{ matrix.distro }}, ${{ matrix.architecture }})",
+        "    name: Build (${{ matrix.distro }}, ${{ matrix.architecture }})",
         "    runs-on: ${{ matrix.runner }}",
         "    timeout-minutes: 90",
         "    permissions:",
         "      contents: read",
-        "    strategy:",
-        "      fail-fast: false",
-        "      matrix:",
-        "        distro:",
-        "          - ubuntu-26.04",
-        "          - debian-13",
-        "        architecture:",
-        "          - amd64",
-        "          - arm64",
-        "        include:",
-        "          - architecture: amd64",
-        "            runner: ubuntu-26.04",
-        "          - architecture: arm64",
-        "            runner: ubuntu-26.04-arm",
+        *BUILD_MATRIX,
         "    steps:",
-        "      - name: Check out dispatched revision",
-        f"        uses: actions/checkout@{CHECKOUT_ACTION_SHA}",
-        "        with:",
-        "          fetch-depth: 0",
-        "          persist-credentials: false",
-        "      - name: Take the downloads of earlier runs",
-        "        id: earlier",
-        f"        uses: actions/cache/restore@{CACHE_ACTION_SHA}",
-        "        with:",
-        "          path: ${{ runner.temp }}/downloads",
-        "          key: downloads-${{ matrix.distro }}-${{ matrix.architecture }}-none",
-        "          restore-keys: |",
-        "            downloads-${{ matrix.distro }}-${{ matrix.architecture }}-",
-        "      - name: Build and check one executable",
-        "        env:",
-        "          XPRA_DOWNLOADS: ${{ runner.temp }}/downloads",
-        "          GH_TOKEN: ${{ github.token }}",
-        "          XPRA_CI_DISTRO: ${{ matrix.distro }}",
-        "          XPRA_CI_ARCHITECTURE: ${{ matrix.architecture }}",
-        "        run: make -C fork-maintenance ci-standalone-build",
-        "      - name: Name the content of the downloads",
-        "        id: downloads",
-        "        if: always()",
-        "        env:",
-        "          XPRA_DOWNLOADS: ${{ runner.temp }}/downloads",
-        "          XPRA_CI_DOWNLOADS: ${{ matrix.distro }}-${{ matrix.architecture }}",
-        "          XPRA_CI_KEEP_DAYS: 14",
-        "          XPRA_CI_STATUS: ${{ job.status }}",
-        "        run: make -C fork-maintenance ci-downloads-finish",
-        "      - name: Keep the downloads for the next runs",
-        "        if: always() && steps.downloads.outputs.key != '' && steps.downloads.outputs.key != steps.earlier.outputs.cache-matched-key",
-        f"        uses: actions/cache/save@{CACHE_ACTION_SHA}",
-        "        with:",
-        "          path: ${{ runner.temp }}/downloads",
-        "          key: ${{ steps.downloads.outputs.key }}",
-        "      - name: Hand the executable to the next jobs",
-        f"        uses: actions/upload-artifact@{UPLOAD_ACTION_SHA}",
-        "        with:",
-        "          name: release-${{ matrix.distro }}-${{ matrix.architecture }}",
-        "          path: .artifacts/fork-maintenance/standalone/results/release-${{ matrix.distro }}-${{ matrix.architecture }}",
-        "          include-hidden-files: true",
-        "          if-no-files-found: error",
-        "          overwrite: true",
-        "          compression-level: 0",
-        "          retention-days: 7",
-        "      - name: Keep the results of a failed check",
-        "        if: failure()",
-        f"        uses: actions/upload-artifact@{UPLOAD_ACTION_SHA}",
-        "        with:",
-        "          name: failed-${{ matrix.distro }}-${{ matrix.architecture }}",
-        "          path: .artifacts/fork-maintenance/standalone/results/*-check",
-        "          include-hidden-files: true",
-        "          if-no-files-found: ignore",
-        "          overwrite: true",
-        "          retention-days: 7",
-        "  live:",
-        "    name: Live test (${{ matrix.gate }}, arm64)",
-        "    needs: build",
-        "    runs-on: ubuntu-26.04-arm",
-        "    timeout-minutes: 120",
-        "    permissions:",
-        "      contents: read",
-        "    strategy:",
-        "      fail-fast: false",
-        "      matrix:",
-        "        gate:",
-        *(f"          - {gate}" for gate in without_gpu_gates()),
-        "    steps:",
-        "      - name: Check out dispatched revision",
-        f"        uses: actions/checkout@{CHECKOUT_ACTION_SHA}",
-        "        with:",
-        "          fetch-depth: 0",
-        "          persist-credentials: false",
-        "      - name: Take both executables",
-        f"        uses: actions/download-artifact@{DOWNLOAD_ACTION_SHA}",
-        "        with:",
-        "          pattern: release-*-arm64",
-        "          path: .artifacts/fork-maintenance/standalone/results",
-        "      - name: Take the downloads of earlier runs",
-        "        id: earlier",
-        f"        uses: actions/cache/restore@{CACHE_ACTION_SHA}",
-        "        with:",
-        "          path: ${{ runner.temp }}/downloads",
-        "          key: downloads-live-arm64-none",
-        "          restore-keys: |",
-        "            downloads-live-arm64-",
-        "      - name: Run one live test without a GPU",
-        "        env:",
-        "          XPRA_DOWNLOADS: ${{ runner.temp }}/downloads",
-        "          XPRA_CI_ARCHITECTURE: arm64",
-        "          XPRA_CI_LIVE_GATE: ${{ matrix.gate }}",
-        "        run: make -C fork-maintenance ci-live-test",
-        "      - name: Name the content of the downloads",
-        "        id: downloads",
-        "        if: always()",
-        "        env:",
-        "          XPRA_DOWNLOADS: ${{ runner.temp }}/downloads",
-        "          XPRA_CI_DOWNLOADS: live-arm64",
-        "          XPRA_CI_KEEP_DAYS: 14",
-        "          XPRA_CI_STATUS: ${{ job.status }}",
-        "        run: make -C fork-maintenance ci-downloads-finish",
-        "      - name: Keep the downloads for the next runs",
-        "        if: always() && steps.downloads.outputs.key != '' && steps.downloads.outputs.key != steps.earlier.outputs.cache-matched-key",
-        f"        uses: actions/cache/save@{CACHE_ACTION_SHA}",
-        "        with:",
-        "          path: ${{ runner.temp }}/downloads",
-        "          key: ${{ steps.downloads.outputs.key }}",
-        "      - name: Keep the results of a failed test",
-        "        if: failure()",
-        f"        uses: actions/upload-artifact@{UPLOAD_ACTION_SHA}",
-        "        with:",
-        "          name: failed-${{ matrix.gate }}",
-        "          path: |",
-        "            .artifacts/fork-maintenance/jobs/live",
-        "            .artifacts/fork-maintenance/live-results",
-        "            !.artifacts/fork-maintenance/live-results/*/inputs",
-        "          include-hidden-files: true",
-        "          if-no-files-found: ignore",
-        "          overwrite: true",
-        "          retention-days: 7",
-        "  downloads:",
-        "    name: Delete superseded downloads",
-        "    needs:",
-        "      - build",
-        "      - live",
-        "    if: always()",
-        "    runs-on: ubuntu-26.04",
-        "    timeout-minutes: 10",
-        "    permissions:",
-        "      actions: write",
-        "      contents: read",
-        "    steps:",
-        "      - name: Check out dispatched revision",
-        f"        uses: actions/checkout@{CHECKOUT_ACTION_SHA}",
-        "        with:",
-        "          fetch-depth: 1",
-        "          persist-credentials: false",
-        "      - name: Keep only the newest downloads of each kind",
-        "        env:",
-        "          GH_TOKEN: ${{ github.token }}",
-        "        run: make -C fork-maintenance ci-downloads-clean",
+        *checkout_step(),
+        *step_with_downloads(system, "Build one executable", "ci-standalone-build", "GH_TOKEN: ${{ github.token }}",
+                             "XPRA_CI_DISTRO: ${{ matrix.distro }}", "XPRA_CI_ARCHITECTURE: ${{ matrix.architecture }}"),
+        *hand_over_step(),
+        *downloads_job("build"),
         "  release:",
         "    name: Publish",
-        "    needs:",
-        "      - build",
-        "      - live",
+        "    needs: build",
         "    runs-on: ubuntu-26.04",
         "    timeout-minutes: 60",
         "    permissions:",
         "      contents: write",
         "    steps:",
-        "      - name: Check out dispatched revision",
-        f"        uses: actions/checkout@{CHECKOUT_ACTION_SHA}",
-        "        with:",
-        "          fetch-depth: 0",
-        "          persist-credentials: false",
-        "      - name: Take all executables",
-        f"        uses: actions/download-artifact@{DOWNLOAD_ACTION_SHA}",
-        "        with:",
-        "          pattern: release-*",
-        "          path: .artifacts/fork-maintenance/standalone/results",
+        *checkout_step(),
+        *take_step("Take all executables", "release-*"),
         "      - name: Publish all executables",
         "        env:",
         "          GH_TOKEN: ${{ github.token }}",
@@ -964,7 +926,7 @@ def ci_prepare(repo: Path) -> IsolatedState:
     return ci_start_check(repo)
 
 
-def validate_release_checkout(repo: Path, *, token: bool = True) -> None:
+def validate_release_checkout(repo: Path) -> None:
     if os.environ.get("GITHUB_ACTIONS") != "true":
         fail("the standalone release may run only in GitHub Actions")
     expected_environment = {
@@ -975,7 +937,6 @@ def validate_release_checkout(repo: Path, *, token: bool = True) -> None:
         actual = os.environ.get(name, "")
         if actual != expected:
             fail(f"standalone release has unexpected {name}: {actual!r}")
-    # the live tests run on this branch only:
     github_ref = os.environ.get("GITHUB_REF", "")
     if github_ref != f"refs/heads/{INTEGRATION_BRANCH}":
         fail(f"standalone release requires the branch {INTEGRATION_BRANCH}: {github_ref!r}")
@@ -988,11 +949,9 @@ def validate_release_checkout(repo: Path, *, token: bool = True) -> None:
         fail("standalone release checkout does not match GITHUB_SHA")
     verify_repo(repo, ())
     require_clean(repo)
-    if token and not os.environ.get("GH_TOKEN", "").strip():
+    if not os.environ.get("GH_TOKEN", "").strip():
         fail("standalone release requires the job-scoped GH_TOKEN")
-    if not token and "GH_TOKEN" in os.environ:
-        fail("a live test must not get the token of GitHub")
-    if token and shutil.which("gh") is None:
+    if shutil.which("gh") is None:
         fail("standalone release requires GitHub CLI")
     if shutil.which("podman") is None:
         fail("standalone release requires Podman")
@@ -1003,8 +962,15 @@ def ci_standalone_prepare(repo: Path) -> CheckoutSourceState:
     return checkout_source_check(repo)
 
 
-def ci_live_prepare(repo: Path) -> CheckoutSourceState:
-    validate_release_checkout(repo, token=False)
+def ci_test_prepare(repo: Path) -> CheckoutSourceState:
+    """For the tests of the executables, which belong to the CI of develop and need no token."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        fail("this test may run only in GitHub Actions")
+    if "GH_TOKEN" in os.environ:
+        fail("a test must not get the token of GitHub")
+    validate_ci_checkout(repo)
+    if shutil.which("podman") is None:
+        fail("the tests of the executables require Podman")
     return checkout_source_check(repo)
 
 
@@ -3939,7 +3905,7 @@ def build_parser() -> argparse.ArgumentParser:
         "ci-standalone-prepare",
         help="validate the checkout of the manual release and locate its source boundary",
     )
-    commands.add_parser("ci-live-prepare", help="the same for a live test, which gets no token")
+    commands.add_parser("ci-test-prepare", help="the same for a test of the executables in the CI of develop")
     commands.add_parser("develop-check", help="validate every invariant of the commits of the current branch")
     commands.add_parser("land-check", help="verify that develop can be fast-forwarded to the current branch")
     commands.add_parser("case-list", help="list every case with its commit")
@@ -4048,8 +4014,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"upstream_after={state.upstream_after}")
         print(f"updated={str(state.updated).lower()}")
         print("ci_master_sync=passed")
-    elif args.command in ("ci-standalone-prepare", "ci-live-prepare"):
-        state = ci_standalone_prepare(repo) if args.command == "ci-standalone-prepare" else ci_live_prepare(repo)
+    elif args.command in ("ci-standalone-prepare", "ci-test-prepare"):
+        state = ci_standalone_prepare(repo) if args.command == "ci-standalone-prepare" else ci_test_prepare(repo)
         print(f"head={state.head}")
         print(f"source_commit={state.source_commit}")
         print(f"master_ref={state.master_ref}")

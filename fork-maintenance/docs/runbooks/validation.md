@@ -358,10 +358,11 @@ Fill the ledger's gaps on the reviewed stable candidate:
    an unrequested control commit to obtain a clean checkout.
 
 This is the acceptance on this computer, with the amd64 executables. Those for
-arm64 cannot run here: the release accepts them. It runs their scenarios and
+arm64 cannot run here: the CI of `develop` accepts them. It runs the scenarios, the
+[throttled ones](standalone.md#throttled-checks) and
 [every live gate which needs no GPU](live-tests.md#the-gates-which-need-no-gpu)
-on arm64 servers of GitHub, and publishes nothing, also not for amd64, when one
-of them fails. It replaces no step of this list.
+on servers of GitHub, for both architectures. A release is started only from a commit
+for which all of it is green. It replaces no step of this list.
 
 This list specifies coverage; the binding local order is the
 [entry gate above](#required-order-and-entry-gate), not the numbering here.
