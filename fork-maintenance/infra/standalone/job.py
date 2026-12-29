@@ -755,7 +755,7 @@ def check_worker(args: argparse.Namespace) -> int:
         if name.startswith("hardware") and not Path("/dev/dri/renderD128").exists():
             return name, {"state": "skipped", "reason": "this host has no render node", "checks": []}
         lab = labs.Lab(args.name, name, payload["build"], build_directory / payload["build"]["executable"], output / name, images,
-                       modules, runtime_entries(architecture), without, record["check"]["source"])
+                       modules, runtime_entries(architecture), without, record["check"]["source"], record["check"]["throttle"])
         begun = time.monotonic()
         try:
             scenarios.SCENARIOS[name](lab)
@@ -781,6 +781,13 @@ def check_worker(args: argparse.Namespace) -> int:
     return 0 if all(result["state"] == "passed" for result in results.values()) else 1
 
 
+def processors(text: str) -> float:
+    value = float(text)
+    if not 0.1 <= value <= 4:
+        raise argparse.ArgumentTypeError("THROTTLE must be between 0.1 and 4")
+    return value
+
+
 def check(args: argparse.Namespace) -> int:
     sys.path.insert(0, str(CHECKS))
     import scenarios
@@ -797,7 +804,8 @@ def check(args: argparse.Namespace) -> int:
     launch(args.name, {
         "kind": "check",
         "check": {"build": args.build, "distro": payload["build"]["distro"], "scenarios": names,
-                  "complete": set(names) == set(scenarios.SCENARIOS), "unit_modules": modules, "source": source},
+                  "complete": set(names) == set(scenarios.SCENARIOS), "unit_modules": modules, "source": source,
+                  "throttle": args.throttle},
     }, [sys.executable, str(RUNNER_ROOT / "job.py"), "check-worker", args.name])
     return 0
 
@@ -874,6 +882,7 @@ def parser() -> argparse.ArgumentParser:
     begin_check.add_argument("name")
     begin_check.add_argument("--build", required=True)
     begin_check.add_argument("--only", default="", help="comma separated scenarios, for development")
+    begin_check.add_argument("--throttle", type=processors, default=0, help="processors for each container, such as 0.5")
     begin_check.add_argument("--case", default="", help="only the unit tests of this case, on the upstream source")
     begin_check.add_argument("--mode", default="patched", help="tests-only leaves out what the case changes in the product")
     begin_check.set_defaults(handler=check)

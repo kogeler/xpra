@@ -4,6 +4,10 @@
 # both at the same version. The digest is the one which GitHub shows.
 version = "1.33.0"
 
+[amd64]
+url = "https://github.com/zed-industries/zed/releases/download/v1.33.0/zed-linux-x86_64.tar.gz"
+sha256 = "6faf1458d6b77315b9db8d1e5d2ce8d38bf0b0ed31b70d546abc040760da3eba"
+
 [arm64]
 url = "https://github.com/zed-industries/zed/releases/download/v1.33.0/zed-linux-aarch64.tar.gz"
 sha256 = "c5070589df922cdad12f247d2da66229a79baf648961171fcf6bd4e5b463158f"

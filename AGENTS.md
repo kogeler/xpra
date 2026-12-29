@@ -583,6 +583,17 @@ clean at the exact `GITHUB_SHA`. Package installation, exact frozen-source
 verification, image ownership, case-diff application, and test implementation
 belong in `fork-maintenance/`, never in YAML.
 
+The same workflow tests the executables on hosted runners, all that such a runner
+can do, before anybody starts a release. No job gets a token. Four parallel jobs,
+for Ubuntu 26.04 and Debian 13 on amd64 and arm64, invoke only
+`make -C fork-maintenance ci-standalone-test`, which builds the committed product
+as one executable, proves with a second build that the bytes are reproducible, and
+runs every check which needs no GPU on clean systems. After them, four jobs invoke
+only `make -C fork-maintenance ci-standalone-throttled`, which repeats the checks
+with a fraction of a processor for each container, and one job for each live
+test which needs no GPU, on both architectures, invokes only
+`make -C fork-maintenance ci-live-test`.
+
 The master-sync workflow runs at minute 37 every 12 hours and may also be
 dispatched manually by the operator. Its sole job has job-scoped
 `contents: write`, checks out the automation from `develop` at depth one
@@ -593,18 +604,13 @@ remote fork `master` from `Xpra-org/xpra:master` through `gh repo sync` without
 merge, rebase, or publish `develop`. Agent dispatch requires a separate explicit
 operator request; ordinary case work and refresh do not authorize it.
 
-The release workflow is manual-only and runs from `develop`. Every job checks out
-full history of the dispatched revision without persisting credentials. Four
-parallel build jobs, for Ubuntu 26.04 and Debian 13 on amd64 and arm64, have
-read-only permissions and a six-hour timeout. Each invokes only
-`make -C fork-maintenance ci-standalone-build`, which builds the committed
-product of that revision as one executable, proves with a second build that the
-bytes are reproducible, and runs every check which needs no GPU on clean
-systems. Then one read-only job without a token for each live test which needs
-no GPU invokes only `make -C fork-maintenance ci-live-test` with both arm64
-executables. The last job starts only after all of these have passed, takes the
-four builds as workflow artifacts and invokes only
-`make -C fork-maintenance ci-standalone-release` with job-scoped
+The release workflow is manual-only and runs from `develop`. It runs no tests: it
+only builds and publishes, and before starting it the operator makes sure that the
+complete CI of the same commit is green. Every job checks out full history of the
+dispatched revision without persisting credentials. Four parallel read-only build
+jobs invoke only `make -C fork-maintenance ci-standalone-build`. The last job starts
+only after all of these have passed, takes the four builds as workflow artifacts and
+invokes only `make -C fork-maintenance ci-standalone-release` with job-scoped
 `contents: write`. It publishes the four files with their manifests,
 `SHA256SUMS` and the user document as an ordinary release. The
 [standalone runbook](fork-maintenance/docs/runbooks/standalone.md#publish) is the
@@ -624,12 +630,12 @@ A later `origin/master` advance must not change the tested source. The develop t
 switches, merges, or rebases after `actions/checkout`; choosing whether to
 refresh and rebase the source base belongs solely to the operator.
 
-Each matrix job in the `develop.yml` test workflow applies the complete
+Each `upstream-tests` job of the `develop.yml` workflow applies the complete
 `stacks/develop` case series and runs one upstream unit-test leg. The three test legs
 run on independent hosted runners with `max-parallel: 3` and matrix fail-fast
 disabled, so one failure does not cancel the other results. The master-sync and
 release workflows have no test matrix.
-CI never starts live, display-hardware, render-node, or hardware-H.264 profiles.
+CI never starts display-hardware, render-node, or hardware-H.264 profiles.
 Those remain local physical acceptance gates.
 
 Every Podman source/build-context transfer uses the common validated streaming
@@ -883,7 +889,8 @@ supervisor. Every test, live, or standalone run and retry uses a new `RUN`. Only
 standalone upstream-test image build and retry uses a new `IMAGE_RUN`; image
 builds embedded in a live or standalone job belong to that parent `RUN`. No lifecycle
 target creates a systemd unit or invokes `systemctl`.
-The dedicated `ci-upstream-tests`, `ci-standalone-build`, `ci-live-test`,
+The dedicated `ci-upstream-tests`, `ci-standalone-test`, `ci-standalone-throttled`,
+`ci-live-test`, `ci-standalone-build`,
 `ci-standalone-assemble` and `ci-standalone-release` targets are the hosted
 exceptions: GitHub Actions owns their foreground job lifecycle and logs, while Make/Python still owns every
 Podman build and run. They are not substitutes for named local acceptance

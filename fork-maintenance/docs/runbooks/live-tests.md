@@ -344,7 +344,7 @@ qualifies.
 ### The gates which need no GPU
 
 Only H.264 needs one. Every other gate also runs on a computer without a GPU,
-and that is how the release tests the arm64 executables, on servers of GitHub:
+and that is how the CI tests the executables on servers of GitHub:
 
 ```bash
 make -C fork-maintenance live-without-gpu STACK=develop RUN=<fresh-prefix>

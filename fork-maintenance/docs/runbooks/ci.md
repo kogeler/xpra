@@ -31,31 +31,36 @@ hours or by operator dispatch and calls only
 manual launch are documented in [`master-sync.md`](master-sync.md). It does
 not run tests or change `develop`.
 
-The release workflow is manual-only and runs from `develop`. Every job checks out
-the full history of the dispatched revision without persisting credentials. One
-read-only job for each distribution and architecture, in parallel, on
-`ubuntu-26.04` or `ubuntu-26.04-arm`, calls only:
+The same workflow tests the executables. Every job checks out the full history and
+gets no token of GitHub. One job for each distribution and architecture, on
+`ubuntu-26.04` or `ubuntu-26.04-arm`, builds the executable twice and runs every
+scenario which needs no GPU:
 
 ```bash
-make -C fork-maintenance ci-standalone-build
+make -C fork-maintenance ci-standalone-test
 ```
 
-After these have passed, one read-only job for each
-[live test which needs no GPU](live-tests.md#the-gates-which-need-no-gpu) takes
-both arm64 executables and calls only:
+After these have passed, two kinds of jobs take the executables. One for each of them
+repeats the scenarios with [little of a processor](standalone.md#throttled-checks) for
+each container, and one for each [live test which needs no GPU](live-tests.md#the-gates-which-need-no-gpu),
+on both architectures, runs it:
 
 ```bash
+make -C fork-maintenance ci-standalone-throttled
 make -C fork-maintenance ci-live-test
 ```
 
-It gets no token of GitHub. After all of them have passed, the publishing job
-takes the four builds and calls only:
+The release workflow is manual-only and runs from `develop`. It runs no tests. Before
+starting it, the operator makes sure that the complete CI of the same commit is green. One
+read-only job for each distribution and architecture builds, and after all of
+them the publishing job takes the four builds:
 
 ```bash
+make -C fork-maintenance ci-standalone-build
 make -C fork-maintenance ci-standalone-release
 ```
 
-The jobs of both test workflows restore the cache of downloads before their
+The jobs of both workflows restore the cache of downloads before their
 command and save it afterwards, also when they fail:
 `make -C fork-maintenance ci-downloads-finish` drops what is not used any more and
 names the content. A last job deletes the superseded caches with
@@ -178,17 +183,15 @@ image. For ordinary case acceptance use the named `test-start`/`test-wait`
 lifecycle from [`upstream-tests.md`](upstream-tests.md); the CI foreground
 target is not durable local evidence.
 
-Do not invoke `ci-standalone-build`, `ci-live-test`, `ci-standalone-assemble` or
-`ci-standalone-release` as local reproduction: they refuse to run outside of their
+Do not invoke `ci-standalone-*` or `ci-live-test` as local reproduction: they refuse to run outside of their
 workflow. Reproduce a build or a check with the named `standalone-start` and
 `standalone-check` jobs, and a live test with `live-without-gpu`.
 
 ## Live tests
 
-Only the release runs live tests on GitHub, and only through `ci-live-test`. Its
+Live tests run on GitHub only through `ci-live-test`. Its
 matrix must hold exactly `WITHOUT_GPU_GATES` of `infra/live/profiles.py`: every
-gate which can run without a GPU, on arm64, for which there is no other
-computer. `ci-layout-check` compares them. The H.264 gates stay local: a hosted
+gate which can run without a GPU, on both architectures. `ci-layout-check` compares them. The H.264 gates stay local: a hosted
 runner has no render node, no GPU and no hardware encoder.
 
 They do not replace the complete live suite with a GPU, which every case change

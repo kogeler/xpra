@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 kogeler
-"""Build and check one executable on a hosted runner, or assemble those of all runners and publish them as one release.
+"""Build or test one executable on a hosted runner, or assemble those of all runners and publish them as one release.
 
 The order makes an interrupted run harmless: a draft is filled and compared
 first, and only a complete one becomes public. Every release of this program
@@ -32,6 +32,9 @@ KEEP = 10
 ZED = job.MAINTENANCE_ROOT / "infra" / "live" / "zed.toml"
 # these need a render node, which the hosted runner does not have:
 HARDWARE = ("hardware-x11", "hardware-wayland")
+# these take no part in the throttled checks: a measurement, and tests without a second computer
+NOT_THROTTLED = ("quic-memory", "unit")
+THROTTLE = "0.5"
 Gh = Callable[..., str]
 
 
@@ -207,15 +210,31 @@ def require_runner(architecture: str) -> None:
         raise ReleaseError(f"this job is for {architecture}, but its runner is {job.host_architecture()}")
 
 
-def build_and_check(distro: str, architecture: str) -> None:
+def build(distro: str, architecture: str) -> None:
+    require_runner(architecture)
+    run_job("start", build_name(distro, architecture), "--distro", distro)
+
+
+def hosted_scenarios() -> list[str]:
     sys.path.insert(0, str(job.CHECKS))
     import scenarios
 
-    require_runner(architecture)
+    return [name for name in scenarios.SCENARIOS if name not in HARDWARE]
+
+
+def build_and_check(distro: str, architecture: str) -> None:
+    build(distro, architecture)
     name = build_name(distro, architecture)
-    run_job("start", name, "--distro", distro)
     prove_reproducible(name, distro)
-    run_job("check", f"{name}-check", "--build", name, "--only", ",".join(n for n in scenarios.SCENARIOS if n not in HARDWARE))
+    run_job("check", f"{name}-check", "--build", name, "--only", ",".join(hosted_scenarios()))
+
+
+def check_throttled(source: dict[str, Any], distro: str, architecture: str) -> None:
+    """The scenarios once more, with little of a processor for each computer: this changes the order of the events."""
+    require_runner(architecture)
+    name = received_build(source, distro, architecture)
+    run_job("check", f"{name}-throttled-check", "--build", name, "--throttle", THROTTLE,
+            "--only", ",".join(n for n in hosted_scenarios() if n not in NOT_THROTTLED))
 
 
 def received_build(source: dict[str, Any], distro: str, architecture: str, identity: tuple[str, ...] = (
@@ -272,22 +291,26 @@ def run_live(source: dict[str, Any], architecture: str, gate: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("step", choices=("build", "live", "assemble", "publish"))
+    parser.add_argument("step", choices=("test", "throttled", "live", "build", "assemble", "publish"))
     step = parser.parse_args().step
     if os.environ.get("GITHUB_ACTIONS") != "true":
-        raise ReleaseError("only a hosted workflow makes a release")
+        raise ReleaseError("only a hosted workflow does this")
     source = job.source_identity()
     if source["commit"] != os.environ["GITHUB_SHA"]:
         raise ReleaseError("the checkout is not the dispatched commit")
+    # the tests get no token of GitHub, and need none. The version may be published already:
     if step == "live":
-        # it gets no token of GitHub, and needs none
         run_live(source, os.environ["XPRA_CI_ARCHITECTURE"], os.environ["XPRA_CI_LIVE_GATE"])
+        return 0
+    if step in ("test", "throttled"):
+        system = os.environ["XPRA_CI_DISTRO"], os.environ["XPRA_CI_ARCHITECTURE"]
+        build_and_check(*system) if step == "test" else check_throttled(source, *system)
         return 0
     tag, github = TAG_PREFIX + source["version"], GitHub(os.environ["GITHUB_REPOSITORY"])
     if (existing := github.find(tag)) is not None and not existing["draft"]:
         raise ReleaseError(f"{tag} is published already; raise the number of the fork in tools/package_version.py")
     if step == "build":
-        build_and_check(os.environ["XPRA_CI_DISTRO"], os.environ["XPRA_CI_ARCHITECTURE"])
+        build(os.environ["XPRA_CI_DISTRO"], os.environ["XPRA_CI_ARCHITECTURE"])
         return 0
     run_id, attempt = os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"]
     assets = collect_assets(received_builds(source), job.STATE_ROOT / f"release-{run_id}-{attempt}-{int(time.time())}")

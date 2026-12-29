@@ -463,18 +463,6 @@ class CiReleaseCheckoutTest(unittest.TestCase):
         ):
             contrib.validate_release_checkout(self.repo)
 
-    def test_a_live_test_gets_no_token(self) -> None:
-        with (
-            patch.dict(contrib.os.environ, self.environment),
-            patch.object(contrib.shutil, "which", side_effect=lambda name: None if name == "gh" else "/usr/bin/tool"),
-        ):
-            with self.assertRaisesRegex(contrib.ContribError, "must not get the token"):
-                contrib.validate_release_checkout(self.repo, token=False)
-            del contrib.os.environ["GH_TOKEN"]
-            contrib.validate_release_checkout(self.repo, token=False)
-            with self.assertRaisesRegex(contrib.ContribError, "requires the job-scoped GH_TOKEN"):
-                contrib.validate_release_checkout(self.repo)
-
     def test_rejects_every_other_branch_and_tags(self) -> None:
         for github_ref in ("refs/tags/package-candidate", "refs/heads/package-candidate", "refs/heads/master", ""):
             environment = {
@@ -989,6 +977,20 @@ class CiCheckoutValidationTest(unittest.TestCase):
         ):
             contrib.validate_ci_checkout(self.repo)
 
+    def test_a_test_of_the_executables_gets_no_token(self) -> None:
+        state = object()
+        with (patch.dict(contrib.os.environ, self.environment), patch.object(contrib.shutil, "which", return_value="/usr/bin/podman"),
+              patch.object(contrib, "checkout_source_check", return_value=state)):
+            contrib.os.environ.pop("GH_TOKEN", None)
+            self.assertIs(contrib.ci_test_prepare(self.repo), state)
+            with patch.dict(contrib.os.environ, {"GH_TOKEN": "x"}), self.assertRaisesRegex(contrib.ContribError, "token"):
+                contrib.ci_test_prepare(self.repo)
+            with (patch.dict(contrib.os.environ, {"GITHUB_EVENT_NAME": "workflow_dispatch"}),
+                  self.assertRaisesRegex(contrib.ContribError, "GITHUB_EVENT_NAME")):
+                contrib.ci_test_prepare(self.repo)
+            with patch.dict(contrib.os.environ, {"GITHUB_ACTIONS": ""}), self.assertRaisesRegex(contrib.ContribError, "only in GitHub"):
+                contrib.ci_test_prepare(self.repo)
+
     def test_rejects_a_dirty_hosted_checkout(self) -> None:
         control = self.repo / "fork-maintenance"
         control.mkdir()
@@ -1005,7 +1007,7 @@ class CiPrepareTest(unittest.TestCase):
         makefile = (contrib.AUTOMATION_ROOT / "Makefile").read_text(encoding="utf-8")
         self.assertNotIn("merge-base", makefile)
         recipe = makefile.split("ci-upstream-tests:\n", 1)[1].split(
-            "\nci-standalone-build:", 1
+            "\nci-standalone-test ", 1
         )[0]
         self.assertEqual(recipe.count("$(CONTRIB) ci-prepare"), 1)
         self.assertIn("sed -n 's/^source_commit=//p'", recipe)
@@ -1348,16 +1350,25 @@ class CiLayoutTest(unittest.TestCase):
         with self.assertRaisesRegex(contrib.ContribError, "master sync workflow"):
             contrib.ci_layout_check(self.repo, self.base)
 
-    def test_the_release_runs_every_live_test_which_a_runner_can_run(self) -> None:
+    def test_the_ci_runs_every_live_test_which_a_runner_can_run(self) -> None:
         gates = contrib.without_gpu_gates()
         self.assertEqual(len(gates), 14)
-        workflow = self.repo / contrib.RELEASE_WORKFLOW
+        workflow = self.repo / contrib.ACTIVE_FORK_WORKFLOW
         original = workflow.read_text(encoding="utf-8")
         for gate in gates:
-            with self.subTest(gate=gate), self.assertRaisesRegex(contrib.ContribError, "standalone release workflow"):
+            with self.subTest(gate=gate), self.assertRaisesRegex(contrib.ContribError, "develop CI workflow"):
                 self.assertEqual(original.count(f"          - {gate}\n"), 1)
                 workflow.write_text(original.replace(f"          - {gate}\n", ""), encoding="utf-8")
                 contrib.ci_layout_check(self.repo, self.base)
+
+    def test_the_ci_tests_and_the_release_only_builds(self) -> None:
+        def targets(semantics: tuple[str, ...]) -> set[str]:
+            return {line.rsplit(" ", 1)[1] for line in semantics if line.startswith("        run: ")}
+        downloads = {"ci-downloads-finish", "ci-downloads-clean"}
+        self.assertEqual(targets(contrib.fork_workflow_semantics()) - downloads,
+                         {"ci-upstream-tests", "ci-standalone-test", "ci-standalone-throttled", "ci-live-test"})
+        self.assertEqual(targets(contrib.release_workflow_semantics()) - downloads,
+                         {"ci-standalone-build", "ci-standalone-release"})
 
     def test_rejects_release_logic_outside_the_make_target(self) -> None:
         workflow = self.repo / contrib.RELEASE_WORKFLOW

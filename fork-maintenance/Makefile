@@ -45,6 +45,7 @@ DISTRO ?=
 BUILD ?=
 ONLY ?=
 CPUS ?=
+THROTTLE ?=
 SCRATCH ?=
 
 SELECTOR = $(if $(strip $(CASE)),cases/$(strip $(CASE)),$(if $(strip $(STACK)),stacks/$(strip $(STACK))))
@@ -70,6 +71,7 @@ export XPRA_FORK_SELECTOR := $(SELECTOR)
 export XPRA_FORK_BUILD := $(BUILD)
 export XPRA_FORK_ONLY := $(ONLY)
 export XPRA_FORK_CPUS := $(CPUS)
+export XPRA_FORK_THROTTLE := $(THROTTLE)
 export XPRA_FORK_DISTRO := $(DISTRO)
 export XPRA_ARTIFACT_CONFIRM := $(CONFIRM)
 export XPRA_KNOWLEDGE_SESSION := $(SESSION)
@@ -95,7 +97,7 @@ LIVE_EXCHANGED_TARGETS := $(patsubst live-%,live-debian-server-%,$(LIVE_TARGETS)
 
 .PHONY: help check $(CHECKS) typecheck contributor-tests clean artifact-boundary doctor \
 	dev-venv dev-venv-check dev-venv-upgrade list repo-status repo-sync master-update develop-rebase objects-backfill \
-	patch-start-check isolated-start-check develop-check land-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-standalone-build ci-live-test ci-standalone-assemble \
+	patch-start-check isolated-start-check develop-check land-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-standalone-test ci-standalone-throttled ci-standalone-build ci-live-test ci-standalone-assemble \
 	ci-standalone-release ci-downloads-finish ci-downloads-clean \
 	case-list case-new case-show case-commit case-check case-promotable case-drop develop-squash stack-check \
 	case-name-check stack-name-check selector-check optional-selector-check \
@@ -178,9 +180,11 @@ help:
 		'    With XPRA_CI_TARGET=full|full-cython|full-no-compat, apply stacks/develop' \
 		'    and run that one Ubuntu 26.04 unit-test leg' \
 		'make -C fork-maintenance ci-standalone-build' \
-		'    Hosted manual workflow: build and check the executable of XPRA_CI_DISTRO on XPRA_CI_ARCHITECTURE' \
+		'    Hosted manual workflow: only build the executable of XPRA_CI_DISTRO on XPRA_CI_ARCHITECTURE' \
+		'make -C fork-maintenance ci-standalone-{test,throttled}' \
+		'    Hosted CI: build it twice and run every scenario; run them again with little of a processor for each container' \
 		'make -C fork-maintenance ci-live-test' \
-		'    Hosted manual workflow: the live test XPRA_CI_LIVE_GATE, without a GPU, with both builds for XPRA_CI_ARCHITECTURE' \
+		'    Hosted CI: the live test XPRA_CI_LIVE_GATE, without a GPU, with both builds for XPRA_CI_ARCHITECTURE' \
 		'make -C fork-maintenance ci-standalone-assemble' \
 		'    Hosted manual workflow: make the files of a release of the executables of all its build jobs, without publishing them' \
 		'make -C fork-maintenance ci-standalone-release' \
@@ -227,7 +231,7 @@ help:
 		'make -C fork-maintenance standalone-local [DISTRO=ubuntu-26.04]' \
 		'    Build HEAD as one executable for this computer; fork-maintenance/bin/xpra starts it' \
 		'make -C fork-maintenance standalone-start DISTRO=ubuntu-26.04 RUN=unique-name [SCRATCH=1]' \
-		'make -C fork-maintenance standalone-check BUILD=build-name RUN=unique-name [ONLY=ssh,quic]' \
+		'make -C fork-maintenance standalone-check BUILD=build-name RUN=unique-name [ONLY=ssh,quic] [THROTTLE=0.5]' \
 		'make -C fork-maintenance standalone-check BUILD=build-name RUN=unique-name CASE=case-name [PATCH_MODE=tests-only]' \
 		'make -C fork-maintenance standalone-{status,logs,wait,collect,remove,abort} RUN=unique-name' \
 		'    Build one executable, or run its checks on clean systems, as an owned background job' \
@@ -388,6 +392,11 @@ ci-upstream-tests:
 			SELECTION=stacks/develop PATCH_MODE=patched \
 			SOURCE_REMOTE=origin SOURCE_COMMIT="$$source_commit"
 
+ci-standalone-test ci-standalone-throttled:
+	@test -z "$${XPRA_DOWNLOADS:-}" || $(PYTHON) tools/downloads.py begin
+	@$(CONTRIB) ci-test-prepare
+	@$(PYTHON) $(STANDALONE)/release.py $(patsubst ci-standalone-%,%,$@)
+
 ci-standalone-build:
 	@test -z "$${XPRA_DOWNLOADS:-}" || $(PYTHON) tools/downloads.py begin
 	@$(CONTRIB) ci-standalone-prepare
@@ -395,7 +404,7 @@ ci-standalone-build:
 
 ci-live-test:
 	@test -z "$${XPRA_DOWNLOADS:-}" || $(PYTHON) tools/downloads.py begin
-	@$(CONTRIB) ci-live-prepare
+	@$(CONTRIB) ci-test-prepare
 	@$(PYTHON) tools/dev_environment.py sync --install-uv
 	@$(PYTHON) $(STANDALONE)/release.py live
 
@@ -642,6 +651,7 @@ standalone-start: isolated-start-check run-name-check
 
 standalone-check: standalone-build-check run-name-check
 	@$(STANDALONE_JOB) check "$${XPRA_FORK_RUN}" --build "$${XPRA_FORK_BUILD}" --only "$${XPRA_FORK_ONLY}" \
+		$(if $(strip $(THROTTLE)),--throttle "$${XPRA_FORK_THROTTLE}") \
 		$(if $(strip $(CASE)),--case "$${XPRA_FORK_CASE}" --mode "$${XPRA_FORK_PATCH_MODE}")
 
 standalone-compare: standalone-build-check run-name-check
