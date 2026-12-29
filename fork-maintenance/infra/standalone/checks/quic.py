@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from lab import (CACHE, CLIENT, CLIENT_DISPLAY, DISPLAY, PROGRAM, RGB, SERVER, SOCKETS, Lab, Machine, certificates, client_window,
-                 middle_pixel, traceback_in, wait_for)
+                 middle_pixel, picture, traceback_in, wait_for)
 
 FIXTURE = "sh -c \"exec check-fixture > /tmp/fixture.txt\""
 RGB_SERVER = [*SERVER, "--video-encoders=none", "--encodings=rgb"]
@@ -36,7 +36,7 @@ def attach(lab: Lab, client: Machine, uri: str, options: list[str], environment:
     wait_for("Xvfb", lambda: client.sh(f"{CLIENT_DISPLAY} xdpyinfo > /dev/null 2>&1 && echo ok", check=False))
     client.background("client1.log", f"sh -c 'xpra attach {uri} {' '.join(options)} --opengl=no --ssl-ca-certs=/home/lab/ca.pem; "
                       "echo $? > /tmp/exit.txt'", f"{CLIENT_DISPLAY} {environment}")
-    return bool(lab.attempt(f"{client.name.rsplit('-', 1)[-1]}: the window appears", lambda: client_window(client, "check-fixture"), 30))
+    return bool(lab.attempt(f"{client.name.rsplit('-', 1)[-1]}: the window shows its picture", lambda: picture(client), 30))
 
 
 def press(client: Machine, key: str) -> None:
