@@ -1,0 +1,22 @@
+schema = 3
+slug = "wayland-forgotten-keys"
+kind = "production"
+title = "Forget the keys pressed in a Wayland window which is gone"
+dependencies = []
+
+[upstream]
+promotion = "allowed"
+
+[tests]
+list = [
+  "unit.wayland.window_test",
+  "wayland",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-wayland-keyboard",
+]
