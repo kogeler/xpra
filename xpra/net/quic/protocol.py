@@ -43,3 +43,11 @@ class XpraQuicConnectionProtocol(QuicConnectionProtocol):
             # Incoming datagrams and recovery timers also finish with transmit(),
             # so queued bytes update even when the application writes no new data.
             control.update_pending_streams(quic)
+
+    async def wait_connected(self) -> None:
+        # aioquic only tells those who are already waiting when the handshake ends
+        if self.handshake_completed:
+            return
+        if self.connection_terminated:
+            raise ConnectionError("connection terminated")
+        await super().wait_connected()
