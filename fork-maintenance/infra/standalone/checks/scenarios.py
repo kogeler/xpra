@@ -523,6 +523,50 @@ def updates_together(lab: Lab) -> None:
         lab.report(f"{name}: no traceback", not found, found)
 
 
+CLOSE_DIALOGS = """
+export DISPLAY=:50
+find() { xdotool search --onlyvisible --name check-dialog 2>/dev/null | tail -1; }
+close() {
+  for i in $(seq 100); do window=$(find); [ -n "$window" ] && [ "$window" != "$last" ] && break; sleep 0.02; done
+  xdotool mousemove --window $window 60 60 click 1; sleep 0.1
+  xdotool keydown $1; sleep 0.1; xdotool keyup $1; last=$window
+}
+for n in 1 2 3 4 5 6; do close Escape; done
+# the key repeat timeout of the server is over, whatever has happened:
+sleep 2.5; last=
+xdotool mousemove --window $(find) 60 60 click 1 keydown Control_L
+for n in 1 2 3 4 5 6; do close w; done
+xdotool keyup Control_L
+"""
+
+
+def close_dialogs(lab: Lab) -> None:
+    """A key which closes a window works in the next one as well, although the client cannot report its release."""
+    for backend, display in (("wayland", "wayland-0"), ("x11", DISPLAY)):
+        server, client = lab.machine(f"server{backend}", "server-tools"), lab.machine(f"client{backend}", "client-tools")
+        server.sh("mkdir -p -m 700 /tmp/xs /tmp/xsessions; xpra --version; cat > /tmp/dialogs.py",
+                  stdin=(HERE / "dialogs.py").read_text(encoding="utf-8"))
+        python = server.sh(f"ls {CACHE}*/xpra.tar.gz/python/bin/python3.14")
+        server.background("server.log", f"xpra seamless {display} --backend={backend} {' '.join(SERVER)} --keyboard-sync=yes "
+                          f"--bind-tcp=0.0.0.0:14501 --start='sh -c \"exec {python} /tmp/dialogs.py > /tmp/dialogs.txt\"'")
+        if not lab.attempt(f"{backend}: the server is ready", lambda s=server: "xpra is ready" in s.log("server.log"), 30):
+            continue
+        client.background("xvfb.log", "Xvfb :50 -screen 0 1280x800x24 -nolisten tcp")
+        wait_for("Xvfb", lambda c=client: c.sh(f"{CLIENT_DISPLAY} xdpyinfo > /dev/null 2>&1 && echo ok", check=False))
+        client.background("client1.log", f"xpra attach tcp://server{backend}:14501/ {' '.join([*CLIENT, *RGB])} --keyboard-sync=yes "
+                          "--opengl=no", CLIENT_DISPLAY)
+        if not lab.attempt(f"{backend}: the dialog appears", lambda c=client: client_window(c, "check-dialog"), 30):
+            continue
+        time.sleep(1)
+        client.sh(CLOSE_DIALOGS, check=False)
+        events = server.sh("cat /tmp/dialogs.txt").splitlines()
+        for key in ("press Escape alone", "press w with control"):
+            lab.report(f"{backend}: 6 dialogs get their '{key}'", events.count(key) == 6, events.count(key))
+        for machine, name in ((server, "server.log"), (client, "client1.log")):
+            found = traceback_in(machine.log(name))
+            lab.report(f"{backend}, {name}: no traceback", not found, found)
+
+
 BUSY_SERVER = """
 import sys, time
 from threading import Thread
@@ -596,6 +640,7 @@ SCENARIOS = {
     "quic-memory": quic.memory,
     "updates-together": updates_together,
     "signal-end": signal_end,
+    "close-dialogs": close_dialogs,
     "html5": features.html5,
     "sound": features.sound,
     "printing": features.printing,
