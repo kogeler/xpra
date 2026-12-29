@@ -21,6 +21,7 @@ from xpra.wayland.server.models.subsurface_window import SubsurfaceWindow
 from xpra.wayland.server.models.window import Window
 from xpra.wayland.server.models import window as window_model
 from xpra.wayland.server.models import frame as frame_model
+from xpra.wayland.server.subsystem.keyboard import WaylandKeyboardManager
 from xpra.wayland.server.subsystem.pointer import WaylandPointerManager
 from xpra.server.window.compress import WindowSource
 
@@ -64,6 +65,72 @@ class FakeGLib:
     def fire(self, timer: int):
         delay, callback = self.timers.pop(timer)
         return callback()
+
+
+class CloseWindowKeyTest(unittest.TestCase):
+    """ a key press closes the window, and the client has no window left which could report the release """
+
+    def setUp(self):
+        self.glib = FakeGLib()
+        server = Mock()
+        server.get_sources_by_type.return_value = ()
+        self.keyboard = WaylandKeyboardManager(server)
+        self.keyboard.timeout_add = self.glib.timeout_add
+        self.keyboard.source_remove = self.glib.source_remove
+        self.keyboard.device = Mock()
+        self.keyboard.key_repeat_delay = self.keyboard.key_repeat_interval = 100
+        self.manager = WaylandWindowServer(server)
+        server.subsystems = {"keyboard": self.keyboard, "window": self.manager}
+        server.get_subsystem.side_effect = server.subsystems.get
+
+    def open(self, wid: int) -> None:
+        window = Mock()
+        window.get_property.return_value = None
+        self.manager._window_to_id[window] = wid
+        self.manager._id_to_window[wid] = window
+        self.manager.focused = wid
+
+    def key(self, wid: int, pressed: bool, name: str, keycode: int) -> None:
+        self.keyboard._handle_key(wid, pressed, name, 0, keycode, [], name == "Control_L", True)
+
+    def events(self) -> list[tuple[int, bool]]:
+        return [call.args for call in self.keyboard.device.press_key.call_args_list]
+
+    def test_the_same_key_in_the_next_window(self):
+        self.open(1)
+        self.key(1, True, "Escape", 9)
+        self.manager.destroy(1)
+        self.assertEqual(self.glib.timers, {})
+        self.open(2)
+        self.key(2, True, "Escape", 9)
+        self.key(2, False, "Escape", 9)
+        self.assertEqual(self.events(), [(9, True), (9, True), (9, False)])
+
+    def test_a_late_release_is_ignored(self):
+        self.open(1)
+        self.key(1, True, "Escape", 9)
+        self.manager.destroy(1)
+        self.key(1, False, "Escape", 9)
+        self.assertEqual(self.events(), [(9, True)])
+
+    def test_a_modifier_stays_pressed(self):
+        self.open(1)
+        self.key(1, True, "Control_L", 37)
+        for wid in (1, 2, 3):
+            self.open(wid)
+            self.key(wid, True, "w", 25)
+            self.manager.destroy(wid)
+        self.open(4)
+        self.key(4, False, "Control_L", 37)
+        self.assertEqual(self.events(), [(37, True), (25, True), (25, True), (25, True), (37, False)])
+
+    def test_another_window_goes(self):
+        self.open(1)
+        self.open(2)
+        self.key(2, True, "a", 38)
+        self.manager.destroy(1)
+        self.assertEqual(self.keyboard.keys_pressed, {38: "a"})
+        self.assertEqual(len(self.glib.timers), 1)
 
 
 class WaylandWindowFrameTest(unittest.TestCase):

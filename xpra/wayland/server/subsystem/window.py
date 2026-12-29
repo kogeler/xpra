@@ -570,6 +570,8 @@ class WaylandWindowServer(WindowServer):
                 self._remove_wid(wid)
         if self.focused == wid:
             self.focused = 0
+            if keyboard := self.get_subsystem("keyboard"):
+                keyboard.forget_keys_pressed()
         if self.pointer_focus == wid:
             self.pointer_focus = 0
             # the pointer device must not hold on to the surface:
