@@ -36,11 +36,18 @@ had been sent in the first five while the queue still looked short. With an asyn
 for two seconds after the first update, a limit for the queue alone lost 3 of 3 sessions after 64 seconds, with 18 to 20 MB in the
 queue; with the limit for unacknowledged updates 3 of 3 survived, with 2 to 4 MB.
 
+Nor is the size of an update known before it is encoded. On a server with a fifth of a processor the first
+picture takes half a second and more, and `delayed_region_soft_timeout()` gave the encoder another one every 0.2 seconds. Up to
+seven were there before the first one was finished, 2.3 MB each, and none could be stopped any more. Both limits
+for bytes were in place, and still 5 of 16 sessions were lost after 63 to 70 seconds, with 14 to 17 MB in the queue at the start.
+Now an update waits while a whole window is encoded: 10 of 10 survived, with 4 MB or less.
+
 With 8 Mbit/s and default options nobody notices anything: the encoders adapt in time. With a client
 which accepts only RGB the queue grows to 28 MB and more there, and to less than 5 MB with the case.
 
 A fast link is not slowed down: three runs of each gave 29 to 32 frames per second without and
-31 to 32 with the case, and 5 to 11 without and 7 to 13 with it when only RGB is allowed.
+31 to 32 with the case, and 5 to 11 without and 7 to 13 with it when only RGB is allowed. The condition for the encoder
+changed nothing in three more runs of each: 30 frames per second, and 8 to 10 with RGB only.
 
 ## Embedded-source context
 
@@ -66,6 +73,7 @@ Retire the case when upstream limits the queue itself.
 | Length of the queue, throughput | `XpraRenoCongestionControl` in `xpra/net/quic/congestion.py`; a snapshot which every thread may read |
 | Is the queue too long, or too much unacknowledged | its new method `has_backlog()` |
 | Updates which the client has not acknowledged | `WindowPerformanceStatistics.get_unacked_bytes()` in `xpra/server/window/perfstats.py` |
+| Updates which are not encoded yet | `WindowSource.is_transport_busy()`: the queue of the encode thread, and `encoding_pending` |
 | Connection of a client | `WindowsConnection.has_transport_backlog()` in `xpra/server/source/window.py`; false for every other transport |
 | When a window is sent | `WindowSource` in `xpra/server/window/compress.py`, on the main thread |
 
@@ -81,7 +89,8 @@ A region leaves in three ways, and each asks `has_transport_backlog()` first:
 1. `may_send_delayed()`, the ordinary one: it tries again after 20 ms with the timer which it already
    has for its other conditions, and never with two of them.
 2. `delayed_region_soft_timeout()`, which sends in spite of missing acknowledgements: the timer runs
-   again. Without this check the queue reaches 9 MB, and the last picture takes up to 40 seconds.
+   again. Without this check the queue reaches 9 MB, and the last picture takes up to 40 seconds. The first
+   way has always waited for the encoder, this one did not.
 3. `delayed_region_timeout()`, after 7.5 seconds: it would send the whole window without loss, just when
    the link is overloaded. The timer runs again as well. Without this check the queue reaches 8 MB and
    the last picture takes up to 38 seconds.
@@ -93,7 +102,8 @@ There are two budgets, both from the bytes which QUIC has delivered during the l
 the queue may hold 100 ms of them, and the updates which the client has not acknowledged yet 500 ms. The second one
 counts an update from the end of its encoding, so it also covers what has not reached the queue. An update which
 was not acknowledged for 10 seconds does not count any more: a lost acknowledgement must not stop the window.
-Until there are enough samples the minimum applies. One picture may be larger than the budget: it is
+Until there are enough samples the minimum applies. Whatever the throughput is, nothing follows while work waits for the
+encode thread or updates of a whole window are being encoded. One picture may be larger than the budget: it is
 always sent whole, and the next one waits.
 
 ## Case-commit and integration ownership
@@ -111,6 +121,8 @@ No dependency. Two neighbors change the same file elsewhere:
 
 - Files, the clipboard and other data are not held back; no failure was seen with them.
 - The automatic refresh is not held back. It follows an update which has passed the check.
+- With audio, updates may be delayed on purpose to match the sound. Those which wait for that are not counted: holding back
+  the next one until they are sent would leave one picture for each delay. No failure was seen with them.
 - The choice of the quality is not changed. When few pictures pass, Xpra takes the window for a static one
   and sends it without loss, which takes the slow link 9 seconds for this noise. TCP has the same.
 
@@ -125,6 +137,9 @@ sends at once. GLib and what is sent are replaced.
 QUIC connection with a known throughput and queue, the real source of its client, and the window source
 which that one creates. A queue and unacknowledged updates of the largest allowed size must not hold the region, one more
 byte of either must. On the clean source the region is sent in every case. The window and the network are replaced.
+
+`test_window_updates_wait_for_the_encoder` in the same module does this for updates which are being encoded or wait for
+that, and shows that another transport does not wait.
 
 The upstream test container skips the QUIC modules, see
 [`quic-webtransport-stream`](../quic-webtransport-stream/README.md#regression-design-and-clean-control).
@@ -146,11 +161,11 @@ The live tests use other transports. They show that the callback changes nothing
 - No thread may wait for the queue.
 - All three ways in which a region leaves have the check.
 - The budgets grow with the throughput.
-- What is on its way to the queue counts as well.
+- What is on its way to the queue counts as well, also before its size is known.
 
 ## Required validation
 
 Follow [validation](../../docs/runbooks/validation.md): the modules in `tests-only` and `patched`
 mode, `congestion_test` with [`standalone-check CASE=`](../../docs/runbooks/standalone.md#check),
-the full legs, and the scenarios `quic-slow-link` and `quic-memory` on both distributions. The complete live
+the full legs, and the scenarios `quic-slow-link`, also with `THROTTLE=0.2`, and `quic-memory` on both distributions. The complete live
 suite shows that the other transports send as before.
