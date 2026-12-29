@@ -505,6 +505,9 @@ def updates_together(lab: Lab) -> None:
     lossless = ["--video-decoders=none", "--encodings=webp", "--quality=100"]
     if not quic.attach(lab, client, "tcp://server:14501/", [*quic.DEFAULT_CLIENT, *lossless]):
         return
+    # until the client has reported its window, the server has no updates to send:
+    if not lab.attempt("the client shows the first picture", lambda: quic.shows(client, (0x20, 0x40, 0xc0)), 30):
+        return
     colours = ((0x20, 0xa0, 0x40), (0xc0, 0x20, 0x20))
     lost = []
     for number in range(12):

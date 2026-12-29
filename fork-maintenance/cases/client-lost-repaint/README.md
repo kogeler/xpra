@@ -106,6 +106,11 @@ noise and then one colour. When the client continues, a screenshot must show the
 seconds, twelve times. The connection is TCP, and the pictures have no losses: otherwise the automatic
 refresh would follow as a third update and hide the failure.
 
+It begins only when the client shows the first picture of the application. Until the client has reported its window, the
+server hides it, and X11 forgets what is painted meanwhile. On a slow computer the client was once stopped before
+that report, and the round failed although no update was lost. The application now repaints on `Expose`, as every other
+one does.
+
 `quic-slow-link` meets the same order now and then. No live profile creates it; the complete suite only shows that
 nothing else changed.
 
