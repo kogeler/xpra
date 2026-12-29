@@ -178,6 +178,36 @@ class WatchHandshakeTest(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_AIOQUIC, "aioquic not available")
+class EarlyHandshakeTest(unittest.IsolatedAsyncioTestCase):
+    """ the handshake can end before `_watch_handshake` starts to wait for it """
+
+    async def watch(self, *events) -> MagicMock:
+        from aioquic.quic.configuration import QuicConfiguration
+        from aioquic.quic.connection import QuicConnection
+        from xpra.net.quic.client import WebSocketClient, _watch_handshake
+        protocol = WebSocketClient(QuicConnection(configuration=QuicConfiguration()))
+        with patch.object(protocol.quic_connection, "next_event", side_effect=(*events, None)):
+            protocol._process_events()
+        conn = MagicMock()
+        # nothing is left to wait for, so the timeout of the handshake is not used:
+        await asyncio.wait_for(_watch_handshake(protocol, conn, 20), 1)
+        return conn
+
+    async def test_connected(self):
+        from aioquic.quic.events import HandshakeCompleted
+        completed = MagicMock(spec=HandshakeCompleted)
+        for events in ((completed, ), (completed, terminated(0))):
+            with self.subTest(events=events):
+                conn = await self.watch(*events)
+                conn.handshake_failed.assert_not_called()
+
+    async def test_failed(self):
+        from xpra.exit_codes import ExitCode
+        conn = await self.watch(terminated(0, "refused"))
+        conn.handshake_failed.assert_called_once_with(ExitCode.CONNECTION_FAILED, "refused")
+
+
+@unittest.skipUnless(HAVE_AIOQUIC, "aioquic not available")
 class FailedConnectTest(unittest.TestCase):
 
     def connect(self, connection_terminated) -> None:
