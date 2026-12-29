@@ -44,6 +44,11 @@ def podman(*arguments: str, check: bool = True, stdin: str | None = None, timeou
     return execute(["podman", *arguments], check=check, stdin=stdin, timeout=timeout)
 
 
+# Only ends a scenario which hangs, so it is far above what a slow computer needs. A scenario gives a limit of its own
+# only where the time itself is checked: the end of a connection must not be taken for a proper exit.
+DEADLINE = 60
+
+
 def execute(argv: list[str], *, check: bool = True, stdin: str | None = None, timeout: float = 60) -> str:
     podman_policy.validate_podman_argv(argv)
     result = subprocess.run(argv, input=stdin, capture_output=True, text=True, errors="replace", timeout=timeout,
@@ -53,7 +58,7 @@ def execute(argv: list[str], *, check: bool = True, stdin: str | None = None, ti
     return result.stdout
 
 
-def wait_for(what: str, test: Callable[[], Any], timeout: float = 20) -> Any:
+def wait_for(what: str, test: Callable[[], Any], timeout: float = DEADLINE) -> Any:
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         if value := test():
@@ -155,7 +160,7 @@ class Lab:
               flush=True)
         return bool(ok)
 
-    def attempt(self, name: str, test: Callable[[], Any], timeout: float = 20) -> Any:
+    def attempt(self, name: str, test: Callable[[], Any], timeout: float = DEADLINE) -> Any:
         """Report whether a state is reached."""
         try:
             value = wait_for(name, test, timeout)

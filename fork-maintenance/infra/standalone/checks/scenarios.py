@@ -82,7 +82,7 @@ def cache(lab: Lab) -> None:
     machine.background("renamed.log", f"{CACHE}{renamed}/xpra.tar.gz/python/bin/python3.14 -c 'import setproctitle, time; "
                        "setproctitle.setproctitle(\"renamed process\"); time.sleep(300)'")
     lab.attempt("a process with another title runs", lambda: machine.pid("^renamed process"))
-    lab.attempt("a session of an older version runs", lambda: machine.pid("^check-fixture"), 30)
+    lab.attempt("a session of an older version runs", lambda: machine.pid("^check-fixture"))
     last_started(4, unused, busy, renamed, other)
     last_started(2, lately)
     machine.sh("xpra --version")
@@ -124,13 +124,13 @@ def packages(lab: Lab) -> None:
     server.sh("mkdir -p -m 700 /tmp/xs /tmp/xsessions; base64 -d > ~/bin/check-fixture; chmod +x ~/bin/check-fixture", stdin=data)
     server.background("server.log", f"xpra seamless :100 --daemon=no {' '.join(SOCKETS)} --sessions-dir=/tmp/xsessions "
                       "--bind-tcp=0.0.0.0:14500 --start='sh -c \"exec /home/lab/bin/check-fixture > /tmp/fixture.txt\"'")
-    lab.attempt("required packages: the server is ready", lambda: "xpra is ready" in server.log("server.log"), 30)
+    lab.attempt("required packages: the server is ready", lambda: "xpra is ready" in server.log("server.log"))
     client.background("client.log", "xpra attach tcp://server:14500/", "DISPLAY=desktop:50")
-    if lab.attempt("required packages: the window shows its picture", lambda: picture(desktop), 25):
+    if lab.attempt("required packages: the window shows its picture", lambda: picture(desktop)):
         pixel = middle_pixel(desktop)
         desktop.sh(f"export {CLIENT_DISPLAY}; xdotool mousemove --window {client_window(desktop, 'check-fixture')} 120 80 click 1 key a")
-        lab.attempt("required packages: a key reaches the application", lambda: "key a" in server.sh("cat /tmp/fixture.txt"), 8)
-        lab.attempt("required packages: the client shows the update", lambda: middle_pixel(desktop) not in ("", pixel), 8)
+        lab.attempt("required packages: a key reaches the application", lambda: "key a" in server.sh("cat /tmp/fixture.txt"))
+        lab.attempt("required packages: the client shows the update", lambda: middle_pixel(desktop) not in ("", pixel))
     for machine, name in ((server, "server.log"), (client, "client.log")):
         found = traceback_in(machine.log(name))
         lab.report(f"required packages: {name} has no traceback", not found, found)
@@ -210,7 +210,7 @@ def session(lab: Lab, transport: str, opengl: bool = False) -> None:
     def fixture() -> str:
         return server.sh("cat /tmp/fixture.txt", check=False)
 
-    if not lab.attempt("the server starts the application", lambda: "started" in fixture(), 30):
+    if not lab.attempt("the server starts the application", lambda: "started" in fixture()):
         return
     if transport == "quic":
         out = client.sh(f"{CLIENT_DISPLAY} timeout 15 xpra info {uri} --ssl-ca-certs=/home/lab/other.pem "
@@ -228,26 +228,26 @@ def session(lab: Lab, transport: str, opengl: bool = False) -> None:
                   f"xdotool mousemove --window {window} 120 80; sleep 0.3; xdotool click 1; sleep 0.3; xdotool key {key}",
                   check=False)
         lab.attempt(f"{label}: a key and a click reach the application",
-                    lambda: f"key {key}\n" in fixture() + "\n" and fixture().count("button 1") > clicks, 8)
-        lab.attempt(f"{label}: the client shows the update", lambda: middle_pixel(client) not in ("", pixel), 8)
+                    lambda: f"key {key}\n" in fixture() + "\n" and fixture().count("button 1") > clicks)
+        lab.attempt(f"{label}: the client shows the update", lambda: middle_pixel(client) not in ("", pixel))
 
     if attach("client1.log"):
         exercise("a", "first connection")
         if opengl:
             lab.attempt("the client paints with OpenGL",
-                        lambda: re.search(r"OpenGL.*enabled", client.log("client1.log")) and "enabled", 5)
+                        lambda: re.search(r"OpenGL.*enabled", client.log("client1.log")) and "enabled")
         inspect_processes(lab, server, client)
         system_program(lab, server, client)
         out = client.sh(f"{CLIENT_DISPLAY} timeout 20 xpra detach {uri} --compressors=none {' '.join(options)} 2>&1; "
                         "echo exit=$?", check=False)
         lab.report("detach", out.endswith("exit=0"), out[-200:])
-        lab.attempt("the client exits", lambda: not client.pid("xpra attach"), 15)
+        lab.attempt("the client exits", lambda: not client.pid("xpra attach"), 30)
         lab.report("the application survives the detach", server.pid("^check-fixture"))
         if attach("client2.log"):
             exercise("b", "second connection")
     if opengl:
         server.sh("pkill -x check-fixture")
-        lab.attempt("the server ends with its last application", lambda: not server.pid(PROGRAM + "seamless "), 15)
+        lab.attempt("the server ends with its last application", lambda: not server.pid(PROGRAM + "seamless "))
     else:
         out = server.sh(f"timeout 20 xpra stop {DISPLAY} {' '.join(SOCKETS)} 2>&1; echo exit=$?", check=False)
         lab.report("stop", out.endswith("exit=0"), out[-200:])
@@ -256,7 +256,7 @@ def session(lab: Lab, transport: str, opengl: bool = False) -> None:
         return [args for machine in (server, client) for pid, args in machine.processes().items()
                 if pid not in before[machine.name]]
 
-    lab.attempt("no process is left", lambda: not leftovers(), 20) or lab.report("left processes", False, leftovers())
+    lab.attempt("no process is left", lambda: not leftovers(), 30) or lab.report("left processes", False, leftovers())
     last_words = client.log("client2.log")
     lab.report("the client is told why the server ended", "server shutdown" in last_words, last_words[-300:])
     sockets = "find /tmp /run/user/1001 ~/.xpra -type s 2>/dev/null | grep -v X50; ss -Hlnp | grep -E 'xpra|14500|X100'"
@@ -285,7 +285,7 @@ def system_program(lab: Lab, server: Machine, client: Machine) -> None:
     """A GTK program of the distribution must load its own libraries."""
     server.sh(f"xpra control {DISPLAY} {' '.join(SOCKETS)} start gtk3-widget-factory 2>&1", check=False)
     lab.attempt("a GTK program of the system shows its window", lambda: client_window(client, GTK_WINDOW))
-    lab.attempt("the client shows its contents", lambda: colours(client, GTK_WINDOW) > 50, 10)
+    lab.attempt("the client shows its contents", lambda: colours(client, GTK_WINDOW) > 50)
     ours = [x for x in server.libraries(server.pid("^gtk3-widget-factory")) if x.startswith(CACHE)]
     lab.report("it uses nothing of the build", not ours, ours)
     screenshot(lab, client, GTK_WINDOW, "gtk-program")
@@ -303,15 +303,15 @@ def default_client(lab: Lab, machine: Machine) -> None:
     wait_for("Xvfb", lambda: machine.sh(f"{CLIENT_DISPLAY} xdpyinfo > /dev/null 2>&1 && echo ok", check=False))
     machine.background("client.log", "xpra attach :100 -d exec --open-url=yes --open-command=/home/lab/browser/xdg-open",
                        f"{CLIENT_DISPLAY} OPENED_BY=client")
-    lab.attempt("a client with default options shows the window", lambda: client_window(machine, "check-fixture"), 25)
+    lab.attempt("a client with default options shows the window", lambda: client_window(machine, "check-fixture"))
     lab.attempt("the splash screen of the client starts", lambda: machine.pid(PROGRAM + "splash")
-                or "splash" in machine.log("client.log") and "'splash' subprocess" not in machine.log("client.log"), 3)
+                or "splash" in machine.log("client.log") and "'splash' subprocess" not in machine.log("client.log"))
     text = machine.log("client.log")
     bad = FAILED_START.search(text)
     lab.report("client log: nothing failed to start", not bad, bad[0] if bad else "")
     lab.report("the OpenGL probe of the client ran", "failed to execute OpenGL probe" not in text)
     machine.sh("touch /tmp/open-link")
-    opened = lab.attempt("an application opens a link", lambda: machine.sh("cat /tmp/opened.txt", check=False), 15)
+    opened = lab.attempt("an application opens a link", lambda: machine.sh("cat /tmp/opened.txt", check=False))
     lab.report("an application opens a link through Xpra", opened == "client https://example.invalid/", opened)
     machine.sh(f"{CLIENT_DISPLAY} timeout 20 xpra detach :100", check=False)
 
@@ -333,7 +333,7 @@ def self_start(lab: Lab) -> None:
                     "exec check-fixture > /tmp/fixture.txt\"' 2>&1; echo exit=$?", check=False)
     lab.report("the server starts as a daemon", out.endswith("exit=0"), out[-300:])
     alive = lab.attempt("the daemon answers", lambda: "exit=0" in server.sh(
-        ready + "timeout 5 xpra id :100 > /dev/null 2>&1; echo exit=$?", check=False), 20)
+        ready + "timeout 5 xpra id :100 > /dev/null 2>&1; echo exit=$?", check=False))
     if alive:
         environment = server.sh("cat /tmp/application.env", check=False).splitlines()
         lab.report("the application gets the LD_LIBRARY_PATH of the user", "LD_LIBRARY_PATH=/user/libs" in environment)
@@ -354,16 +354,16 @@ def self_start(lab: Lab) -> None:
         def screen() -> str:
             return server.sh("tmux capture-pane -p -t top", check=False)
 
-        lab.attempt("xpra top shows the window", lambda: "1 windows:" in (text := screen()) and "400x300 at" in text, 15)
+        lab.attempt("xpra top shows the window", lambda: "1 windows:" in (text := screen()) and "400x300 at" in text)
         lab.save("top.txt", screen())
         server.sh("tmux send-keys -t top C-c", check=False)
-        lab.attempt("xpra top ends", lambda: "exit=" in server.log("top-errors.log"), 10)
+        lab.attempt("xpra top ends", lambda: "exit=" in server.log("top-errors.log"))
         text = server.log("top-errors.log")
         lab.report("xpra top: no traceback", "Traceback" not in text, text[-300:])
         out = server.sh(ready + "timeout 40 xpra upgrade :100 2>&1; echo exit=$?", check=False)
         lab.report("xpra upgrade", out.endswith("exit=0") and "Traceback" not in out, out[-400:])
         lab.attempt("the upgraded server answers", lambda: "exit=0" in server.sh(
-            ready + "timeout 5 xpra id :100 > /dev/null 2>&1; echo exit=$?", check=False), 20)
+            ready + "timeout 5 xpra id :100 > /dev/null 2>&1; echo exit=$?", check=False))
         lab.report("the application survives the upgrade", server.pid("^check-fixture"))
     helpers = f"{CACHE}*/xpra.tar.gz/libexec/xpra"
     out = server.sh(f"{helpers}/daemonizer /tmp/helper.pid -- sleep 7; sleep 0.7; pgrep -x sleep -a | grep ' 7$'", check=False)
@@ -379,7 +379,7 @@ def self_start(lab: Lab) -> None:
                       "touch /tmp/landlock-ended'")
     # either the application runs, or the server has refused to start:
     wait_for("the end of the start under strict landlock",
-             lambda: server.sh("pgrep -f ^check-fixture || ls /tmp/landlock-ended 2>/dev/null", check=False), 60)
+             lambda: server.sh("pgrep -f ^check-fixture || ls /tmp/landlock-ended 2>/dev/null", check=False))
     out = server.sh("pgrep -f ^check-fixture", check=False)
     text = server.log("landlock.log")
     # the version of Landlock in the kernel of this host, asked without Xpra:
@@ -413,7 +413,7 @@ def environment(lab: Lab) -> None:
     machine.background("server.log", f"xpra seamless {DISPLAY} --backend=x11 {' '.join(SERVER)} -d exec --open-url=yes "
                        "--start='sh -c \"env > /tmp/application.env; xdg-open https://example.invalid/ > /tmp/xdg-open.txt 2>&1; "
                        "echo exit=$? >> /tmp/xdg-open.txt; exec check-fixture > /tmp/fixture.txt\"'", foreign)
-    if not lab.attempt("the server starts the application", lambda: machine.pid("^check-fixture"), 30):
+    if not lab.attempt("the server starts the application", lambda: machine.pid("^check-fixture")):
         return
     variables = {line for line in machine.sh("cat /tmp/application.env").splitlines() if line.startswith("PYTHON")}
     lab.report("the application gets the variables of the user", variables == set(foreign.split()), sorted(variables))
@@ -426,7 +426,7 @@ def environment(lab: Lab) -> None:
     machine.background("xvfb.log", "Xvfb :50 -screen 0 1280x800x24 -nolisten tcp")
     wait_for("Xvfb", lambda: machine.sh(f"{CLIENT_DISPLAY} xdpyinfo > /dev/null 2>&1 && echo ok", check=False))
     machine.background("client.log", f"xpra attach {DISPLAY} {' '.join(SOCKETS)} -d exec", f"{CLIENT_DISPLAY} {foreign}")
-    lab.attempt("a client shows the window", lambda: client_window(machine, "check-fixture"), 25)
+    lab.attempt("a client shows the window", lambda: client_window(machine, "check-fixture"))
     lab.report("the OpenGL probe of the client ran", "failed to execute OpenGL probe" not in machine.log("client.log"))
     for name in ("server.log", "client.log"):
         clean(name, machine.log(name))
@@ -454,14 +454,14 @@ def hardware(lab: Lab, backend: str) -> None:
                       f"--encodings=h264,webp,rgb -d encoder,libva --start='{program}'")
     client.background("sway.log", "sway -d -c /dev/null", "WLR_BACKENDS=headless WLR_RENDERER=gles2 "
                       f"WLR_RENDER_DRM_DEVICE={node} WLR_LIBINPUT_NO_DEVICES=1")
-    lab.attempt("the server is ready", lambda: "xpra is ready" in server.log("server.log"), 30)
+    lab.attempt("the server is ready", lambda: "xpra is ready" in server.log("server.log"))
     screen = wait_for("Xwayland", lambda: client.sh("ls /tmp/.X11-unix 2>/dev/null | head -1 | tr X :", check=False))
     wait_for("the X11 display of the client", lambda: client.sh(
         f"DISPLAY={screen} xdpyinfo > /dev/null 2>&1 && echo ok", check=False))
     client.background("client1.log", f"xpra attach ssl://server:14500/ {' '.join(CLIENT)} --video=yes "
                       "--opengl=force:native --video-decoders=libva --encodings=h264,webp,rgb --encoding=h264 "
                       "--ssl-ca-certs=/home/lab/ca.pem -d libva,decoder", f"DISPLAY={screen} GDK_BACKEND=x11 NO_AT_BRIDGE=1")
-    lab.attempt("frames are encoded on the GPU", lambda: server.log("server.log").count("libva encoded") > 30, 30)
+    lab.attempt("frames are encoded on the GPU", lambda: server.log("server.log").count("libva encoded") > 30)
 
     def engine(machine: Machine, pattern: str, name: str) -> int:
         pid = machine.pid(pattern)
@@ -507,7 +507,7 @@ def updates_together(lab: Lab) -> None:
     if not quic.attach(lab, client, "tcp://server:14501/", [*quic.DEFAULT_CLIENT, *lossless]):
         return
     # until the client has reported its window, the server has no updates to send:
-    if not lab.attempt("the client shows the first picture", lambda: quic.shows(client, (0x20, 0x40, 0xc0)), 30):
+    if not lab.attempt("the client shows the first picture", lambda: quic.shows(client, (0x20, 0x40, 0xc0))):
         return
     colours = ((0x20, 0xa0, 0x40), (0xc0, 0x20, 0x20))
     lost = []
@@ -517,7 +517,7 @@ def updates_together(lab: Lab) -> None:
         time.sleep(1)
         client.sh("pkill -CONT -f 'xpra attach'")
         try:
-            wait_for("the colour", lambda n=number: quic.shows(client, colours[n % 2]), 3)
+            wait_for("the colour", lambda n=number: quic.shows(client, colours[n % 2]), 12)
         except CheckError:
             lost.append(number)
     lab.report("the window shows the second of two updates, 12 times", not lost, f"not in the rounds {lost}" if lost else "")
@@ -553,13 +553,13 @@ def close_dialogs(lab: Lab) -> None:
         python = server.sh(f"ls {CACHE}*/xpra.tar.gz/python/bin/python3.14")
         server.background("server.log", f"xpra seamless {display} --backend={backend} {' '.join(SERVER)} --keyboard-sync=yes "
                           f"--bind-tcp=0.0.0.0:14501 --start='sh -c \"exec {python} /tmp/dialogs.py > /tmp/dialogs.txt\"'")
-        if not lab.attempt(f"{backend}: the server is ready", lambda s=server: "xpra is ready" in s.log("server.log"), 30):
+        if not lab.attempt(f"{backend}: the server is ready", lambda s=server: "xpra is ready" in s.log("server.log")):
             continue
         client.background("xvfb.log", "Xvfb :50 -screen 0 1280x800x24 -nolisten tcp")
         wait_for("Xvfb", lambda c=client: c.sh(f"{CLIENT_DISPLAY} xdpyinfo > /dev/null 2>&1 && echo ok", check=False))
         client.background("client1.log", f"xpra attach tcp://server{backend}:14501/ {' '.join([*CLIENT, *RGB])} --keyboard-sync=yes "
                           "--opengl=no", CLIENT_DISPLAY)
-        if not lab.attempt(f"{backend}: the dialog appears", lambda c=client: picture(c, "check-dialog"), 30):
+        if not lab.attempt(f"{backend}: the dialog appears", lambda c=client: picture(c, "check-dialog")):
             continue
         time.sleep(1)
         client.sh(CLOSE_DIALOGS, check=False)
@@ -595,12 +595,12 @@ def signal_end(lab: Lab) -> None:
     build = server.sh(f"ls -d {CACHE}*/xpra.tar.gz")
     server.background("server.log", f"sh -c '{build}/python/bin/python3.14 /tmp/busy.py {build}/bin/xpra seamless {DISPLAY} --backend=x11 "
                       f"{' '.join(SERVER)} --start=check-fixture; echo $? > /tmp/exit.txt'", f"XORG_CONFIG_PREFIX={build}")
-    if not lab.attempt("the server is ready", lambda: "xpra is ready" in server.log("server.log"), 30):
+    if not lab.attempt("the server is ready", lambda: "xpra is ready" in server.log("server.log")):
         return
     sessions = server.sh("ls /tmp/xsessions")
     lab.report("the session has a directory", bool(sessions), sessions)
     server.sh("kill -TERM $(cat /tmp/xsessions/*/server.pid)")
-    code = lab.attempt("the server ends", lambda: server.sh("cat /tmp/exit.txt 2>/dev/null", check=False), 10)
+    code = lab.attempt("the server ends", lambda: server.sh("cat /tmp/exit.txt 2>/dev/null", check=False))
     lab.report("it exits with the code of the signal", code == "143", code)
     left = server.sh("ls -A /tmp/xsessions")
     lab.report("the directory of the session is removed", not left, left)

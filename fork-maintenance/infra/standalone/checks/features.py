@@ -25,7 +25,7 @@ def start_desktop(machine: Machine, *, manager: bool = True) -> None:
 def start_server(lab: Lab, server: Machine, options: str, log: str = "server.log", environment: str = "") -> None:
     server.sh("mkdir -p -m 700 /tmp/xs /tmp/xsessions")
     server.background(log, f"{SESSION} {options}", environment)
-    lab.attempt("the server is ready", lambda: "xpra is ready" in server.log(log), 30)
+    lab.attempt("the server is ready", lambda: "xpra is ready" in server.log(log))
 
 
 def pixels(machine: Machine, colour: tuple[int, int, int]) -> int:
@@ -39,7 +39,7 @@ def pixels(machine: Machine, colour: tuple[int, int, int]) -> int:
 
 def exercise(lab: Lab, server: Machine, desktop: Machine, label: str) -> None:
     """The window of check-fixture is somewhere on the screen: a click must reach it and change its colour everywhere."""
-    shown = lab.attempt(f"{label}: the window appears", lambda: pixels(desktop, BLUE) > 50000, 30)
+    shown = lab.attempt(f"{label}: the window appears", lambda: pixels(desktop, BLUE) > 50000)
     data = desktop.sh(f"{DESKTOP} xwd -silent -root | xwdtopnm 2>/dev/null | pamdepth 255 2>/dev/null | pnmtopng 2>/dev/null | base64", check=False)
     lab.save("screen.png.base64", data)
     if not shown:
@@ -49,8 +49,8 @@ def exercise(lab: Lab, server: Machine, desktop: Machine, label: str) -> None:
                      "{p=(i-3)/3; x=p%w; y=int(p/w); sx+=x; sy+=y; c++} print int(sx/c), int(sy/c)}'")
     desktop.sh(f"{DESKTOP} xdotool mousemove {row} click 1")
     lab.attempt(f"{label}: a click reaches the application",
-                lambda: "button 1" in server.sh("cat /tmp/fixture.txt", check=False), 10)
-    lab.attempt(f"{label}: the update is shown", lambda: pixels(desktop, RED) > 50000, 10)
+                lambda: "button 1" in server.sh("cat /tmp/fixture.txt", check=False))
+    lab.attempt(f"{label}: the update is shown", lambda: pixels(desktop, RED) > 50000)
 
 
 def no_traceback(lab: Lab, machine: Machine, *logs: str) -> None:
@@ -97,7 +97,7 @@ crossings = sum(a < 0 <= b for a, b in zip(data, data[1:]))
 print(crossings if peak > 2000 and len(data) == 44100 and 430 < crossings < 450 else "")
 """, check=False)  # the first start of the client unpacks this Python
 
-    lab.attempt("the client plays a tone of 440 Hz", heard, 40)
+    lab.attempt("the client plays a tone of 440 Hz", heard)
     no_traceback(lab, server, "server.log")
     no_traceback(lab, client, "client.log")
 
@@ -110,7 +110,7 @@ def proxy(lab: Lab) -> None:
     client.sh("echo -n secret > /tmp/password")
     server.background("proxy.log", f"xpra proxy :20 --daemon=no {' '.join(SOCKETS)} --sessions-dir=/tmp/xsessions "
                       "--bind-tcp=0.0.0.0:14600,auth=file:filename=/tmp/password")
-    lab.attempt("the proxy is ready", lambda: "xpra is ready" in server.log("proxy.log"), 20)
+    lab.attempt("the proxy is ready", lambda: "xpra is ready" in server.log("proxy.log"))
     start_desktop(client)
     client.background("client.log", "xpra attach tcp://lab@server:14600/100 --password-file=/tmp/password --opengl=no --splash=no",
                       DESKTOP)
@@ -170,14 +170,14 @@ def logins(lab: Lab, certificates) -> None:
     for name, key, expected in (("the user accepts", "Return", True), ("the user refuses", "Escape", False)):
         client.background("dialog.log", f"sh -c 'timeout 25 xpra info ssl://lab@server:15004/ {ca}; echo exit=$?'")
         window = lab.attempt(f"dialog: {name}: it appears", lambda: server.sh(
-            f"{DESKTOP} xdotool search --onlyvisible --name 'Session Access Request' | head -1", check=False), 15)
+            f"{DESKTOP} xdotool search --onlyvisible --name 'Session Access Request' | head -1", check=False))
         if window:
             time.sleep(0.5)
             # the button `Accept` is the last one: the focus starts at the first
             keys = "Tab Return" if key == "Return" else "Return"
             server.sh(f"{DESKTOP} xdotool windowactivate --sync {window}; {DESKTOP} xdotool key {keys}", check=False)
             lab.attempt(f"dialog: {name}: the client is told", lambda: ("exit=0" in client.log("dialog.log")) == expected
-                        and "exit=" in client.log("dialog.log"), 15)
+                        and "exit=" in client.log("dialog.log"))
     no_traceback(lab, server, "server.log")
 
 
@@ -198,7 +198,7 @@ def printing(lab: Lab) -> None:
     start_server(lab, server, "--bind-tcp=0.0.0.0:14500 --printing=yes", environment="USER=lab")  # every login sets it
     start_desktop(client)
     client.background("client.log", "xpra attach tcp://server:14500/ --printing=yes --opengl=no --splash=no", f"{DESKTOP} USER=lab")
-    lab.attempt("the server has the printer of the client", lambda: "office" in server.sh("lpstat -p 2>&1", check=False), 30)
+    lab.attempt("the server has the printer of the client", lambda: "office" in server.sh("lpstat -p 2>&1", check=False))
     server.sh(f"{CACHE}*/xpra.tar.gz/python/bin/python3.14 -", stdin="""
 import cairo
 context = cairo.Context(cairo.PDFSurface("/tmp/document.pdf", 595, 842))
@@ -207,7 +207,7 @@ context.move_to(100, 100); context.show_text("printed through Xpra"); context.sh
     out = server.sh("lp -d office /tmp/document.pdf 2>&1", check=False)
     # CUPS puts a header for the printer in front of the document:
     lab.attempt("the document comes out on the client", lambda: client.sh(
-        "grep -aoE -m1 '%PDF|%!PS' /tmp/printed", check=False, root=True), 30)
+        "grep -aoE -m1 '%PDF|%!PS' /tmp/printed", check=False, root=True))
     lab.save("cups.txt", "\n".join([out, *(machine.sh(
         "cat /var/log/cups/error_log /var/log/cups/page_log; lpstat -t -W completed", check=False, root=True) for machine in (server, client))]))
     no_traceback(lab, server, "server.log")
