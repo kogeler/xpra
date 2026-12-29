@@ -327,6 +327,7 @@ COPY x11_clipboard_fixture.py /opt/xpra-fork-maintenance/x11_clipboard_fixture.p
 COPY program_fixture.py /opt/xpra-fork-maintenance/program_fixture.py
 COPY libva_seccomp_probe.py /opt/xpra-fork-maintenance/libva_seccomp_probe.py
 COPY decoder_loss_fixture.py /opt/xpra-fork-maintenance/decoder_loss_fixture.py
+COPY late_codecs_fixture.py /opt/xpra-fork-maintenance/late_codecs_fixture.py
 
 RUN chmod 0644 /opt/xpra-fork-maintenance/package_runtime.py \
     /opt/xpra-fork-maintenance/peer_processes.py \
@@ -342,6 +343,7 @@ RUN chmod 0644 /opt/xpra-fork-maintenance/package_runtime.py \
     && chmod 0644 /opt/xpra-fork-maintenance/program_fixture.py \
     && chmod 0644 /opt/xpra-fork-maintenance/libva_seccomp_probe.py \
     && chmod 0644 /opt/xpra-fork-maintenance/decoder_loss_fixture.py \
+    && chmod 0644 /opt/xpra-fork-maintenance/late_codecs_fixture.py \
     && test -x /usr/local/bin/xpra-xkb-xtest-driver \
     && test -x /usr/local/bin/xpra-virtual-pointer-device
 
