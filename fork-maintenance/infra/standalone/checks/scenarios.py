@@ -552,6 +552,7 @@ SCENARIOS = {
     "quic": lambda lab: session(lab, "quic"),
     "quic-opengl": lambda lab: session(lab, "quic", opengl=True),
     "quic-webtransport": quic.webtransport,
+    "quic-handshake": quic.early_handshake,
     "quic-end": quic.connection_end,
     "quic-idle": quic.idle,
     "quic-slow-link": quic.slow_link,

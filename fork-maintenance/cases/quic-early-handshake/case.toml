@@ -1,0 +1,19 @@
+schema = 3
+slug = "quic-early-handshake"
+kind = "production"
+title = "Notice a QUIC handshake which ends early"
+dependencies = ["quic-connection-end"]
+
+[upstream]
+promotion = "allowed"
+
+[tests]
+list = [
+  "unit.net.quic.protocol_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = []
