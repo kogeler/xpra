@@ -601,12 +601,23 @@ def hand_over_step() -> tuple[str, ...]:
 
 
 def take_step(name: str, pattern: str) -> tuple[str, ...]:
+    results = ".artifacts/fork-maintenance/standalone/results"
+    if "*" in pattern:
+        # each one gets a directory with its name
+        return (
+            f"      - name: {name}",
+            f"        uses: actions/download-artifact@{DOWNLOAD_ACTION_SHA}",
+            "        with:",
+            f"          pattern: {pattern}",
+            f"          path: {results}",
+        )
+    # a single one does not get this directory from the action
     return (
         f"      - name: {name}",
         f"        uses: actions/download-artifact@{DOWNLOAD_ACTION_SHA}",
         "        with:",
-        f"          pattern: {pattern}",
-        "          path: .artifacts/fork-maintenance/standalone/results",
+        f"          name: {pattern}",
+        f"          path: {results}/{pattern}",
     )
 
 
