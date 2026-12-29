@@ -5,6 +5,7 @@
 
 from collections.abc import Sequence
 
+from xpra.keyboard.mask import DEFAULT_MODIFIER_MEANINGS
 from xpra.server.common import is_readonly_source
 from xpra.server.subsystem.keyboard import KeyboardManager
 from xpra.server.source.keyboard import KeyboardConnection
@@ -138,6 +139,17 @@ class WaylandKeyboardManager(KeyboardManager):
             self.device.reapply_modifiers()
         super().fake_key(keycode, press)
         self.server.compositor.flush()
+
+    def forget_keys_pressed(self) -> None:
+        """
+        The window which had the focus is gone, and has taken the keys pressed in it along:
+        the client may have no window left which could tell us that they are released.
+        The modifiers can still be held down for the next window.
+        """
+        self.cancel_key_repeat_timer()
+        self.keys_pressed = {
+            keycode: name for keycode, name in self.keys_pressed.items() if name in DEFAULT_MODIFIER_MEANINGS
+        }
 
     def update_keyboard_modifiers(self, modifiers: Sequence[str], group: int = -1) -> None:
         if group < 0 and self.device:
