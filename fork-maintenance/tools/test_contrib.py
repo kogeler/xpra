@@ -1370,6 +1370,15 @@ class CiLayoutTest(unittest.TestCase):
         self.assertEqual(targets(contrib.release_workflow_semantics()) - downloads,
                          {"ci-standalone-build", "ci-standalone-release"})
 
+    def test_every_received_build_has_its_own_directory(self) -> None:
+        # the action makes a directory for each artifact of a pattern, but not when only one matches
+        self.assertEqual(contrib.take_step("Take all", "release-*")[-2:], (
+            "          pattern: release-*",
+            "          path: .artifacts/fork-maintenance/standalone/results"))
+        self.assertEqual(contrib.take_step("Take one", "release-debian-13-arm64")[-2:], (
+            "          name: release-debian-13-arm64",
+            "          path: .artifacts/fork-maintenance/standalone/results/release-debian-13-arm64"))
+
     def test_rejects_release_logic_outside_the_make_target(self) -> None:
         workflow = self.repo / contrib.RELEASE_WORKFLOW
         workflow.write_text(
