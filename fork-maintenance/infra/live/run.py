@@ -343,6 +343,7 @@ HARNESS_INPUTS = (
     INFRA_ROOT / "persistent_fixture.py",
     INFRA_ROOT / "xpra-live-user-manager.service",
     INFRA_ROOT / "decoder_loss_fixture.py",
+    INFRA_ROOT / "late_codecs_fixture.py",
     INFRA_ROOT / "decoder_recovery.py",
     INFRA_ROOT / "clipboard_fixture_common.py",
     INFRA_ROOT / "empty_damage_fixture.c",
@@ -399,6 +400,7 @@ BUILD_CONTEXT_INPUTS = (
     INFRA_ROOT / "persistent_fixture.py",
     INFRA_ROOT / "xpra-live-user-manager.service",
     INFRA_ROOT / "decoder_loss_fixture.py",
+    INFRA_ROOT / "late_codecs_fixture.py",
     INFRA_ROOT / "clipboard_fixture_common.py",
     INFRA_ROOT / "empty_damage_fixture.c",
     INFRA_ROOT / "interaction_fixture.py",
@@ -16369,6 +16371,9 @@ def run_scenario(
         ]
         if decoder_loss:
             client_command[:1] = [XPRA_PYTHON, "/opt/xpra-fork-maintenance/decoder_loss_fixture.py"]
+        if scenario.name == "program-attach":
+            # its first window exists before its codecs are loaded, like on a slow or busy computer:
+            client_command[:1] = [XPRA_PYTHON, "/opt/xpra-fork-maintenance/late_codecs_fixture.py"]
         if ssh_transport:
             client_command.extend(ssh_transport["options"])
         if args.application == "clipboard":
@@ -16382,9 +16387,6 @@ def run_scenario(
         client_environment = [f"DISPLAY={CLIENT_DISPLAY}", *XPRA_DIAGNOSTICS]
         if scenario.disable_alpha:
             client_environment.append("XPRA_ALPHA=0")
-        if scenario.name == "program-attach":
-            # a client which needs seconds to load its codecs, like one on a slow or busy computer:
-            client_environment.append("XPRA_CODEC_FULL_SELFTEST=1")
         if args.encoding == "h264":
             client_environment.extend(
                 [

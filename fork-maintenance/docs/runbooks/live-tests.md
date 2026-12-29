@@ -634,9 +634,10 @@ its own, which has no compositor. Unlike the other servers of the lab, this one
 does not save its updates (`XPRA_SCREEN_UPDATES_DIRECTORY`): two clients would
 write to the same file names, and the later one would lose the update. `attach` is
 the same server with a client which loads every video decoder of a default
-installation. That client also runs with `XPRA_CODEC_FULL_SELFTEST=1`, an
-option of the product: its codecs then take seconds to load, like on a slow or
-busy computer, and the window is always there first. The check
+installation. `late_codecs_fixture.py` starts that client: it loads its video codecs
+only when its first window is complete, as it happens on a slow or
+busy computer. The full self test of the codecs is no way to get this order: it took more than
+the 30 seconds which the client waits for its codecs on a hosted runner. The check
 `window_before_codecs` requires that order, because the scenario proves nothing
 without it. A picture is captured until it matches,
 within the ordinary deadline of a wait; it is never compared with a tolerance.

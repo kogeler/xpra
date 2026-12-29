@@ -146,15 +146,6 @@ EXPLAINED = (
         "the client has reported the decoder which the fixture took away",
     ),
     Explained(
-        r"Error: vpx_codec_decode: (Corrupt frame detected|Bitstream not supported by this decoder)",
-        r"program-attach/client\.stdout",
-        "the scenario enables the full self test of the codecs, which feeds them garbage",
-    ),
-    Explained(
-        r"Warning: delayed region timeout", r"program-attach/server\.stderr",
-        "the self test keeps the client from acknowledging any frame, sometimes for longer than the server waits",
-    ),
-    Explained(
         r"<frozen importlib\._bootstrap>:\d+: RuntimeWarning: Your system is avx2 capable but pygame",
         r"program-(fullscreen|gpu)/server\.stderr",
         "the game's own output, about the pygame build of the distribution",

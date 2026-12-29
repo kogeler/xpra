@@ -13,6 +13,7 @@
 !persistent_fixture.py
 !xpra-live-user-manager.service
 !decoder_loss_fixture.py
+!late_codecs_fixture.py
 !decoder_recovery.py
 !clipboard_fixture_common.py
 !container_payload.py

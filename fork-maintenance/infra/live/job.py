@@ -76,6 +76,7 @@ HARNESS_INPUTS = (
     INFRA_ROOT / "persistent_fixture.py",
     INFRA_ROOT / "xpra-live-user-manager.service",
     INFRA_ROOT / "decoder_loss_fixture.py",
+    INFRA_ROOT / "late_codecs_fixture.py",
     INFRA_ROOT / "decoder_recovery.py",
     INFRA_ROOT / "clipboard_fixture_common.py",
     INFRA_ROOT / "empty_damage_fixture.c",

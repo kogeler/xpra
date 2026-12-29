@@ -137,9 +137,9 @@ playing. The scenario requires that the window was created before the codecs
 were loaded, and that the client received video. One h264 frame is enough for
 that check (`video_used`): it does not show that the window stays with video,
 so the gate would not notice the known limit above. The client in that gate has
-no GPU, so it would normally win the race: `XPRA_CODEC_FULL_SELFTEST=1` makes
-it load its codecs slowly. This delays the colour converter, after the picture
-decoders are loaded, so the gate does not test their order.
+no GPU, so it would normally win the race: `late_codecs_fixture.py` lets it load
+its converters and video decoders only when its first window is complete. The picture
+decoders are loaded before that, so the gate does not test their order.
 
 ## Invariants not to simplify
 
