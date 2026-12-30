@@ -1036,7 +1036,8 @@ cleanup does. Any other signal outcome fails these orders.
 The abort control sends SIGABRT to the exact, still unreaped Xpra child at
 lease end. It must record `signal 6` / status 134, leave the session directory
 and socket in place, and produce one fault-handler report containing the real
-server's Python stacks and native libc frames. This proves on the actual
+server's Python stacks and the native frames of the code which the signal has
+interrupted, wherever that was. This proves on the actual
 hardened packaged server that an abort is detected and inspectable. Only that
 scenario's `server.stderr` may contain that exact report; any other fatal
 error, memory-corruption message or helper diagnostic still fails, and its

@@ -339,16 +339,28 @@ def evidence_checks(evidence: dict, *, application: dict, server_pid: int) -> di
     }
 
 
+NATIVE_FRAME = re.compile(r'(?m)^  Binary file "(.+)", at \w*\+0x[0-9a-f]+ \[0x[0-9a-f]+\]$')
+# A signal handler returns through libc on x86_64, and through a page of the kernel on aarch64.
+SIGNAL_RETURN = ("libc.so.6", "linux-vdso.so.1")
+
+
 def abort_diagnostic_valid(stderr: bytes) -> bool:
-    """CPython's fault handler must expose the real server's native stack."""
+    """
+    CPython's fault handler must expose the real server's native stack: the frames of the code
+    which the signal has interrupted. Which code that is depends on the moment. An idle server
+    waits in libc, a busy one runs Python and may have no frame of libc at all.
+    """
     text = stderr.decode("utf-8", errors="replace")
     marker = text.find("Fatal Python error: Aborted")
     if marker < 0 or text.count("Fatal Python error:") != 1:
         return False
     tail = text[marker:]
     stack = tail.find("Current thread's C stack trace (most recent call first):")
-    return bool(stack > 0 and re.search(r'(?m)^  Binary file "[^"]*libc\.so\.6"', tail[stack:])
-                and "xpra/server/" in tail[:stack])
+    if stack <= 0 or "xpra/server/" not in tail[:stack]:
+        return False
+    # the first frames are those of the fault handler itself:
+    frames = [name.endswith(SIGNAL_RETURN) for name in NATIVE_FRAME.findall(tail[stack:])]
+    return True in frames[:-1]
 
 
 def unexpected_failures(scenario: str, filename: str, payload: bytes, failures) -> tuple[str, ...]:
