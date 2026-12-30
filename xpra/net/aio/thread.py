@@ -6,7 +6,7 @@
 import time
 import asyncio
 from typing import Any
-from threading import Lock
+from threading import Lock, current_thread
 from collections.abc import Awaitable, Callable
 
 from queue import SimpleQueue
@@ -123,6 +123,9 @@ class ThreadedAsyncioLoop:
         if not loop or loop.is_closed():
             return
         loop.call_soon_threadsafe(loop.stop)
+        if current_thread() is not self.thread:
+            # the process may be about to exit, and the last calls still have packets to send:
+            self.thread.join(1)
 
     def sync(self, async_fn: Callable[..., Awaitable[Any]], *args) -> Any:
         response: SimpleQueue[Any] = SimpleQueue()

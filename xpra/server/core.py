@@ -378,7 +378,6 @@ class ServerCore(GLibServer):
         network.cleanup_all_protocols()
         self.do_cleanup()
         network.cleanup_sockets()
-        stop_asyncio_loop()
         netlog("cleanup() done for server core")
 
     def do_cleanup(self) -> None:
@@ -390,6 +389,7 @@ class ServerCore(GLibServer):
         network = self.network
         network.cleanup_all_protocols(force=True)
         network._potential_protocols = []
+        stop_asyncio_loop()
         from xpra.util.child_reaper import reaper_cleanup
         reaper_cleanup()
 

@@ -10,6 +10,7 @@ import socket
 import sys
 import unittest
 from collections import deque
+from functools import partial
 from pathlib import Path
 from queue import Queue
 from subprocess import run
@@ -22,6 +23,7 @@ from unittest.mock import Mock, patch
 from xpra.config import InitExit
 from xpra.exit_codes import ExitCode
 from xpra.net import compression, packet_encoding
+from xpra.net.aio.thread import ThreadedAsyncioLoop
 from xpra.net.bytestreams import SocketConnection
 from xpra.net.common import Packet
 from xpra.net.constants import ConnectionMessage
@@ -29,7 +31,9 @@ from xpra.net.crypto import EncryptionOptions
 from xpra.net.packet_encoding import pack_one_packet
 from xpra.net.packet_type import CONNECTION_CLOSE, GIBBERISH, HELLO, INVALID, SSL_UPGRADE
 from xpra.net.protocol.socket_handler import SocketProtocol, INITIAL_DECOMPRESSED_SIZE
+from xpra.net.socket_util import SocketListener
 from xpra.server.auth import AuthenticationManager
+from xpra.server.core import ServerCore
 from xpra.server.network_util import init_connection_state
 from xpra.server.subsystem.network import NetworkServer
 from unit.test_util import silence_error
@@ -556,6 +560,37 @@ class NetworkServerTest(unittest.TestCase):
                 release.set()
                 wait_for(lambda: server._connecting == 0)
             self.assertEqual(server._connecting, 0)
+
+    def test_quic_connections_outlive_the_cleanup(self):
+        # the main loop has to run before they can queue their disconnect packet,
+        # which needs the socket of their listener and the asyncio loop:
+        server = ServerCore()
+        network = server.network
+        closed = []
+        network.sockets = [
+            SocketListener(socktype, None, socktype, {}, lambda socktype=socktype: closed.append(socktype), Mock())
+            for socktype in ("socket", "quic", "tcp")
+        ]
+        with patch("xpra.server.core.sleep"), patch("xpra.util.child_reaper.reaper_cleanup"), \
+                patch("xpra.server.core.stop_asyncio_loop", lambda: closed.append("asyncio")):
+            server.cleanup()
+            self.assertEqual(closed, ["socket", "tcp"])
+            server.late_cleanup()
+        self.assertEqual(closed, ["socket", "tcp", "quic", "asyncio"])
+
+    def test_the_last_calls_are_made_before_the_exit(self):
+        # ie: closing the QUIC listener, which tells the clients that their connection has ended
+        loop = ThreadedAsyncioLoop()
+        done = []
+        loop.call(partial(sleep, 0.2))
+        loop.call(partial(done.append, "closed"))
+        loop.stop()
+        self.assertEqual(done, ["closed"])
+        # must not wait for itself:
+        loop = ThreadedAsyncioLoop()
+        loop.call(loop.stop)
+        loop.thread.join(5)
+        self.assertFalse(loop.thread.is_alive())
 
     def test_xdg_open_uses_the_server_command(self):
         opts = SimpleNamespace(uid=os.getuid(), gid=os.getgid(), bind=(), socket_dirs=(), mmap_group="",
