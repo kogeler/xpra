@@ -279,6 +279,52 @@ class CompositorTest(CompositorTestCase):
         self.assertIn(t.xdg_surface, [event[0] for event in client.events])
         self.assertNotIn(decoration, [event[0] for event in client.events])
 
+    def test_decorations(self):
+        # we only draw the frame of the windows which don't draw their own
+        CLIENT_SIDE, SERVER_SIDE = 1, 2
+        client = self.client()
+
+        def told(decoration: int) -> list[int]:
+            modes = [struct.unpack("=I", data)[0] for obj, _opcode, data in client.events if obj == decoration]
+            client.events = [event for event in client.events if event[0] != decoration]
+            return modes
+
+        def follow(t: AdHocStruct) -> None:
+            client.flush()
+            client.ack_configure(t.xdg_surface)
+            client.commit(t.surface)
+            client.flush()
+
+        for requested, mode in {CLIENT_SIDE: CLIENT_SIDE, SERVER_SIDE: SERVER_SIDE, None: SERVER_SIDE}.items():
+            with self.subTest(requested=requested):
+                t = client.toplevel()
+                decoration = client.request(client.globals["zxdg_decoration_manager_v1"], 1, "nu", t.toplevel)
+                if requested:
+                    client.request(decoration, 1, "u", requested)
+                client.map(t)
+                self.assertEqual(told(decoration), [mode])
+                surface = self.surfaces[-1]
+                self.assertEqual(surface.has_server_decorations(), mode == SERVER_SIDE)
+                # applications can change their mind:
+                for opcode, args, new_mode in ((1, ("u", 3 - mode), 3 - mode), (1, ("u", CLIENT_SIDE), CLIENT_SIDE), (2, (), SERVER_SIDE)):
+                    client.request(decoration, opcode, *args)
+                    follow(t)
+                    self.assertEqual(told(decoration), [new_mode] if new_mode != mode else [])
+                    self.assertEqual(surface.has_server_decorations(), new_mode == SERVER_SIDE)
+                    mode = new_mode
+                # each request is only answered once:
+                client.events.clear()
+                client.commit(t.surface)
+                client.flush()
+                self.assertNotIn(t.xdg_surface, [event[0] for event in client.events])
+                client.request(decoration, 0)
+                client.commit(t.surface)
+                client.flush()
+                self.assertFalse(surface.has_server_decorations())
+        # without the protocol:
+        client.map(client.toplevel())
+        self.assertFalse(self.surfaces[-1].has_server_decorations())
+
     def test_flush_does_not_destroy_the_client_being_dispatched(self):
         # flushing a connection which is broken destroys the client,
         # which is not safe whilst processing one of its requests

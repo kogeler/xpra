@@ -67,7 +67,6 @@ class WaylandWindowServer(WindowServer):
     def connect_compositor(self, compositor) -> None:
         compositor.connect("new-surface", self.new_surface)
         compositor.connect("new-popup", self.new_popup)
-        compositor.connect("ssd", self.ssd)
         compositor.connect("activate-request", self.activate_request)
 
     def get_surface(self, wid: int):
@@ -183,10 +182,6 @@ class WaylandWindowServer(WindowServer):
         if toplevel_ptr := surface.toplevel_ptr:
             self.toplevel_wid[toplevel_ptr] = surface.wid
 
-    def ssd(self, toplevel_ptr: int, ssd: bool) -> None:
-        wid = self.toplevel_wid.get(toplevel_ptr, 0)
-        log.info("ssd(%#x)=%s (wid=%i)", toplevel_ptr, ssd, wid)
-
     def activate_request(self, surface_ptr: int, token: str) -> None:
         focuslog("activate-request(%#x, %r)", surface_ptr, token)
         from xpra.wayland.server.wayland_surface import surfaces
@@ -232,7 +227,8 @@ class WaylandWindowServer(WindowServer):
         window._updateprop("iconic", False)
         window._updateprop("title", title)
         window._updateprop("app-id", app_id)
-        self.update_size(window, size)
+        # the size is updated by the `commit` which follows, once it has read the state of the surface:
+        # this is what sends a new window to the clients
 
     def title(self, wid: int, title: str) -> None:
         if window := self.get_window(wid):
@@ -295,6 +291,7 @@ class WaylandWindowServer(WindowServer):
         self.track_toplevel(surface)
         self.update_colourspace(window, surface)
         self.update_content_types(window, surface)
+        self.update_decorations(window, surface)
         self.update_frame_scaled(window, surface)
         self.update_size(window, size)
         self.update_opaque_region(window, surface)
@@ -473,6 +470,12 @@ class WaylandWindowServer(WindowServer):
         # wp_content_type_v1 state is double-buffered and changes on commit.
         if surface:
             window._updateprop("content-types", surface.get_content_types())
+
+    @staticmethod
+    def update_decorations(window, surface) -> None:
+        # `xdg-decoration`: applications can change their mind, or give up on it
+        if surface:
+            window._updateprop("decorations", surface.has_server_decorations())
 
     @staticmethod
     def update_opaque_region(window, surface) -> None:
