@@ -1,0 +1,23 @@
+schema = 3
+slug = "wayland-window-close"
+kind = "production"
+title = "Ask a Wayland application to close its window"
+dependencies = []
+
+[upstream]
+promotion = "allowed"
+
+[tests]
+list = [
+  "unit.wayland.compositor_test",
+  "unit.wayland.window_test",
+  "wayland",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-wayland-programs",
+]

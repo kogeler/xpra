@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from PIL import Image
+
 LIVE_DIRECTORY = Path(__file__).resolve().parent
 sys.path.insert(0, str(LIVE_DIRECTORY))
 sys.path.insert(0, str(LIVE_DIRECTORY.parents[1] / "tools"))
@@ -260,6 +262,88 @@ class ProgramVerdictTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             programs.evaluate("program-layouts", self.root, WID)
 
+    def frames(self) -> tuple[list[dict], dict]:
+        """What a run records in which everything is right: each event 10ns after the previous one."""
+        events: list[dict] = [{"event": "ready", "mode": "frames"}]
+        events += [{"event": "drawn", "window": name, "size": [320, 240]} for name in fixture.FRAME_WINDOWS]
+        events.append({"event": "mode", "window": "undecided", "mode": "server"})
+
+        def look(height: int, extents: tuple = (0, 0, 0, 0), **changed: bool) -> dict:
+            windows = {}
+            for name, framed in {**programs.FRAMED, **changed}.items():
+                own = 287 if name == "gtk" else 240
+                windows[name] = {"extents": list(extents) if framed else [0] * 4, "size": [320, own + (height if framed else 0)]}
+            return {"observed_ns": 100 + 10 * len(events) - 5, "windows": windows}
+        # the title bar which the client draws is a part of its window:
+        observed = {"first": look(37), "steps": [], "closes": []}
+        for key, mode, framed in programs.FRAME_STEPS:
+            events.append({"event": "mode", "window": "undecided", "mode": mode})
+            observed["steps"].append({"key": key, **look(37, undecided=framed)})
+        events += [{"event": "button", "window": "server", "position": list(position)} for position in programs.FRAME_CLICKS]
+        # the one of the window manager is not:
+        observed["second"] = look(0, (1, 1, 20, 1), undecided=False)
+        for client, name, count in programs.FRAME_CLOSES:
+            if count:
+                events.append({"event": "close", "window": name, "count": count})
+            observed["closes"].append({"client": client, "window": name, "observed_ns": 100 + 10 * len(events) - 5,
+                                       "shown": name == "client" or not count})
+        events.append({"event": "exit"})
+        return events, observed
+
+    def test_frames(self) -> None:
+        self.write("server.stderr", SURFACE % (320, 287))
+
+        def window(name: str, x: int = 5, y: int = 50) -> None:
+            image = Image.new("RGB", (330, 295), (230, 230, 230))
+            image.paste(programs.frame_picture(name, (320, 240)), (x, y))
+            self.picture("server", image)
+        window("server")
+
+        def failed(change=lambda _events, _observed: None) -> set[str]:
+            events, observed = self.frames()
+            change(events, observed)
+            self.events(*({**event, "monotonic_ns": 100 + 10 * index} for index, event in enumerate(events)))
+            self.write(programs.FRAMES_ARTIFACT, json.dumps(observed))
+            return self.failed("program-frames")
+        self.assertEqual(failed(), set())
+        # nobody draws a frame, or the client draws one around the window which has its own:
+        no_frame = {"extents": [0, 0, 0, 0], "size": [320, 240]}
+        for client, check in (("first", "frames_as_negotiated"), ("second", "later_client_shows_the_frames")):
+            with self.subTest(client=client):
+                self.assertEqual(failed(lambda _events, seen, client=client: seen[client]["windows"].update(late=no_frame)), {check})
+                self.assertEqual(failed(lambda _events, seen, client=client: seen[client]["windows"]["gtk"].update(
+                    extents=[1, 1, 21, 5])), {check})
+                self.assertEqual(failed(lambda _events, seen, client=client: seen[client]["windows"].pop("server")), {check})
+        # the border of a window without a title bar is not a frame:
+        self.assertEqual(failed(lambda _events, seen: seen["steps"][1]["windows"]["undecided"].update(no_frame, extents=[1, 1, 1, 1])),
+                         {"frame_follows_each_change"})
+        # the frame is there, but the program was told to draw it:
+        told = next(i for i, event in enumerate(self.frames()[0]) if event.get("mode") == "client") + 1
+        self.assertEqual(failed(lambda events, _seen: events[told].update(mode="client")), {"frame_follows_each_change"})
+        # the frame moves the pointer by its own height:
+        click = next(i for i, event in enumerate(self.frames()[0]) if event["event"] == "button")
+        self.assertEqual(failed(lambda events, _seen: events[click].update(position=[20, 9])), {"clicks_arrive_in_place"})
+        # another picture, one which is cut off, and one without a title bar above it:
+        for wrong in (("late", ), ("server", 5, 56), ("server", 5, 5)):
+            with self.subTest(wrong=wrong):
+                window(*wrong)
+                self.assertEqual(failed(), {"framed_picture_exact"})
+        window("server")
+
+        def no_requests(events: list, seen: dict) -> None:
+            for event in events:
+                if event["event"] == "close":
+                    event["event"] = "ignored"
+            for close in seen["closes"]:
+                close["shown"] = True
+        self.assertEqual(failed(no_requests), {"close_requests_arrive"})
+        self.assertEqual(failed(lambda _events, seen: seen["closes"][1].update(shown=False)), {"refused_window_stays"})
+        last = len(self.frames()[0]) - 2
+        self.assertEqual(failed(lambda events, _seen: events[last - 1].update(window="late")),
+                         {"readonly_client_closes_nothing", "close_requests_arrive"})
+        with self.assertRaises(ValueError):
+            failed(lambda _events, seen: seen["steps"].pop())
+
     def test_invalid_events_are_not_evidence(self) -> None:
         for raw in (b"", b"{}\n", b'{"schema": 1, "seq": 0, "monotonic_ns": 1, "event": "ready"}'):
             self.write(programs.EVENTS_ARTIFACT, raw)
@@ -279,11 +363,11 @@ class ProgramVerdictTest(unittest.TestCase):
             self.assertEqual((patterns, pid_file), ((fixture.TITLE.lower(), ), fixture.PID_ARTIFACT.name))
         for artifact in (fixture.PID_ARTIFACT.name, programs.EVENTS_ARTIFACT):
             self.assertTrue(any(pattern.fullmatch(artifact) for pattern in live_run.SERVER_ARTIFACT_PATTERNS))
-        for step in ("0", "final", "lines"):
+        for step in ("0", "final", "lines", "server"):
             self.assertTrue(any(pattern.fullmatch(f"{programs.capture_name(step)}.xwd")
                                 for pattern in live_run.CLIENT_ARTIFACT_PATTERNS))
         # two clients would write the same files, and the second one would lose the update:
-        self.assertEqual([name for name in programs.SCENARIOS if not programs.saves_updates(name)], ["program-layouts"])
+        self.assertEqual([name for name in programs.SCENARIOS if not programs.saves_updates(name)], ["program-layouts", "program-frames"])
         self.assertTrue(programs.saves_updates("default-alpha"))
         for suffix in ("stdout", "stderr", "pid", "exit"):
             self.assertTrue(any(pattern.fullmatch(f"{programs.SECOND_CLIENT}.{suffix}")

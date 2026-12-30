@@ -45,7 +45,7 @@ class Explained:
 
 GUI_CLIENT = r".*/client(\.churn-\d+|\.second)?\.stdout"
 # these clients use the second display of the lab, which has no compositor
-SECOND_DISPLAY = r"(ssh-detach-churn-\d+/client\.churn-\d+|program-layouts/client\.second)\.stdout"
+SECOND_DISPLAY = r"(ssh-detach-churn-\d+/client\.churn-\d+|program-(layouts|frames)/client\.second)\.stdout"
 # only the processes which podman starts keep the group of the render node, the user manager does not
 USER_SERVICE = r"ssh-detach-persistent-\d+/server\.stderr"
 NO_GPU = r"ssh-group-[a-z-]+-\d+/server\.stderr"

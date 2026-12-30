@@ -1,0 +1,23 @@
+schema = 3
+slug = "wayland-window-frame"
+kind = "production"
+title = "Draw the frame of the Wayland windows which rely on it"
+dependencies = []
+
+[upstream]
+promotion = "allowed"
+
+[tests]
+list = [
+  "unit.wayland.compositor_test",
+  "unit.wayland.window_test",
+  "wayland",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-wayland-programs",
+]

@@ -103,6 +103,8 @@ client:
     - "--compressors=none"
     - "--reconnect=no"
     - "--bandwidth-detection=no"
+    # The window manager draws the frames, so a window of the client holds nothing but its picture.
+    - "--headerbar=no"
   diagnostics:
     - "-d"
     - "draw,paint,cairo,window,gtk,alpha,libva,keyboard,pointer,seccomp"
@@ -143,6 +145,9 @@ client:
       - "--encodings=h264,webp,rgb"
     shared:
       - "--sharing=yes"
+      # The default: the client draws the title bars itself. It leaves them to the window manager when the size of the
+      # windows is fixed, which the server does once a second client is there.
+      - "--headerbar=auto"
       - "--opengl=no"
       - "--video-decoders=none"
       - "--csc-modules=none"

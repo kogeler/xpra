@@ -24,7 +24,8 @@ INTERVALS_ARTIFACT = "program-intervals.json"
 PICTURES_ARTIFACT = "program-pictures.json"
 STATES_ARTIFACT = "program-states.json"
 TYPED_ARTIFACT = "program-typed.json"
-# the logs of the second client of `typing`:
+FRAMES_ARTIFACT = "program-frames.json"
+# the logs of the second client of `typing` and `frames`:
 SECOND_CLIENT = "client.second"
 MAX_EVENTS_BYTES = 256 * 1024
 MIN_SHOWN_DRAWS = 10
@@ -75,6 +76,24 @@ TYPING_STEPS = (
     ("first", "ru", 24, "й"),
     ("first", "us", 24, "q"),
 )
+# who draws the frame of the windows of `frames`, and what a user sees: the window which GTK decorates
+# itself has no frame of the client. The keys change the mind of the program about its window `undecided`:
+# the mode which it has to be told then, and whether the client draws the frame.
+FRAMED = {"gtk": False, "undecided": True, "server": True, "client": False, "late": True}
+FRAME_STEPS = (
+    ("c", "client", False),
+    ("s", "server", True),
+    ("c", "client", False),
+    ("n", "server", True),
+    ("d", "", False),
+)
+# a title bar is higher than any border:
+MIN_TITLE_BAR = 10
+# where the user clicks into the window `server`, relative to its picture, not to its title bar:
+FRAME_CLICKS = ((20, 30), (250, 200))
+# whose window the user closes, and how often the program is asked then: the first two are refused.
+# The second client is not allowed to close anything.
+FRAME_CLOSES = (("first", "client", 1), ("first", "client", 2), ("first", "server", 1), ("second", "late", 0), ("first", "late", 1))
 THIN_LINES = 10
 GAME_UPDATES = 2
 CLIENT_DRAW_RE = re.compile(rb"process_draw: .* for window +(?P<wid>[0-9]+), ")
@@ -119,6 +138,10 @@ SCENARIOS = {
     )),
     "program-layouts": ProgramScenario("typing", (
         *COMMON_CHECKS, "typed_alone", "second_client_typed", "first_client_still_types",
+    )),
+    "program-frames": ProgramScenario("frames", (
+        *COMMON_CHECKS, "frames_as_negotiated", "frame_follows_each_change", "framed_picture_exact", "clicks_arrive_in_place",
+        "later_client_shows_the_frames", "close_requests_arrive", "refused_window_stays", "readonly_client_closes_nothing",
     )),
 }
 # on a computer without a GPU the program draws into ordinary memory, and everything else stays the same:
@@ -255,6 +278,59 @@ def typed_text(events: list[dict[str, Any]], observed_ns: int) -> str:
     return texts[-1] if texts else ""
 
 
+def frame_picture(name: str, size: tuple[int, int]) -> Image.Image:
+    """The picture which `frames` draws into this window."""
+    image = Image.new("RGB", size, (255, 255, 255))
+
+    def paint(colour, x: int, y: int, w: int, h: int) -> None:
+        image.paste(colour, (x, y, x + w, y + h))
+    fixture.noise(paint, fixture.FRAME_WINDOWS.index(name), *size)
+    return image
+
+
+def picture_offset(expected: Image.Image, capture: Path) -> tuple[int, int] | None:
+    """Where this picture is in a window, which can also hold the title bar and the borders which the client draws."""
+    with Image.open(capture) as image:
+        observed = image.convert("RGB")
+    width, height = expected.size
+    for y in range(observed.height - height + 1):
+        for x in range(observed.width - width + 1):
+            # most positions already differ in their first row:
+            if all(observed.crop((x, y, x + width, y + rows)).tobytes() == expected.crop((0, 0, width, rows)).tobytes()
+                   for rows in (1, height)):
+                return x, y
+    return None
+
+
+def title_bar_height(window: dict[str, Any], picture_height: int) -> int:
+    """The frame of the window manager above this window, or the title bar which the client draws inside of it."""
+    return max(window["extents"][2], window["size"][1] - picture_height)
+
+
+def frames_shown(windows: dict[str, dict[str, Any]], heights: dict[str, int]) -> dict[str, bool]:
+    """Which of these windows of a client have a title bar."""
+    return {name: title_bar_height(window, heights[name]) >= MIN_TITLE_BAR for name, window in windows.items()}
+
+
+def told_mode(events: list[dict[str, Any]], observed_ns: int) -> str:
+    """Who has to draw the frame of `undecided`, as far as the program knew at that time."""
+    modes = [event["mode"] for event in events
+             if event["event"] == "mode" and event["window"] == "undecided" and event["monotonic_ns"] <= observed_ns]
+    return modes[-1] if modes else ""
+
+
+def picture_heights(events: list[dict[str, Any]], observed_ns: int, gtk: int) -> dict[str, int]:
+    """The height of the picture in every window at that time; GTK draws the title bar of its own one."""
+    drawn = {event["window"]: event["size"][1] for event in events
+             if event["event"] == "drawn" and event["monotonic_ns"] <= observed_ns}
+    return {"gtk": gtk, **drawn}
+
+
+def close_requests(events: list[dict[str, Any]], name: str, observed_ns: int) -> int:
+    return sum(event["event"] == "close" and event["window"] == name and event["monotonic_ns"] <= observed_ns
+               for event in events)
+
+
 def capture_name(step: str) -> str:
     return f"program-{step}"
 
@@ -378,6 +454,47 @@ def evaluate(name: str, directory: Path, wid: int, *, gpu: bool = True) -> dict[
             "typed_alone": right[0] == ("first", True),
             "second_client_typed": all(passed for client, passed in right if client == "second"),
             "first_client_still_types": all(passed for client, passed in right[1:] if client == "first"),
+        })
+    elif scenario.program == "frames":
+        observed = json.loads((directory / FRAMES_ARTIFACT).read_text(encoding="utf-8"))
+        if ([step["key"] for step in observed["steps"]] != [key for key, _mode, _framed in FRAME_STEPS]
+                or [(close["client"], close["window"]) for close in observed["closes"]]
+                != [(client, name) for client, name, _count in FRAME_CLOSES]):
+            raise ValueError("the steps of the window frames are incomplete")
+        size = surface_size(server_log, wid)
+
+        def framed_windows(seen: dict[str, Any]) -> dict[str, bool]:
+            return frames_shown(seen["windows"], picture_heights(events, seen["observed_ns"], size[1] if size else 0))
+        evidence["first_client"] = framed_windows(observed["first"])
+        evidence["second_client"] = framed_windows(observed["second"])
+        evidence["steps"] = [
+            {"key": key, "expected": [mode, framed],
+             "observed": [told_mode(events, step["observed_ns"]), framed_windows(step).get("undecided")]}
+            for (key, mode, framed), step in zip(FRAME_STEPS, observed["steps"])
+        ]
+        drawn = [event for event in events if event["event"] == "drawn" and event["window"] == "server"]
+        offset = picture_offset(frame_picture("server", tuple(drawn[-1]["size"])), picture("server")) if drawn else None
+        evidence["picture_offset"] = offset
+        evidence["clicks"] = [[event["window"], event["position"]] for event in events if event["event"] == "button"]
+        evidence["closes"] = [
+            {"client": client, "window": name, "expected": count,
+             "requests": close_requests(events, name, close["observed_ns"]), "shown": close["shown"]}
+            for (client, name, count), close in zip(FRAME_CLOSES, observed["closes"])
+        ]
+        by_user = [close for close in evidence["closes"] if close["client"] == "first"]
+        checks.update({
+            "frames_as_negotiated": evidence["first_client"] == FRAMED,
+            "frame_follows_each_change": all(step["observed"] == step["expected"] for step in evidence["steps"]),
+            # below the title bar which this client draws:
+            "framed_picture_exact": offset is not None and offset[1] >= MIN_TITLE_BAR,
+            "clicks_arrive_in_place": evidence["clicks"] == [["server", list(position)] for position in FRAME_CLICKS],
+            # the program has destroyed the negotiation of `undecided` by then:
+            "later_client_shows_the_frames": evidence["second_client"] == {**FRAMED, "undecided": False},
+            "close_requests_arrive": all(close["requests"] == close["expected"] for close in by_user)
+            and not any(close["shown"] for close in by_user if close["window"] != "client"),
+            "refused_window_stays": all(close["shown"] for close in by_user if close["window"] == "client"),
+            "readonly_client_closes_nothing": all(
+                close["requests"] == 0 and close["shown"] for close in evidence["closes"] if close["client"] == "second"),
         })
     else:
         paused = [event for event in events if event["event"] == "paused"]

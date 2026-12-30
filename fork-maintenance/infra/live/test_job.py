@@ -1957,7 +1957,7 @@ class LiveJobTest(unittest.TestCase):
             cpus=None,
         )
         for selection in (
-            "cases/x11-clipboard-incr-size",
+            "cases/window-destroy-before-hello",
             "cases/wayland-keysym-level",
         ):
             args.selection = selection
@@ -6798,7 +6798,7 @@ class LiveTransportProfileTest(unittest.TestCase):
                 ("stacks/develop", "stack"),
                 ("stacks/develop", "case"),
                 ("stacks/partial", "stack"),
-                ("cases/x11-clipboard-incr-size", "case"),
+                ("cases/window-destroy-before-hello", "case"),
                 ("cases/wayland-subsurface-stream-ownership", "case"),
                 ("cases/wayland-keysym-level", "case"),
                 ("master", "legacy"),
@@ -6823,7 +6823,7 @@ class LiveTransportProfileTest(unittest.TestCase):
             profiles_module, "selection_admission", lru_cache(profiles_module.selection_admission)))
         for profile in profiles_module.LIVE_ACCEPTANCE_PROFILES:
             for selection, expected in (
-                ("stacks/develop", 0), ("cases/x11-clipboard-incr-size", 2),
+                ("stacks/develop", 0), ("cases/window-destroy-before-hello", 2),
                 ("cases/wayland-subsurface-stream-ownership", 2),
             ):
                 stderr = StringIO()
@@ -7030,7 +7030,7 @@ class LiveTransportProfileTest(unittest.TestCase):
 
     def test_runner_rejects_the_wrong_clipboard_selection(self) -> None:
         for selection in (
-            "cases/x11-clipboard-incr-size",
+            "cases/window-destroy-before-hello",
             "cases/wayland-keysym-level",
         ):
             with (
