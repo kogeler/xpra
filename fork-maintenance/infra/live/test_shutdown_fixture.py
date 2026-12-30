@@ -24,7 +24,17 @@ Current thread 0x00007f09d83ec200 [python3] (most recent call first):
 
 Current thread's C stack trace (most recent call first):
   Binary file "python3", at _Py_DumpStack+0x4a [0x47728a]
+  Binary file "/usr/lib/x86_64-linux-gnu/libc.so.6", at +0x45cb0 [0x7f09d8432cb0]
   Binary file "/usr/lib/x86_64-linux-gnu/libc.so.6", at ppoll+0x46 [0x7f09d8515136]
+"""
+# aarch64, taken from a hosted run: the signal came while the main loop wrote a line of the log
+BUSY_ABORT_REPORT = ABORT_REPORT.partition("  Binary file")[0] + """\
+  Binary file "/home/lab/.cache/xpra/0123/xpra.tar.gz/bin/xpra seamless :150 --minimal", at _Py_DumpStack+0x34 [0xaac85243178c]
+  Binary file "/home/lab/.cache/xpra/0123/xpra.tar.gz/bin/xpra seamless :150 --minimal", at +0xb38b20 [0xaac852448b20]
+  Binary file "linux-vdso.so.1", at __kernel_rt_sigreturn+0x0 [0xffb32ad2ca20]
+  Binary file "/home/lab/.cache/xpra/0123/xpra.tar.gz/bin/xpra seamless :150 --minimal", at +0x53b35c [0xaac851e4b35c]
+  Binary file "/lib/aarch64-linux-gnu/libglib-2.0.so.0", at g_main_loop_run+0x124 [0xffb3293c1524]
+  <truncated rest of calls>
 """
 
 
@@ -351,6 +361,19 @@ class ShutdownFixtureTest(unittest.TestCase):
                 broken["ready"]["schema"] = 1
                 self.assertFalse(fixture.evidence_checks(broken, application=application,
                                                          server_pid=8)["private_shutdown_receipts"])
+
+    def test_abort_report_shows_the_interrupted_code_wherever_the_server_was(self):
+        for report in (ABORT_REPORT, BUSY_ABORT_REPORT):
+            lines = report.splitlines(keepends=True)
+            signal_return = max(index for index, line in enumerate(lines)
+                                if "+0x45cb0 " in line or "__kernel_rt_sigreturn" in line)
+            with self.subTest(report=lines[signal_return]):
+                self.assertTrue(fixture.abort_diagnostic_valid(report.encode()))
+                # only the frames of the fault handler:
+                self.assertFalse(fixture.abort_diagnostic_valid("".join(lines[:signal_return + 1]).encode()))
+                self.assertFalse(fixture.abort_diagnostic_valid(
+                    "".join(lines[:signal_return] + lines[signal_return + 1:]).replace("libc.so.6", "libm.so.6").encode()))
+                self.assertFalse(fixture.abort_diagnostic_valid(report.replace("xpra/server/", "xpra/client/").encode()))
 
     def test_real_fault_handler_report_is_the_only_expected_abort_failure(self):
         with tempfile.TemporaryDirectory() as raw:
