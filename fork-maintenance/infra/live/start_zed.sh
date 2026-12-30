@@ -32,6 +32,13 @@ if [ ! -e /dev/dri ]; then
     export ZED_ALLOW_EMULATED_GPU=1
 fi
 
+# Zed prefers to draw its frame itself. It then has round corners, no longer
+# calls its window opaque, and Xpra does not use H.264 for a window with alpha.
+if [ "${1:-client}" = server ]; then
+    install -d -m 0700 /tmp/zed-data/config
+    printf '{"window_decorations": "server"}\n' > /tmp/zed-data/config/settings.json
+fi
+
 exec env \
     HOME=/tmp/zed-home \
     XDG_CACHE_HOME=/tmp/zed-cache \

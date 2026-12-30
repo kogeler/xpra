@@ -4490,6 +4490,40 @@ class LiveRunnerCleanupTest(unittest.TestCase):
                     if not name.startswith("gpu-route"):
                         self.assertFalse(all(live_run.wayland_capture_checks(logs, packets).values()))
 
+    def test_a_window_with_its_own_frame_is_captured_without_its_shadow(self) -> None:
+        """What the server and Zed log when Zed draws its frame itself."""
+        rows = [
+            "Surface(1 : empty project) source buffer format=0x34325241 (b'dmabuf')",
+            "Surface(1 : empty project).capture_pixels: 10,10 1536x1095 (6727680 bytes)",
+            "Surface(1 : empty project)._emit(surface-image, (1, ImageWrapper(BGRA:(0, 0, 1536, 1095, 32):PACKED))) callbacks=[]",
+            "commit wid 1 mapped=True, size=(1536, 1095), rects=((0, 0, 1536, 1095),), subsurfaces=[]",
+        ]
+        zed = ("[1.1] zxdg_toplevel_decoration_v1#20.configure(2)\n[1.2] zxdg_toplevel_decoration_v1#20.configure(1)\n"
+               "[1.3]  -> xdg_surface#18.set_window_geometry(%s, 1536, 1095)\n")
+        candidates = {
+            "complete": (rows, "10, 10", True),
+            "with-the-shadow": ([row.replace("10,10 ", "0,0 ") for row in rows], "10, 10", False),
+            "another-offset": (rows, "12, 10", False),
+            "no-shadow": ([row.replace("10,10 ", "0,0 ") for row in rows], "0, 0", False),
+            "opaque-source": ([rows[0].replace("0x34325241", "0x34325258"), *rows[1:]], "10, 10", False),
+            "alpha-lost": ([row.replace("BGRA", "BGRX") for row in rows], "10, 10", False),
+        }
+        with tempfile.TemporaryDirectory() as raw:
+            directory = Path(raw)
+            for name, (lines, offset, passed) in candidates.items():
+                for gpu in (True, False):
+                    with self.subTest(name=name, gpu=gpu):
+                        text = "\n".join(lines) + "\n"
+                        (directory / "server.stderr").write_text(text if gpu else text.replace("dmabuf", "shm"), encoding="utf-8")
+                        (directory / "zed.stderr").write_text(zed % offset, encoding="utf-8")
+                        logs, packets = live_run.inspect_logs(directory), self.primary_native_capture_packets()
+                        self.assertEqual(logs["zed_frame"]["drawn_by"], "application")
+                        self.assertEqual(all(live_run.wayland_capture_checks(logs, packets, gpu=gpu, own_frame=True).values()), passed)
+                        # the other kind of memory does not count, and neither kind is an opaque window:
+                        self.assertFalse(all(live_run.wayland_capture_checks(logs, packets, gpu=not gpu, own_frame=True).values()))
+                        self.assertFalse(all(live_run.wayland_capture_checks(logs, packets, gpu=gpu).values()))
+        self.assertEqual(live_run.zed_frame(""), {"drawn_by": "", "offset": [0, 0]})
+
     def test_primary_native_capture_rejects_unowned_incomplete_or_invalid_route(self) -> None:
         base = self.primary_native_capture_rows(legacy=True)
         candidates = {
@@ -9437,6 +9471,7 @@ class LiveTransportProfileTest(unittest.TestCase):
 
         command, titles, pid_file = live_run.application_contract("zed")
         self.assertEqual(command, "/opt/xpra-fork-maintenance/start_zed.sh")
+        self.assertEqual(live_run.application_contract("zed", encoding="h264")[0], f"{command} server")
         self.assertEqual(titles, ("empty project", "zed"))
         self.assertEqual(pid_file, "zed.pid")
         context_names = {path.name for path in live_run.BUILD_CONTEXT_INPUTS}

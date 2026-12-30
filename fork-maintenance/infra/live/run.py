@@ -7627,6 +7627,21 @@ def mapped_empty_wayland_commit_pattern(wid: int) -> str:
     return wayland_commit_damage_pattern(empty=True, wid=wid, mapped=True)
 
 
+# (also a pattern for `grep`)
+ZED_FRAME_RE = re.compile(r"set_window_geometry[(]|zxdg_toplevel_decoration_v1#[0-9]+[.]configure[(]")
+
+
+def zed_frame(zed_log: str) -> dict[str, Any]:
+    """Who draws the frame of the Zed window, as the server has told it, and where the window is in its surface."""
+    lines = [line for line in zed_log.splitlines() if ZED_FRAME_RE.search(line)]
+    modes = re.findall(r"decoration_v1#[0-9]+\.configure\(([0-9]+)\)", "\n".join(lines))
+    offsets = re.findall(r"set_window_geometry\((-?[0-9]+), (-?[0-9]+),", "\n".join(lines))
+    return {
+        "drawn_by": {"1": "application", "2": "xpra"}.get(modes[-1], "") if modes else "",
+        "offset": [int(value) for value in offsets[-1]] if offsets else [0, 0],
+    }
+
+
 def parse_wayland_native_captures(server_log: str) -> list[dict[str, Any]]:
     """Bind successful native read/publication/commit, not a packet generation."""
     surface_line = re.compile(r"(?<!\S)Surface\(([1-9][0-9]*) : [^\n]*\)\.(.+)$")
@@ -7742,9 +7757,10 @@ def parse_wayland_native_captures(server_log: str) -> list[dict[str, Any]]:
                 continue
         elif publication := memory_line.match(body):
             source_type, source_fourcc = sources.get(wid, (None, None))
-            if "native_fourcc" in state or source_type != "shm":
+            if "native_fourcc" in state or source_type not in ("shm", "dmabuf"):
                 continue
-            kind = "memory"
+            # a part of a GPU buffer is always downloaded:
+            kind = "memory" if source_type == "shm" else "downloaded-dmabuf"
             emitted_wid, pixel_format = int(publication[1]), publication[2]
             x, y, width, height, depth = map(int, publication.groups()[2:])
             state["source_fourcc"] = source_fourcc
@@ -7937,6 +7953,7 @@ def inspect_logs(directory: Path) -> dict[str, Any]:
             bool(empty_commit_pattern.search(line)) for line in commit_lines
         ),
         "native_wayland_captures": parse_wayland_native_captures(server_log),
+        "zed_frame": zed_frame(zed_log),
         "frame_alpha_states": parse_frame_alpha_states(server_log),
         "saved_packet_frame_states": parse_saved_packet_frame_states(server_log),
         "gtk_cairo_draws": client_log.count("cairo_draw: window size="),
@@ -9150,9 +9167,11 @@ def h264_hardware_evidence(
     }
 
 
-def application_contract(application: str, scenario: str = "") -> tuple[str, tuple[str, ...], str]:
+def application_contract(application: str, scenario: str = "", encoding: str = "") -> tuple[str, tuple[str, ...], str]:
     if application == "zed":
-        return "/opt/xpra-fork-maintenance/start_zed.sh", ("empty project", "zed"), "zed.pid"
+        # video needs an opaque window, whose frame Zed leaves to Xpra:
+        frame = " server" if encoding == "h264" else ""
+        return f"/opt/xpra-fork-maintenance/start_zed.sh{frame}", ("empty project", "zed"), "zed.pid"
     if application == "keyboard":
         return (
             "/opt/xpra-fork-maintenance/start_wayland_keyboard_fixture.sh",
@@ -10068,6 +10087,9 @@ def exercise_zed_mouse(
             "screenshot.png",
         )
     }
+    # the shadow which Zed draws around its own frame is a part of its surface, but not of its window:
+    left, top = zed_frame(podman_exec(
+        server, ["grep", "-E", ZED_FRAME_RE.pattern, "/artifacts/zed.stderr"], check=False, announce=False).stdout)["offset"]
     click_window(client, window_id, geometry, click_x, click_y, sway_socket)
 
     input_path: dict[str, bool] = {}
@@ -10112,7 +10134,7 @@ def exercise_zed_mouse(
                 (
                     (
                         rf"wl_pointer#\d+\.(?:enter|motion)\([^\n]*"
-                        rf"{click_x}\.0+,\s*{click_y}\.0+"
+                        rf"{left + click_x}\.0+,\s*{top + click_y}\.0+"
                     ),
                 ),
             ),
@@ -15596,8 +15618,21 @@ def opaque_native_capture(record: dict[str, Any], *, gpu: bool) -> bool:
     )
 
 
+ALPHA_FOURCC = {"0x34325241", "0x34324241"}
+
+
+def translucent_native_capture(record: dict[str, Any], *, gpu: bool, offset: list[int]) -> bool:
+    """The same for an application which draws its own frame: its window, with alpha, without the shadow around it."""
+    return (
+        record.get("kind") == ("downloaded-dmabuf" if gpu else "memory")
+        and record.get("source_fourcc") in ALPHA_FOURCC and record.get("pixel_format") in {"RGBA", "BGRA"}
+        and record.get("read_origin") == offset and offset != [0, 0]
+        and record.get("read_size") == record.get("logical_size")
+    )
+
+
 def wayland_capture_checks(
-    log_evidence: dict[str, Any], updates: dict[str, Any], *, gpu: bool = True,
+    log_evidence: dict[str, Any], updates: dict[str, Any], *, gpu: bool = True, own_frame: bool = False,
 ) -> dict[str, bool]:
     wid = _exact_int(updates.get("window_id"), positive=True)
     canvases = set()
@@ -15618,12 +15653,13 @@ def wayland_capture_checks(
         isinstance(record, dict)
         and record.get("window_id") == wid
         and tuple(record.get("logical_size", ())) in canvases
-        and opaque_native_capture(record, gpu=gpu)
+        and (translucent_native_capture(record, gpu=gpu, offset=log_evidence["zed_frame"]["offset"]) if own_frame
+             else opaque_native_capture(record, gpu=gpu))
         for record in records
     )
     return {
         "nonempty_commit": log_evidence["nonempty_wayland_commits"] > 0,
-        "primary_native_opaque_capture": primary_capture,
+        f"primary_native_{'translucent' if own_frame else 'opaque'}_capture": primary_capture,
     }
 
 
@@ -15652,7 +15688,12 @@ def classify_boundaries(
         log_evidence=log_evidence,
         render_node=args.render_node,
     )
-    wayland_checks = wayland_capture_checks(log_evidence, updates, gpu=args.render_node is not None) if args.application == "zed" else {
+    # see `application_contract`:
+    own_frame = args.encoding != "h264"
+    wayland_checks = {
+        "frame_drawn_by_the_right_side": log_evidence["zed_frame"]["drawn_by"] == ("application" if own_frame else "xpra"),
+        **wayland_capture_checks(log_evidence, updates, gpu=args.render_node is not None, own_frame=own_frame),
+    } if args.application == "zed" else {
         "nonempty_commit": log_evidence["nonempty_wayland_commits"] > 0,
     }
     positive_payloads = updates["count"] > 0 and all(
@@ -16310,7 +16351,7 @@ def run_scenario(
                 client,
                 keyboard_scenario["phases"][-1]["rmlvo"],
             )
-        child_command, title_patterns, pid_file = application_contract(args.application, scenario.name)
+        child_command, title_patterns, pid_file = application_contract(args.application, scenario.name, args.encoding)
         encoding_options = program_cli_options("server", scenario.name) if args.application == "programs" else (
             transport_encoding_options(
                 args.encoding,
