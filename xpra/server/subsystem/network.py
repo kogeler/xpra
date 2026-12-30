@@ -1111,6 +1111,13 @@ class NetworkServer(StubSubsystem):
         force_close_connection(conn)
 
     def cleanup_sockets(self) -> None:
+        # the QUIC connections use the socket of their listener,
+        # they need it until the main loop has queued their disconnect packet:
+        sockets = self.sockets
+        self.sockets = [listener for listener in sockets if listener.socktype == "quic"]
+        close_sockets([listener for listener in sockets if listener.socktype != "quic"])
+
+    def late_cleanup(self, stop=True) -> None:
         sockets = self.sockets
         self.sockets = []
         close_sockets(sockets)
