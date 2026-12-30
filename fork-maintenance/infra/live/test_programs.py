@@ -47,7 +47,10 @@ class ProgramVerdictTest(unittest.TestCase):
         image.save(self.root / f"{programs.capture_name(step)}.rgb.png", format="PNG")
 
     def failed(self, scenario: str, *, gpu: bool = True) -> set[str]:
-        checks = programs.evaluate(scenario, self.root, WID, gpu=gpu)["checks"]
+        verdict = programs.evaluate(scenario, self.root, WID, gpu=gpu)
+        # the collection computes it again, and compares it with the one in the report:
+        self.assertEqual(json.loads(json.dumps(verdict)), verdict)
+        checks = verdict["checks"]
         self.assertEqual(tuple(checks), programs.check_names(scenario, gpu=gpu))
         return {name for name, passed in checks.items() if not passed}
 

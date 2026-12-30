@@ -474,7 +474,7 @@ def evaluate(name: str, directory: Path, wid: int, *, gpu: bool = True) -> dict[
         ]
         drawn = [event for event in events if event["event"] == "drawn" and event["window"] == "server"]
         offset = picture_offset(frame_picture("server", tuple(drawn[-1]["size"])), picture("server")) if drawn else None
-        evidence["picture_offset"] = offset
+        evidence["picture_offset"] = list(offset or ())
         evidence["clicks"] = [[event["window"], event["position"]] for event in events if event["event"] == "button"]
         evidence["closes"] = [
             {"client": client, "window": name, "expected": count,
