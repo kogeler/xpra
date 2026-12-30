@@ -161,7 +161,7 @@ first thing the maintainer asks about.
 | --- | --- |
 | `A-scenario` | Without the part the scenario fails. State the evidence. |
 | `A-other-failure` | The scenario passes, but another recorded real failure appears. State its source and whose scenario it is. |
-| `A-upstream` | Upstream already provides the same behavior. State the commit. |
+| `A-upstream` | Upstream already solves the problem, [also in its own way](#when-upstream-has-solved-it-in-its-own-way). State the commit. |
 | `A-none` | There is no failure: nothing happens, or only a line appears in a log which no gate rejects. |
 | `A-unknown` | Neither the records nor a run can establish it, for example because the hardware is missing. State what prevents it. |
 
@@ -280,6 +280,25 @@ one" is not a reason.
 
 A case whose parts all end with "remove" or "replace by upstream" is retired as
 a whole ([retire a case](case-commits.md#retire-a-case)).
+
+### When upstream has solved it in its own way
+
+The maintainer takes patches of this fork as they are, changes or extends them, or solves the same
+problem differently. **When his version solves the problem of a case, the case is retired completely.** This is a
+decision of the operator, and holds however much his code differs from ours. Our version is not kept because it
+is ours, is smaller, or also does something which no scenario needs.
+
+- **The problem counts, not the diff.** Every failure which the README of the case names must be gone with the code of
+  upstream. That he has added something, or built it in another way, is no objection.
+- **Read first, then prove it.** The decision follows from reading his code. The scenario of the case then has to
+  pass on a product without the case; after a rebase the ordinary walk over the gates shows this. Reading alone has
+  been wrong: `e135af4499` looked like the end of `disconnect-before-server-exit`, and its scenario still failed over QUIC.
+- **A part which is left over** stays only with its own evidence (criterion A). The case shrinks to it, and it is
+  written on top of the solution of upstream and in its terms. Our old implementation does not come back.
+- **The scenario fails without the case**: find what his version leaves out, and restore only that.
+- **He has decided against it**, for example by switching the feature off: that is no solution of the problem. The
+  [order of priorities](#order-of-priorities) decides, and what stays is a known divergence.
+- His tests replace those of the case. A live scenario stays, and now guards the code of upstream.
 
 ## The case as a whole
 
@@ -405,6 +424,21 @@ Patches of this fork which the maintainer accepted after they were narrowed:
 A narrowed patch can still be refused: a lock around the encoder registry
 ([#5218](https://github.com/Xpra-org/xpra/pull/5218)) was +8/-3, but a lock on
 a hot path (M2). A small size does not outweigh a constraint of the canon.
+
+### What the maintainer added to the patches which he took
+
+He commits patches of this fork himself ([#5038](https://github.com/Xpra-org/xpra/issues/5038)). What he had to
+add or do differently is what our review had missed. A review looks for the same in every case:
+
+| Our patch | His version | What to look for |
+| --- | --- | --- |
+| The states of Wayland windows | `24f5e0b1e2` also reads the state from `window-map`, and does nothing for packets without a state | The other packets which carry the same information, and other clients, here HTML5 |
+| Windows which a client does not show | `550cee6ed9` also resumes them for readonly clients, and suspends the subsurfaces | Readonly clients, and every source which paints into the window |
+| Isolated helpers | `858d920dc9` has one helper for the flags, which also covers the fallbacks and macOS | One owner instead of two changed callers; the other platforms |
+| The screen of `xpra top` | `525929d581` also quits if curses does not start | What becomes of an error which is now raised in another thread |
+| The end by a signal | `e135af4499` lets the main loop run between the two halves of the end, which solved one of our cases, and another one for every transport except QUIC | A common cause behind several cases |
+| Lost repaints of the client | `15520c9762` records the region again in the place where it is painted, without a new signature | The local change instead of a wider one |
+| Floats in `xpra info` over QUIC | `180eb266ae` and `1a6647a871` round the values where they are sent | The same |
 
 ## Develop a case
 

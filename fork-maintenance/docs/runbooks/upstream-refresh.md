@@ -940,6 +940,12 @@ Conclude the review of every production case with one of:
   production path no longer exists with no equivalent affected consumer;
   specify the durable regression and gate ownership after removal.
 
+Look first for what the maintainer has taken from this fork or solved himself since the last
+refresh. When his version solves the problem of a case, the case is retired completely, also when he has
+changed or extended our patch
+([rule](case-review.md#when-upstream-has-solved-it-in-its-own-way)). A conflict in the rebase, or a commit which
+still applies, says nothing about this: his version may stand right beside ours.
+
 In the terms of [`case-review.md`](case-review.md) these are the outcomes of the
 parts taken together: `keep` is "keep" for every part and test, `retire` is
 "remove" or "replace by upstream" for every part, and `adapt` is everything
@@ -1455,8 +1461,8 @@ focused/native checks through the durable ownership and selection migrated
 during review. A missing replacement gate reopens review; deletion never waives
 a behavioral boundary.
 
-A production case may own no test file. `wayland-damage-window-coordinates`
-currently does not: its regression is its live boundary. `tests-only` correctly
+A production case may own no test file: its regression is its live or package
+boundary then. No current case is of this kind. `tests-only` correctly
 refuses such a selection, and the focused runner also rejects
 `PATCH_MODE=clean`; do not turn either guard failure into a control. For a
 packaging case of this kind, inspect the
