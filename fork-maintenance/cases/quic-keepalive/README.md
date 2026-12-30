@@ -75,9 +75,6 @@ clean source sends none at all.
 The test has no real connection, so it does not show that a ping renews the timeout on both sides.
 The scenario does.
 
-The upstream test container skips the QUIC modules, see
-[`quic-webtransport-stream`](../quic-webtransport-stream/README.md#regression-design-and-clean-control).
-
 ## Durable live or package boundary
 
 `quic-idle` of the standalone checks: two clients with `--minimal`, one over QUIC and one over TCP, are
@@ -91,6 +88,6 @@ silent for 66 seconds, then a key of each must reach the application.
 ## Required validation
 
 Follow [validation](../../docs/runbooks/validation.md): the module in `tests-only` and `patched`
-mode with [`standalone-check CASE=`](../../docs/runbooks/standalone.md#check), the full legs,
+mode, the full legs,
 and the scenarios `quic-idle` and `quic-end` on both distributions. No live profile reaches this
 path; the complete live suite only shows that nothing else changed.

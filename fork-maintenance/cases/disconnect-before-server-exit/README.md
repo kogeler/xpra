@@ -1,4 +1,4 @@
-# Send the reason before the server exits
+# Close the QUIC listener after its connections
 
 Code: the `Fork-Case: disconnect-before-server-exit` commit on `develop`
 (`make -C fork-maintenance case-show CASE=disconnect-before-server-exit`).
@@ -6,106 +6,95 @@ Code: the `Fork-Case: disconnect-before-server-exit` commit on `develop`
 ## Boundary
 
 A server ends when its last program is closed (`--exit-with-children`) or by a signal. It tells every
-client the reason with a last packet, and then its process exits, whether the packet has left or
-not. `xpra stop` and `xpra exit` are not affected: they disconnect the clients half a second before
-the end.
-
-All servers of a session are affected (seamless, desktop, shadow), with the default options.
-With a plain connection it is a race, which a busy or slow computer loses. With `ws://`, `wss://`
-and `quic://` the packet is lost each time. A client which is disconnected while the server goes
-on is not affected.
+client the reason with a last packet. A client which is connected with `quic://` never gets this packet. All servers of a
+session are affected (seamless, desktop, shadow), with the default options. Other connections are not, and
+neither are `xpra stop` and `xpra exit`, which disconnect the clients half a second before the end.
 
 ## What breaks without the case
 
-The client reports `Connection lost` and exits with an error, although the server ended
-normally. By default `xpra attach` then tries to connect again to a server which is gone. A
-QUIC client gets nothing at all: its windows stay on the screen, frozen, until the connection
-times out after about a minute.
+The client reports `Connection lost` and exits with an error, although the server ended normally. By
+default `xpra attach` then tries to connect again to a server which is gone. It happens every time.
 
-It was caught by `client_exit_zero` in `live-wayland-programs` (`program-attach`) and in
-`live-debian-server-wayland-programs` (`program-paste`), each once in three passes of the set on four processors.
-
-| Sessions which lost the reason | Without the case | With the case |
-| --- | --- | --- |
-| TCP, processors with other work | 10 of 410 | 0 of 420 |
-| TCP, the write thread is 20 ms late | 9 of 15 | 0 of 10 |
-| WebSocket, idle computer | 14 of 15 | 0 of 30 |
-| QUIC, idle computer | 5 of 5 | 0 of 12 |
+It was caught by the scenario `quic-opengl` of our standalone checks, in which the server ends with its last application: the
+check `the client is told why the server ended` fails on both distributions.
 
 ## Embedded-source context
 
-`ServerCore.do_cleanup()` waits 0.1 seconds, "just a bit of time for the protocol packet
-flush". `ServerBase.do_cleanup()`, which every session server uses, replaced it and never waited.
+Upstream solved this for all other connections in `681b96dfa3` and `e135af4499`. A WebSocket protocol queues its last packet from the main
+loop, so the server now lets the main loop run for 250 ms (`XPRA_QUIT_DELAY`) between the two halves of its end: `cleanup()`
+disconnects the clients, `late_cleanup()` frees what is left.
 
-`86db566bf3` ([#5166](https://github.com/Xpra-org/xpra/pull/5166)) fixed another way to lose the
-same packet, `b098d4a406` made the server complete it once, and `dbca65a3e8` gave WebSockets their
-closing handshake. All of them rely on the main loop for what cannot be done at once.
+QUIC sessions are WebSocket sessions too, but `cleanup()` also closed what they are sent with. All connections of a QUIC
+listener use its one socket, while each TCP connection has its own. And only the asyncio loop may call aioquic. Both were gone before
+the main loop ran.
 
-Rejected: to run the main loop during the cleanup. A signal handler has queued `sys.exit()` there,
-which would end the cleanup half way.
+Rejected:
 
-Retire the case when upstream sends the last packet of a server without its main loop.
+- To queue the last packet at once instead of from the main loop. It fails when another packet is still in the queue, usually
+  the one which removes the last window, and it goes back behind the solution of upstream.
+- To close all listeners late. New clients could connect to a server which is about to exit.
+
+Retire the case when a QUIC client of upstream is told why its server ends.
 
 ## Surrounding code and ownership map
 
 | Part | Owner |
 | --- | --- |
-| Order of the exit | `ServerCore.cleanup()`: disconnect all, `do_cleanup()`, close the sockets |
-| The last packet, plain | `do_flush_then_close()` in `xpra/net/protocol/socket_handler.py` |
-| The last packet, WebSocket and QUIC | `_queue_close()` in `xpra/net/websockets/protocol.py` |
-| Writing | the write thread, from a queue for one packet |
+| Order of the end | `ServerCore.clean_quit()`, `cleanup()`, then `quit()` and `late_cleanup()` in `xpra/server/core.py` |
+| Listening sockets | `NetworkServer.sockets`, closed by `cleanup_sockets()` and `late_cleanup()` in `xpra/server/subsystem/network.py` |
+| Socket of the QUIC connections | the listener, `close_endpoint()` in `xpra/net/quic/listener.py` |
+| The last packet | `_queue_close()` in `xpra/net/websockets/protocol.py` |
+| Calls of aioquic | the asyncio thread; `stop_asyncio_loop()` in `xpra/common.py` ends it |
 
 ## Mechanism and lifecycle
 
-The packet was lost in three ways:
+`cleanup_sockets()` keeps the QUIC listeners in `self.sockets` and closes the others, as before. The main loop runs, the
+protocols queue the reason, the write threads hand it to the asyncio loop, and aioquic sends it. Then `late_cleanup()` of the
+network subsystem closes what is left in `self.sockets`, the remaining protocols are closed by force, and the asyncio loop stops.
 
-1. It was in the queue, and the process ended before the write thread ran. The pause of
-   `ServerCore` now applies to all servers.
-2. Another packet was in the queue, usually the one which removes the last window. The last packet
-   then waited for a timer of the main loop, which never came. Now the main thread gives the write
-   thread up to 0.1 seconds to take the queued packet, normally less than one millisecond.
-3. A WebSocket queued it in a callback of the main loop, which had already stopped. Now it does so at
-   once when it is called on the main thread, as a server does.
+Closing the listener tells the clients that their connection has ended, which they need when the reason did not get through.
+It is only a call which waits for the asyncio thread, and the process ends right after `late_cleanup()`. So
+`ThreadedAsyncioLoop.stop()` waits until the thread has made the calls before it, for one second at most. Without this a
+client whose server was busy sending stayed for the whole idle timeout of QUIC, in 4 of 12 sessions on a slow link.
 
-If the write thread is stuck with a client which does not read, the timers continue as before.
+A server which fails before its main loop runs has no `late_cleanup()`. The process ends then, and the asyncio thread is a daemon
+thread, so nothing waits for it.
 
 ## Case-commit and integration ownership
 
-One line in the server, one helper of the protocol with a call in each of the two protocols.
-No dependency. [`disconnect-after-write-error`](../disconnect-after-write-error/README.md) is the
-other end: there the packet has arrived, and the client does not read it.
+One method of the subsystem, one line of `ServerCore` which moves, and the end of the asyncio thread, which
+clients use as well. No dependency.
+[`quic-connection-end`](../quic-connection-end/README.md) is for a server which cannot send a reason any more.
 
 ## Commit scope and non-goals
 
-A server which exits while megabytes are still on their way to a slow client cuts them off, and the
-reason behind them as well. Nobody waits longer than 0.1 seconds for such a client.
+For 250 ms longer than before, the QUIC port of a server which exits is still open. A client which connects in this time gets a connection
+which is closed at once.
 
-QUIC needs nothing more than TCP here. In 20 exits of each kind both delivered the reason every time on
-a quiet link and with 20% of the packets lost; on a link of 8 Mbit/s with a full queue both lost it every
-time, and the client exited with code 1. For QUIC that takes
-[`quic-connection-end`](../quic-connection-end/README.md). With a client which was gone, the server
-ended within 3 seconds.
+A server which exits while megabytes are still on their way to a slow client cuts them off, and the reason behind
+them as well.
 
 ## Regression design and clean control
 
-`test_disconnect_behind_queued_packet`, for both protocols, lets no timer and no callback run and holds
-the write thread until the queue is looked at. `test_cleanup_waits_for_disconnect_packets` requires
-the pause between the disconnection and the closing of the sockets, for both server classes. On the
-clean source the first one fails for both protocols, the second one for `ServerBase`.
+`test_quic_connections_outlive_the_cleanup` in the upstream module `network_test` runs both halves of the real `ServerCore` with the
+real `NetworkServer`, and records when each of three listeners and the asyncio loop are closed. On the clean source all are closed in the first
+half. Upstream's own tests of this order stay as they are.
+
+`test_the_last_calls_are_made_before_the_exit` stops a real loop which is busy: a call which was made before must have
+happened. On the clean source it has not. Stopping the loop from its own thread must not wait.
 
 ## Durable live or package boundary
 
-Every live profile whose server ends first requires the exit status 0 of the client; four processors
-show the race. In the scenario `quic-opengl` of the standalone checks the server ends with its last
-application, and the log of the client must have the reason. This fails without the case.
+`quic-opengl` of the standalone checks: the server ends with its last application, and the log of the client must have the reason. `quic-end`: the server
+ends while it sends more than a slow link can take, and the client has to end too, with or without the reason.
 
 ## Invariants not to simplify
 
-- The last packet may not depend on the main loop.
-- The wait has a limit: one client which does not read may not keep the server alive.
+- What carries a connection must live until the main loop has run once more.
+- The process must not end before the asyncio thread has closed the connections.
 
 ## Required validation
 
 [Canonical validation](../../docs/runbooks/validation.md) with the manifest's modules, also
 `PATCH_MODE=tests-only` as the clean control, the full legs, the complete live suite, and the
-scenarios above.
+scenarios `quic-opengl`, `quic` and `quic-end` on both distributions.

@@ -306,14 +306,14 @@ For compiled Python or compatibility-policy changes, respectively:
 
 ```bash
 make -C fork-maintenance test-start \
-  CASE=thin-updates-after-video TARGET=focused-cython \
-  RUN=wayland-focused-cython-01
-make -C fork-maintenance test-wait RUN=wayland-focused-cython-01
+  CASE=early-window-video-decoders TARGET=focused-cython \
+  RUN=decoders-focused-cython-01
+make -C fork-maintenance test-wait RUN=decoders-focused-cython-01
 
 make -C fork-maintenance test-start \
-  CASE=x11-clipboard-incr-size TARGET=focused-no-compat \
-  RUN=clipboard-focused-no-compat-01
-make -C fork-maintenance test-wait RUN=clipboard-focused-no-compat-01
+  CASE=window-destroy-before-hello TARGET=focused-no-compat \
+  RUN=window-focused-no-compat-01
+make -C fork-maintenance test-wait RUN=window-focused-no-compat-01
 ```
 
 Use the same typed target with `PATCH_MODE=tests-only` when the clean control

@@ -29,52 +29,26 @@ only. All fork-process changes belong in the root fork guide or
 
 The active case commits, in stack order, are:
 
-1. `wayland-subsurface-stream-ownership`;
-2. `libva-decoder-display-lifetime`;
-3. `window-debug-snapshot-lifetime`;
-4. `ssh-tunnel-close-owner`;
-5. `wayland-pointer-surface-target`;
-6. `wayland-keysym-level`;
-7. `window-destroy-before-hello`;
-8. `encoding-packets-main-thread`;
-9. `wayland-damage-window-coordinates`;
-10. `upstream-test-quarantine` (test duty);
-11. `wayland-window-unmap`;
-12. `scaled-rgb-updates`;
-13. `png-rgbx-pixels`;
-14. `thin-updates-after-video`;
-15. `x11-clipboard-incr-size`;
-16. `wayland-window-states`;
-17. `early-window-video-decoders`;
-18. `wayland-client-layout-lists`;
-19. `window-encoder-registry-rebuild`;
-20. `python-own-interpreter`;
-21. `libexec-install-prefix`;
-22. `landlock-install-prefix`;
-23. `quic-info-floats`;
-24. `quic-logger-growth`;
-25. `top-curses-seccomp`;
-26. `top-window-list`;
-27. `auth-dialog-arguments`;
-28. `odd-size-video-refresh`;
-29. `gi-notifier-service`;
-30. `vanished-window-state`;
-31. `signalwatcher-kill-collect`;
-32. `wayland-keyboard-cleanup`;
-33. `disconnect-after-write-error`;
-34. `ui-wakeup-timer-race`;
-35. `libyuv-i8mm-colours`;
-36. `disconnect-before-server-exit`;
-37. `quic-webtransport-stream`;
-38. `quic-connection-end`;
-39. `quic-keepalive`;
-40. `quic-unsent-updates`;
-41. `python-isolated-helpers`;
-42. `client-lost-repaint`.
+1. `libva-decoder-display-lifetime`;
+2. `window-debug-snapshot-lifetime`;
+3. `ssh-tunnel-close-owner`;
+4. `wayland-pointer-surface-target`;
+5. `wayland-keysym-level`;
+6. `window-destroy-before-hello`;
+7. `early-window-video-decoders`;
+8. `quic-webtransport-stream`;
+9. `quic-connection-end`;
+10. `quic-keepalive`;
+11. `quic-unsent-updates`;
+12. `quic-early-handshake`;
+13. `wayland-forgotten-keys`;
+14. `wayland-subsurface-stream-ownership`;
+15. `disconnect-before-server-exit`;
+16. `wayland-window-frame`;
+17. `wayland-window-close`.
 
-The quarantine duty case is currently active: it skips two tests of the
-upstream `unit.auth.auth_email_test` module in all three legs (see
-[`upstream-test-quarantine`](cases/upstream-test-quarantine/README.md)).
+The quarantine duty case
+([`upstream-test-quarantine`](cases/upstream-test-quarantine/README.md)) is currently inactive.
 What may be done with a failing test or a found defect is defined once, in
 [test ownership and defects](../AGENTS.md#test-ownership-and-defects). When
 inactive, the permanent scaffold retains its manifest and description without

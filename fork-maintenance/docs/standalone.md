@@ -203,6 +203,8 @@ Only this differs from an installed package:
 - **Services**: no systemd unit is installed. A user service of your own can start
   `~/bin/xpra seamless :100 --daemon=no`; give it `KillMode=mixed` and
   `SuccessExitStatus=143`.
+- **Proxy server**: `xpra proxy` of an ordinary user needs `--system-proxy-socket=`
+  (empty) on a computer without the directory `/run/xpra`, which only root can create.
 - **Logins**: LDAP, Kerberos, GSS, SCRAM, MySQL and U2F are not included; file,
   PAM, OTP, OAuth, Keycloak and FIDO2 are.
 - **Printing** needs one file of root on the server, see [below](#printing).

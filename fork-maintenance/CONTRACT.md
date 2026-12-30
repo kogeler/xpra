@@ -334,48 +334,23 @@ without its commit is not selectable.
 
 Only these case commits exist, in this stack order:
 
-1. `wayland-subsurface-stream-ownership`;
-2. `libva-decoder-display-lifetime`;
-3. `window-debug-snapshot-lifetime`;
-4. `ssh-tunnel-close-owner`;
-5. `wayland-pointer-surface-target`;
-6. `wayland-keysym-level`;
-7. `window-destroy-before-hello`;
-8. `encoding-packets-main-thread`;
-9. `wayland-damage-window-coordinates`;
-10. `upstream-test-quarantine` (test duty, active while upstream tests are broken);
-11. `wayland-window-unmap`;
-12. `scaled-rgb-updates`;
-13. `png-rgbx-pixels`;
-14. `thin-updates-after-video`;
-15. `x11-clipboard-incr-size`;
-16. `wayland-window-states`;
-17. `early-window-video-decoders`;
-18. `wayland-client-layout-lists`;
-19. `window-encoder-registry-rebuild`;
-20. `python-own-interpreter`;
-21. `libexec-install-prefix`;
-22. `landlock-install-prefix`;
-23. `quic-info-floats`;
-24. `quic-logger-growth`;
-25. `top-curses-seccomp`;
-26. `top-window-list`;
-27. `auth-dialog-arguments`;
-28. `odd-size-video-refresh`;
-29. `gi-notifier-service`;
-30. `vanished-window-state`;
-31. `signalwatcher-kill-collect`;
-32. `wayland-keyboard-cleanup`;
-33. `disconnect-after-write-error`;
-34. `ui-wakeup-timer-race`;
-35. `libyuv-i8mm-colours`;
-36. `disconnect-before-server-exit`;
-37. `quic-webtransport-stream`;
-38. `quic-connection-end`;
-39. `quic-keepalive`;
-40. `quic-unsent-updates`;
-41. `python-isolated-helpers`;
-42. `client-lost-repaint`.
+1. `libva-decoder-display-lifetime`;
+2. `window-debug-snapshot-lifetime`;
+3. `ssh-tunnel-close-owner`;
+4. `wayland-pointer-surface-target`;
+5. `wayland-keysym-level`;
+6. `window-destroy-before-hello`;
+7. `early-window-video-decoders`;
+8. `quic-webtransport-stream`;
+9. `quic-connection-end`;
+10. `quic-keepalive`;
+11. `quic-unsent-updates`;
+12. `quic-early-handshake`;
+13. `wayland-forgotten-keys`;
+14. `wayland-subsurface-stream-ownership`;
+15. `disconnect-before-server-exit`;
+16. `wayland-window-frame`;
+17. `wayland-window-close`.
 
 ## Stack contract
 
@@ -398,7 +373,9 @@ snapshot of the base in the same order:
 Only `apply` is a valid state for a case commit on the current base;
 `case-check` rejects an already-present or ambiguous diff. During a rebase,
 Git itself drops a case commit whose diff is already upstream byte for byte;
-any other fully upstream case is retired with `case-drop`. A divergent case is
+every other case whose problem upstream has solved, also
+[in its own way](docs/runbooks/case-review.md#when-upstream-has-solved-it-in-its-own-way),
+is retired with `case-drop`. A divergent case which is still needed is
 reworked in its commit; it is never applied with rejects, fuzz workarounds,
 source rewriting, or whitespace relaxation.
 

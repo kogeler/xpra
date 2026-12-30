@@ -592,7 +592,7 @@ artifacts and the fixture's stdout, stderr, PID and exit status.
 This gate runs programs the way a person uses them, one per scenario, and
 requires that everything they draw or receive goes through Xpra. It keeps the
 defects which were found this way fixed; the case which owns each of them is
-named below.
+named below, or `upstream` when the fix is there by now.
 
 ```bash
 make -C fork-maintenance live-wayland-programs \
@@ -610,14 +610,15 @@ the whole verdict from the retained artifacts.
 
 | Scenario | Program and action | Must hold | Case |
 | --- | --- | --- | --- |
-| `program-minimized` | An animated window is minimized on the client for three seconds and then restored. | No update of it is sent while it is minimized, the application keeps drawing, updates resume, and the last picture is exact. | `wayland-window-unmap` |
-| `program-fullscreen` | A 640x480 game runs fullscreen: SDL scales its surface to the client's screen with a viewport. Two keys repaint one box. | The surface has the size of the client window, and the first picture and each repainted box appear at their scaled position. | `wayland-window-states`, `scaled-rgb-updates`, `wayland-damage-window-coordinates` |
-| `program-states` | A window which starts maximized is maximized, made fullscreen, minimized and restored, alternately with its own buttons and with the client's window manager. | After every step the client window has the expected state, the program knows the state and the size of that window, and after every restore its picture moves again. | `wayland-window-states`, `wayland-window-unmap` |
-| `program-gpu` | The same game in a window, with the encodings which `--minimal` selects: rgb, png and jpeg. | The window's GPU buffer ([without a GPU](#the-gates-which-need-no-gpu) its memory buffer) reaches the client exactly, before and after each update. | `png-rgbx-pixels` |
+| `program-minimized` | An animated window is minimized on the client for three seconds and then restored. | No update of it is sent while it is minimized, the application keeps drawing, updates resume, and the last picture is exact. | upstream |
+| `program-fullscreen` | A 640x480 game runs fullscreen: SDL scales its surface to the client's screen with a viewport. Two keys repaint one box. | The surface has the size of the client window, and the first picture and each repainted box appear at their scaled position. | upstream |
+| `program-states` | A window which starts maximized is maximized, made fullscreen, minimized and restored, alternately with its own buttons and with the client's window manager. | After every step the client window has the expected state, the program knows the state and the size of that window, and after every restore its picture moves again. | upstream |
+| `program-gpu` | The same game in a window, with the encodings which `--minimal` selects: rgb, png and jpeg. | The window's GPU buffer ([without a GPU](#the-gates-which-need-no-gpu) its memory buffer) reaches the client exactly, before and after each update. | upstream |
 | `program-attach` | The client attaches, with its default video decoders, to a window which is already playing. The program then pauses. | The window was there before the codecs were loaded, video was used and no frame was rejected, the client shows at least a third of the frames which the program draws, and the last picture is exact. | `early-window-video-decoders` |
-| `program-video` | A player shows video, pauses, then draws ten lines which are one pixel wide. | Video was used, and every line is on the client. | `thin-updates-after-video` |
-| `program-paste` | `xclip` copies 2.3 MB of text on the client, Ctrl+V pastes it into a text editor. | The editor receives the whole text. | `x11-clipboard-incr-size` |
-| `program-layouts` | A user with the layouts `us,ru` types into a text editor. A second client with `de,fr` attaches to the same session, both type. | Every key gives the letter which it has in the layout of its own client, also the first client's after the second one has attached. | `wayland-client-layout-lists` |
+| `program-video` | A player shows video, pauses, then draws ten lines which are one pixel wide. | Video was used, and every line is on the client. | upstream |
+| `program-paste` | `xclip` copies 2.3 MB of text on the client, Ctrl+V pastes it into a text editor. | The editor receives the whole text. | upstream |
+| `program-layouts` | A user with the layouts `us,ru` types into a text editor. A second client with `de,fr` attaches to the same session, both type. | Every key gives the letter which it has in the layout of its own client, also the first client's after the second one has attached. | upstream |
+| `program-frames` | A program opens five windows, each of which settles in another way who draws its frame, and changes its mind about one of them. The user clicks into a framed window, a second client with the option `--readonly` attaches, then the user closes windows with Alt+F4. | On both clients a window has a title bar exactly when the program relies on Xpra for it. The picture in the frame is exact and the clicks arrive in place. A request to close reaches the program, a window which refuses it stays, and the second client cannot close anything. | `wayland-window-frame`, `wayland-window-close` |
 
 The client of `program-fullscreen` attaches when the game has its window. The
 server then takes the size of the client's screen, and SDL 2.32 does not ask for
@@ -647,6 +648,17 @@ seconds, and the number of its changes is compared with the number of frames
 which the program has drawn meanwhile. A picture which never
 matches fails its check, and the remaining scenarios still run, so one run
 reports the verdict of every program.
+
+The windows of `program-frames`, except for one of GTK, write the Wayland protocol themselves (`FrameWindows` in
+`program_fixture.py`): no toolkit negotiates its frame in all these ways. The clients of the lab have `--headerbar=no`, so that Openbox
+draws the frames and a window of the client holds nothing but its picture. The transport `shared` has the
+default instead: the first client draws the title bars itself, inside of its windows, and the scenario looks for the
+picture below them. When the second client attaches, the server fixes the size of the windows, and a client which finds
+this leaves the title bars to Openbox. So both kinds are tested.
+
+Do not judge the frames of Openbox by the screen of the first client. Picom sometimes does not
+repaint the title bar of a new window with an alpha channel, also for ordinary GTK windows without Xpra; it is there
+once the window changes or Picom ends. The scenario reads the size of the frame instead.
 
 `program-states` follows the lists `STATE_STEPS` of `programs.py`, one for each
 state. Its program decides from the state which it has been told, like a title

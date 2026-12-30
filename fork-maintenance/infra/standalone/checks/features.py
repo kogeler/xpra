@@ -108,7 +108,8 @@ def proxy(lab: Lab) -> None:
     start_server(lab, server, FIXTURE)
     server.sh("echo -n secret > /tmp/password; chmod 600 /tmp/password")
     client.sh("echo -n secret > /tmp/password")
-    server.background("proxy.log", f"xpra proxy :20 --daemon=no {' '.join(SOCKETS)} --sessions-dir=/tmp/xsessions "
+    # the shared socket of a system service needs a directory which only root can create:
+    server.background("proxy.log", f"xpra proxy :20 --daemon=no --system-proxy-socket= {' '.join(SOCKETS)} --sessions-dir=/tmp/xsessions "
                       "--bind-tcp=0.0.0.0:14600,auth=file:filename=/tmp/password")
     lab.attempt("the proxy is ready", lambda: "xpra is ready" in server.log("proxy.log"))
     start_desktop(client)

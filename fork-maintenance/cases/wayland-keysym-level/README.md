@@ -92,8 +92,7 @@ the keypad with Num Lock, AltGr, AltGr with `Shift` and text typed by
 `xdotool` all give the right characters. A client which sends a keysym without
 the modifiers its level needs would still get another symbol; no client was
 found which does. The keyname fallback is unchanged. How the
-layout string of an X11 client enters the union is the subject of
-`wayland-client-layout-lists`.
+layout string of an X11 client enters the union is upstream's (`a78837d712`).
 
 ## Regression design and clean control
 

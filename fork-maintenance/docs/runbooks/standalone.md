@@ -23,8 +23,7 @@ scenario proves that they are not inside.
 
 That Python always runs isolated (`-I`): the variables and packages which a user
 has for another Python would break it. The launcher and the scripts pass the
-option, and the case
-[`python-isolated-helpers`](../../cases/python-isolated-helpers/README.md) passes it on.
+option, and Xpra passes it on to the helpers which it starts.
 So the live tests cannot use `PYTHONFAULTHANDLER` and `PYTHONWARNINGS`. They set
 `XPRA_FAULTHANDLER=1`, which Xpra knows, and `XPRA_STANDALONE_WARNINGS`, which has the
 same syntax as `PYTHONWARNINGS`.

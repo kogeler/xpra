@@ -10,6 +10,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from contextlib import contextmanager, nullcontext, redirect_stderr
 from io import StringIO
@@ -217,13 +218,18 @@ class CiImageTest(unittest.TestCase):
         self.assertIn("xterm", shlex.split(install, comments=True))
         # upstream's unit-test job installs these for its Wayland clipboard/input
         # and asyncssh transport / CUPS printing tests:
-        for package in ("python3-asyncssh", "python3-cups", "weston", "wl-clipboard", "wtype", "libva-dev"):
+        for package in ("python3-asyncssh", "python3-cups", "weston", "wl-clipboard", "wtype", "libva-dev", "ffmpeg"):
             self.assertIn(package, shlex.split(install, comments=True))
         compiler = next(command for command in commands if "-m pip install" in command)
         self.assertEqual(
             shlex.split(compiler, comments=True),
             ["sh", "/opt/xpra-fork-maintenance/retry.sh", "python3", "-m", "pip", "install", "--break-system-packages", "Cython==3.2.9"],
         )
+        # the same version as in the executables:
+        lock = tomllib.loads((job.RUNNER_ROOT.parent / "standalone/uv.lock").read_text(encoding="utf-8"))
+        aioquic = next(package["version"] for package in lock["package"] if package["name"] == "aioquic")
+        self.assertIn(f"--ignore-installed aioquic=={aioquic} ", recipe)
+        self.assertNotIn("python3-aioquic", shlex.split(install, comments=True))
 
     def test_image_installs_numpy_for_native_opengl_array_regressions(self) -> None:
         recipe = (job.RUNNER_ROOT / "Containerfile").read_text(encoding="utf-8")
@@ -1115,12 +1121,15 @@ class BackgroundContainerTest(unittest.TestCase):
             workflow_sha256="4" * 64,
         )
         self.assertEqual(
-            job.test_runtime_options(args, "5" * 64)[:4],
+            job.test_runtime_options(args, "5" * 64)[:6],
             [
                 "--userns",
                 "keep-id:uid=1000,gid=1000,size=2048",
                 "--user",
                 "1000:1000",
+                # an output buffer of 7680x4320, and more than one of them:
+                "--shm-size",
+                "1g",
             ],
         )
 

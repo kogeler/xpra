@@ -25,7 +25,8 @@ class BusyClient(WebSocketClient):
         return conn
 
 
-connections = [quic_connect("server", 14500, "/", True, "", "", "", "", "none", "", client_class=BusyClient) for _ in range(COUNT)]
+connections = [quic_connect("server", 14500, "/", True, ssl_cert="", ssl_key="", ssl_key_password="", ssl_ca_certs="", ssl_ca_data="",
+                            ssl_server_verify_mode="none", ssl_server_name="", client_class=BusyClient) for _ in range(COUNT)]
 time.sleep(TIMEOUT + 1.5)
 print(json.dumps({"completed": sum(conn.quic_protocol.handshake_completed for conn in connections),
                   "ended": [str(conn.error) for conn in connections if conn.closed]}), flush=True)

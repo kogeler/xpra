@@ -1,7 +1,7 @@
 schema = 3
 slug = "disconnect-before-server-exit"
 kind = "production"
-title = "Send the reason before the server exits"
+title = "Close the QUIC listener after its connections"
 dependencies = []
 
 [upstream]
@@ -9,8 +9,7 @@ promotion = "allowed"
 
 [tests]
 list = [
-  "unit.net.protocol_test",
-  "unit.net.websocket_protocol_test",
+  "unit.server.subsystem.network_test",
   "unit.server.core_test",
   "focused",
   "full",

@@ -750,6 +750,10 @@ def test_runtime_options(args: argparse.Namespace, selection_sha256: str) -> lis
         podman_policy.keep_id_userns(1000, 1000),
         "--user",
         "1000:1000",
+        # wlroots draws the outputs of the Wayland server into shared memory. The 64 MB of a
+        # container are not enough for one buffer of 7680x4320: a write beyond them is a SIGBUS.
+        "--shm-size",
+        "1g",
         # Acceptance needs the complete stdout/stderr, including noisy builds.
         # Host journald rate limits or file rotation can silently discard it.
         "--log-driver",

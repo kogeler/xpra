@@ -475,7 +475,8 @@ run_wayland() {
     # Native GTK event regressions exercise the installed client adapter too.
     CFLAGS='-O0 -g0' \
     CXXFLAGS='-O0 -g0' \
-    EXTRA_ARGS='--minimal --with-modules --with-server --with-client --with-gtk3 --with-keyboard --with-wayland_server --with-clipboard --with-dmabuf' \
+    # The cursors of the Wayland server are converted by the argb codec.
+    EXTRA_ARGS='--minimal --with-modules --with-server --with-client --with-gtk3 --with-keyboard --with-wayland_server --with-clipboard --with-dmabuf --with-argb' \
         python3 setup.py unittests unit/wayland/linkage_test.py
 
     local xpra_dir clipboard compositor events display keyboard output
