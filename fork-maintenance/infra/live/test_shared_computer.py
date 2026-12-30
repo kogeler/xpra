@@ -66,13 +66,13 @@ class SharedComputerTest(unittest.TestCase):
         self.assertIn(job.TOOLS_ROOT / "workspace.py", job.HARNESS_INPUTS)
 
     def test_the_suite_hands_its_processors_to_every_step(self) -> None:
-        args = Namespace(network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None, zed_directory=None, reserved=(7, 8))
+        args = Namespace(network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None, zed_directory=None, reserved=(7, 8), jobs=1)
         name, profile = suite.members("cpus")[0]
         with (tempfile.TemporaryDirectory() as raw, patch.object(job, "JOB_ROOT", Path(raw) / "jobs"),
               patch.object(job, "RESULT_ROOT", Path(raw) / "results"), patch.object(suite, "current_inputs", return_value=("a",)),
               patch.object(suite, "retained_record"), patch.object(suite, "validate_member", return_value="1" * 64),
               patch.object(suite, "unexplained_diagnostics", return_value=[]),
-              patch.object(suite.subprocess, "run", return_value=Namespace(returncode=0)) as run):
+              patch.object(suite.subprocess, "run", return_value=Namespace(returncode=0, stdout="")) as run):
             suite.run_members([(name, profile)], args, ("a",))
         self.assertEqual(len(run.call_args_list), 3)
         for call in run.call_args_list:

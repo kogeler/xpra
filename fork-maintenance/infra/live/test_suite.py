@@ -6,9 +6,11 @@ import unittest
 import hashlib
 import json
 from argparse import Namespace
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+from threading import Lock
+from time import sleep
 from unittest.mock import Mock, patch
 
 import suite
@@ -185,9 +187,9 @@ class LiveSuiteTest(unittest.TestCase):
                 patch.object(suite, "unexplained_diagnostics", return_value=[]) as audit,
                 patch.object(suite.job, "JOB_ROOT", Path(raw) / "jobs"),
                 patch.object(suite.job, "RESULT_ROOT", Path(raw) / "results"),
-                patch.object(suite.subprocess, "run", side_effect=lambda argv, **kw: commands.append(argv) or Mock(returncode=0)),
+                patch.object(suite.subprocess, "run", side_effect=lambda argv, **kw: commands.append(argv) or Mock(stdout="", returncode=0)),
             ):
-                args = Namespace(run="fresh-suite", network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None, zed_directory=None, reserved=(), from_gate=None)
+                args = Namespace(run="fresh-suite", network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None, zed_directory=None, reserved=(), jobs=1, from_gate=None)
                 self.assertEqual(suite.run_all(args), 0)
                 self.assertEqual(validate.call_count, 20)
                 self.assertEqual(audit.call_count, 20)
@@ -206,12 +208,81 @@ class LiveSuiteTest(unittest.TestCase):
             patch.object(suite, "check") as check,
             patch.object(suite.job, "JOB_ROOT", Path(raw) / "jobs"),
             patch.object(suite.job, "RESULT_ROOT", Path(raw) / "results"),
-            patch.object(suite.subprocess, "run", return_value=Mock(returncode=23)) as run,
+            patch.object(suite.subprocess, "run", return_value=Mock(stdout="", returncode=23)) as run,
         ):
-            args = Namespace(run="failed-suite", network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None, zed_directory=None, reserved=(), from_gate=None)
+            args = Namespace(run="failed-suite", network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None, zed_directory=None, reserved=(), jobs=1, from_gate=None)
             self.assertEqual(suite.run_all(args), 23)
             self.assertEqual(run.call_count, 1)
             check.assert_not_called()
+
+    def run_in_parallel(self, *, jobs, fail="", seconds=0.02):
+        """Run a whole suite whose steps only take time: what every step was, how many ran together, and the result."""
+        steps, busy, together = [], set(), []
+        lock = Lock()
+
+        def command(argv, **_kwargs):
+            step = argv[-2] if argv[-2] in ("wait", "remove") else "start"
+            run = argv[-1] if step != "start" else next(v for v in argv if v.startswith("RUN=")).removeprefix("RUN=")
+            gate = run.removeprefix("parallel-")
+            with lock:
+                steps.append((gate, step))
+                if step == "start":
+                    busy.add(gate)
+                    together.append(set(busy))
+            sleep(seconds)
+            with lock:
+                if step == "remove" or (gate, step) == (fail, "wait"):
+                    busy.discard(gate)
+            return Mock(stdout=f"{gate} {step}\n", returncode=23 if (gate, step) == (fail, "wait") else 0)
+
+        args = Namespace(run="parallel", network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None, zed_directory=None,
+                         reserved=(), jobs=jobs, from_gate=None)
+        with (
+            tempfile.TemporaryDirectory() as raw,
+            patch.object(suite, "current_inputs", return_value=("source", "queue", "harness")),
+            patch.object(suite, "check", return_value={"result": "passed"}) as check,
+            patch.object(suite, "retained_record", return_value={}),
+            patch.object(suite, "validate_member"),
+            patch.object(suite, "unexplained_diagnostics", return_value=[]),
+            patch.object(suite.job, "JOB_ROOT", Path(raw) / "jobs"),
+            patch.object(suite.job, "RESULT_ROOT", Path(raw) / "results"),
+            patch.object(suite.subprocess, "run", side_effect=command),
+            redirect_stdout(StringIO()), redirect_stderr(StringIO()) as errors,
+        ):
+            code = suite.run_all(args)
+        self.assertEqual(check.called, not code)
+        return steps, together, code, errors.getvalue()
+
+    def test_several_members_run_at_the_same_time(self):
+        gates = [suite.gate(run, profile) for run, profile in suite.members("parallel")]
+        for jobs in (1, 2, 4):
+            with self.subTest(jobs=jobs):
+                steps, together, code, _errors = self.run_in_parallel(jobs=jobs)
+                self.assertEqual(code, 0)
+                self.assertEqual(max(map(len, together)), jobs)
+                for gate in gates:
+                    self.assertEqual([step for name, step in steps if name == gate], ["start", "wait", "remove"])
+                # these two build the images, which the other members have to share:
+                self.assertEqual({name for name, _step in steps[:6]}, set(gates[:2]))
+                started = [name for name, step in steps if step == "start"]
+                if jobs == 1:
+                    self.assertEqual(started, gates)
+                else:
+                    self.assertEqual(sorted(started), sorted(gates))
+
+    def test_a_failure_lets_the_running_members_end(self):
+        gates = [suite.gate(run, profile) for run, profile in suite.members("parallel")]
+        for jobs, fail in ((1, gates[5]), (4, gates[5]), (4, gates[0])):
+            with self.subTest(jobs=jobs, fail=fail):
+                steps, _together, code, errors = self.run_in_parallel(jobs=jobs, fail=fail)
+                self.assertEqual(code, 23)
+                started = {name for name, step in steps if step == "start"}
+                # the failed one is kept for the diagnosis, the others are collected and removed:
+                self.assertEqual({name for name, step in steps if step == "remove"}, started - {fail})
+                self.assertLess(len(started), len(gates))
+                self.assertIn(f"failed: parallel-{fail}\n", errors)
+                not_run = next(line for line in errors.splitlines() if ": not run: " in line).split(": ")[-1].split()
+                self.assertEqual({name.removeprefix("parallel-") for name in not_run}, set(gates) - started)
 
     def test_a_suite_continues_from_any_gate(self):
         members = suite.members("any")
@@ -231,10 +302,10 @@ class LiveSuiteTest(unittest.TestCase):
             patch.object(suite, "unexplained_diagnostics", return_value=[]) as audit,
             patch.object(suite.job, "JOB_ROOT", Path(raw) / "jobs"),
             patch.object(suite.job, "RESULT_ROOT", Path(raw) / "results"),
-            patch.object(suite.subprocess, "run", return_value=Mock(returncode=0)) as run,
+            patch.object(suite.subprocess, "run", return_value=Mock(stdout="", returncode=0)) as run,
         ):
             args = Namespace(run="continued-suite", network_profile=suite.DEFAULT_NETWORK_PROFILE,
-                             render_node=None, zed_directory=None, reserved=(), from_gate=gate)
+                             render_node=None, zed_directory=None, reserved=(), jobs=1, from_gate=gate)
             self.assertEqual(suite.run_all(args), 0)
             started = [call.args[0] for call in run.call_args_list[::3]]
             self.assertEqual([f"RUN={name}" for name, _profile in members[15:]],
@@ -305,10 +376,10 @@ class LiveSuiteTest(unittest.TestCase):
                 if change:
                     change(record)
                 records[values["RUN"]] = record
-            return Mock(returncode=0)
+            return Mock(stdout="", returncode=0)
 
         args = Namespace(run="no-gpu", gate=gate, network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None,
-                         zed_directory=None, reserved=(), from_gate=None)
+                         zed_directory=None, reserved=(), jobs=1, from_gate=None)
         with (
             tempfile.TemporaryDirectory() as raw,
             patch.object(suite, "current_inputs", return_value=("a" * 40, "b" * 64, "c" * 64)),
@@ -362,10 +433,10 @@ class LiveSuiteTest(unittest.TestCase):
             patch.object(suite, "validate_member", side_effect=suite.job.JobError("peer warning")),
             patch.object(suite.job, "JOB_ROOT", Path(raw) / "jobs"),
             patch.object(suite.job, "RESULT_ROOT", Path(raw) / "results"),
-            patch.object(suite.subprocess, "run", return_value=Mock(returncode=0)) as run,
+            patch.object(suite.subprocess, "run", return_value=Mock(stdout="", returncode=0)) as run,
         ):
             args = Namespace(run="warning-suite", network_profile=suite.DEFAULT_NETWORK_PROFILE,
-                             render_node=None, zed_directory=None, reserved=(), from_gate=None)
+                             render_node=None, zed_directory=None, reserved=(), jobs=1, from_gate=None)
             with self.assertRaisesRegex(suite.job.JobError, "peer warning"):
                 suite.run_all(args)
             self.assertEqual(run.call_count, 3)

@@ -186,9 +186,14 @@ make -C fork-maintenance live-suite-check STACK=develop RUN=<fresh-prefix>
 ```
 
 The controller calls the existing named `live-start`, `live-wait` (including
-collection) and `live-remove` for each member serially. Every profile has two
-directions, which run one after the other, so that a failure shows at once whether
-it belongs to one of them:
+collection) and `live-remove` for each member. Four members run at the same time;
+`JOBS=<n>` changes that, and `JOBS=1` runs them one after another in the order of
+the table. The first member of each direction runs before the others of that
+direction, because it builds the images which they have to share. With
+[`CPUS=`](worktrees.md#fewer-processors) the default is one member.
+
+Every profile has two directions, which are next to each other, so that a failure
+shows at once whether it belongs to one of them:
 
 | Server on Ubuntu 26.04, client on Debian 13 | Server on Debian 13, client on Ubuntu 26.04 |
 |---|---|
@@ -215,16 +220,21 @@ The run name is `<prefix>-<gate>`, where the gate is defined in
 `infra/live/profiles.py` (hardware gate names retain their `live-wayland-*`
 spelling). No workloads run in the control shell itself. If interrupted, inspect
 the current member with `live-status`/`live-logs` and complete its lifecycle;
-never launch a duplicate under an existing name. A failed member stops the
-controller. `FROM=<gate>` starts it at that gate instead of the first one and
-runs it and every later gate; such a continuation never prints or implies a
-suite result.
+never launch a duplicate under an existing name. After a failure the controller
+starts no further member. Those which are running still end, and are collected and
+removed; only the failed one is kept. It then lists what has passed, what has
+failed and what was not run. `FROM=<gate>` starts it at that gate instead of the
+first one and runs it and every later gate; such a continuation never prints or
+implies a suite result.
 
 ### The live loop: fix and continue, then one complete pass
 
-A live profile takes minutes and the complete set about two hours, so a fix is
-never tested by rerunning the whole set. Every failure is fixed where it
-appears, and the walk continues from that gate:
+A live profile takes minutes and the complete set about 40 minutes (about two
+hours with `JOBS=1`), so a fix is never tested by rerunning the whole set. Every
+failure is fixed where it appears, and the walk continues from that gate. Run the
+gates which a change touches first, each by its own target; only then start the
+walk. When several members have failed, continue from the first of them in the
+order of the table.
 
 1. **Walk.** Start `live-all` under a fresh prefix. When a gate fails, stop
    there: read its evidence, decide from evidence whether the product or the
