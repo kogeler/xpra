@@ -12,7 +12,10 @@ import re
 import subprocess
 import sys
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event, Lock
+from time import monotonic
 
 import job
 import log_audit
@@ -31,6 +34,9 @@ from profiles import (
     exchanged_gate,
 )
 
+
+# how many members run at the same time, unless they only have some of the processors:
+DEFAULT_JOBS = 4
 
 PEER_LOGS = ("server.stdout", "server.stderr", "client.stdout", "client.stderr")
 PEER_WARNING_PATTERNS = {
@@ -137,6 +143,10 @@ def validate_member(run: str, record: dict[str, object]) -> str:
     return digest
 
 
+class MemberFailed(Exception):
+    """A step of one member has failed; its output says why."""
+
+
 Profile = tuple[str, str, str, str, str]
 Members = list[tuple[str, Profile]]
 
@@ -160,7 +170,7 @@ def without_gpu_members(prefix: str, only: str = "") -> Members:
 
 
 def members(prefix: str) -> Members:
-    """Every profile in both directions, one after the other: a failure shows at once if it belongs to one of them."""
+    """Every profile in both directions, next to each other: a failure shows at once if it belongs to one of them."""
     job.validate_name(prefix)
     # Exercise the shared clipboard/draw queue first, then the other profiles.
     profiles = sorted(
@@ -295,8 +305,20 @@ def continuation(prefix: str, first: str | None) -> list[tuple[str, tuple[str, s
     return runs[gates.index(first):]
 
 
+def in_order_of_images(runs: Members) -> tuple[Members, Members]:
+    """The first member of each direction builds the images which the other ones of that direction have to share."""
+    first: dict[bool, tuple[str, Profile]] = {}
+    for member in runs:
+        first.setdefault(exchanged(member[0]), member)
+    return list(first.values()), [member for member in runs if member not in first.values()]
+
+
 def run_members(runs: Members, args: argparse.Namespace, expected: tuple[str, str, str]) -> tuple[int, int]:
-    """Run these one after another; return the first error code, and the number of unexplained diagnostics."""
+    """
+    Run these, up to `args.jobs` of them at the same time.
+    Returns the first error code, and the number of unexplained diagnostics.
+    After a failure nothing more is started, and those which are running still end in the ordinary way.
+    """
     for run, _profile in runs:
         for path in (
             job.record_path(run), job.freeze_record_path(run), job.freeze_prelaunch_path(run),
@@ -305,10 +327,22 @@ def run_members(runs: Members, args: argparse.Namespace, expected: tuple[str, st
         ):
             if path.exists() or path.is_symlink():
                 raise job.JobError(f"live suite requires fresh RUN names: {path}")
-    unexplained = 0
-    for run, profile in runs:
-        if current_inputs() != expected:
-            raise job.JobError("live suite candidate changed; do not combine different candidates")
+    stop = Event()
+    # for the output, and for everything which this process does itself:
+    lock = Lock()
+    codes: list[int] = []
+    passed: list[str] = []
+    failed: list[str] = []
+    unexplained: list[str] = []
+
+    def run_member(run: str, profile: Profile) -> None:
+        with lock:
+            if stop.is_set():
+                return
+            if current_inputs() != expected:
+                raise job.JobError("live suite candidate changed; do not combine different candidates")
+            print(f"live suite: {run}", flush=True)
+        begun = monotonic()
         application, lifecycle, encoding, policy, alpha = profile
         command = [
             "make", "--no-print-directory", "-C", str(job.MAINTENANCE_ROOT), "live-start",
@@ -324,25 +358,55 @@ def run_members(runs: Members, args: argparse.Namespace, expected: tuple[str, st
             command.append(f"RENDER_NODE={args.render_node}")
         if args.zed_directory:
             command.append(f"ZED_DIRECTORY={args.zed_directory}")
-        print(f"live suite: {run}", flush=True)
         for invocation in (
             command,
             [sys.executable, str(Path(job.__file__)), "wait", run],
             [sys.executable, str(Path(job.__file__)), "remove", run],
         ):
-            result = subprocess.run(invocation, check=False, **workspace.inherit(args.reserved))
-            if result.returncode:
-                print(f"live suite stopped at {run}; inspect its named logs before retrying", file=sys.stderr)
-                return result.returncode, unexplained
-        # A rendering/paste pass cannot conceal a late startup or conversion
-        # warning. Stop before launching another physical profile.
-        digest = validate_member(run, retained_record(run))
-        # The other diagnostics are read from the retained logs again by every check,
-        # so the remaining profiles can still run and show theirs.
-        for text in unexplained_diagnostics(run, digest):
-            print(f"unexplained diagnostic: {text}", flush=True)
-            unexplained += 1
-    return 0, unexplained
+            result = subprocess.run(
+                invocation, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+                **workspace.inherit(args.reserved))
+            with lock:
+                # the lines of one step stay together:
+                print(result.stdout, end="", flush=True)
+                if result.returncode:
+                    codes.append(result.returncode)
+                    print(f"live suite stopped at {run}; inspect its named logs before retrying", file=sys.stderr, flush=True)
+                    raise MemberFailed(run)
+        with lock:
+            # A rendering/paste pass cannot conceal a late startup or conversion
+            # warning. Stop before launching another physical profile.
+            digest = validate_member(run, retained_record(run))
+            # The other diagnostics are read from the retained logs again by every check,
+            # so the remaining profiles can still run and show theirs.
+            for text in unexplained_diagnostics(run, digest):
+                print(f"unexplained diagnostic: {text}", flush=True)
+                unexplained.append(text)
+            passed.append(run)
+            print(f"live suite: {run} passed in {(monotonic() - begun) / 60:.1f} minutes", flush=True)
+
+    def attempt(run: str, profile: Profile) -> None:
+        try:
+            run_member(run, profile)
+        except BaseException:
+            failed.append(run)
+            stop.set()
+            raise
+
+    try:
+        for members_at_once in in_order_of_images(runs):
+            with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+                started = [pool.submit(attempt, run, profile) for run, profile in members_at_once]
+            for future in started:
+                future.result()
+    except MemberFailed:
+        pass
+    finally:
+        if failed:
+            for name, names in (("passed", passed), ("failed", failed), ("not run", [
+                    run for run, _profile in runs if run not in passed + failed])):
+                print(f"live suite: {name}: {' '.join(names) or 'none'}", file=sys.stderr, flush=True)
+    return codes[0] if codes else 0, len(unexplained)
 
 
 def run_without_gpu(args: argparse.Namespace) -> int:
@@ -397,7 +461,12 @@ def main() -> int:
     )
     parser.add_argument("--gate", default="", help="only this gate (without-gpu only)")
     parser.add_argument("--cpus", type=int, help="run on this number of processors, which no other such job has")
+    parser.add_argument("--jobs", type=int, help=f"run this many members at the same time: {DEFAULT_JOBS}, or 1 with --cpus")
     args = parser.parse_args()
+    if args.jobs is None:
+        args.jobs = 1 if args.cpus else DEFAULT_JOBS
+    if args.jobs < 1:
+        parser.error("--jobs must be at least 1")
     try:
         args.reserved = workspace.processors(args.cpus)
         if args.action == "without-gpu":

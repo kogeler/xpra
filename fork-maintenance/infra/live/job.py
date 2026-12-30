@@ -15,6 +15,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 import uuid
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -308,9 +309,18 @@ def prepare_private_state() -> None:
         ensure_private_directory(path, create=True)
 
 
+# A transition freezes the inputs, or validates the evidence, of one job. This only ends a wait for one which hangs:
+LIFECYCLE_LOCK_SECONDS = 600
+
+
 @contextmanager
 def lifecycle_lock(run: str) -> Any:
-    """Serialize lifecycle transitions with a retained, crash-releasing lock."""
+    """
+    Serialize lifecycle transitions with a retained, crash-releasing lock.
+
+    Jobs which run at the same time wait for each other here. Every transition reads the state of
+    its job again once it has the lock.
+    """
     validate_name(run)
     path = JOB_ROOT / ".lifecycle.lock"
     ensure_private_directory(path.parent, create=True)
@@ -332,10 +342,15 @@ def lifecycle_lock(run: str) -> Any:
             or info.st_mode & 0o177
         ):
             raise JobError(f"unsafe live lifecycle lock: {path}")
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise JobError(f"a live lifecycle transition is already active: {run}") from error
+        deadline = time.monotonic() + LIFECYCLE_LOCK_SECONDS
+        while True:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError as error:
+                if time.monotonic() >= deadline:
+                    raise JobError(f"another live lifecycle transition does not end: {run}") from error
+                time.sleep(0.2)
         yield descriptor
     finally:
         os.close(descriptor)

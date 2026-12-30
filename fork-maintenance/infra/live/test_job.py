@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unicodedata
 import unittest
 from argparse import Namespace
@@ -3827,6 +3829,30 @@ int main(int argc, char **argv) {
         with job.lifecycle_lock("stale"):
             pass
         with job.lifecycle_lock("stale"):
+            pass
+
+    def test_transitions_of_parallel_jobs_wait_for_each_other(self) -> None:
+        job.prepare_private_state()
+        order: list[str] = []
+        held = threading.Event()
+
+        def first() -> None:
+            with job.lifecycle_lock("first"):
+                held.set()
+                time.sleep(0.5)
+                order.append("first")
+        thread = threading.Thread(target=first)
+        thread.start()
+        self.assertTrue(held.wait(5))
+        with job.lifecycle_lock("second"):
+            order.append("second")
+        thread.join()
+        self.assertEqual(order, ["first", "second"])
+        # but not for ever:
+        with (
+            job.lifecycle_lock("hangs"), patch.object(job, "LIFECYCLE_LOCK_SECONDS", 0.3),
+            self.assertRaisesRegex(job.JobError, "does not end: other"), job.lifecycle_lock("other"),
+        ):
             pass
 
     def test_lifecycle_lock_rejects_a_fifo(self) -> None:

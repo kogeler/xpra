@@ -45,6 +45,7 @@ DISTRO ?=
 BUILD ?=
 ONLY ?=
 CPUS ?=
+JOBS ?=
 THROTTLE ?=
 SCRATCH ?=
 
@@ -71,6 +72,7 @@ export XPRA_FORK_SELECTOR := $(SELECTOR)
 export XPRA_FORK_BUILD := $(BUILD)
 export XPRA_FORK_ONLY := $(ONLY)
 export XPRA_FORK_CPUS := $(CPUS)
+export XPRA_FORK_LIVE_JOBS := $(JOBS)
 export XPRA_FORK_THROTTLE := $(THROTTLE)
 export XPRA_FORK_DISTRO := $(DISTRO)
 export XPRA_ARTIFACT_CONFIRM := $(CONFIRM)
@@ -208,7 +210,8 @@ help:
 		'make -C fork-maintenance live-profile-list' \
 		'    List tracked client network profiles; profiles.yml supplies the default' \
 		'make -C fork-maintenance live-xpra-opengl-hardware STACK=develop RUN=unique-name' \
-		'make -C fork-maintenance live-all STACK=develop RUN=unique-prefix' \
+		'make -C fork-maintenance live-all STACK=develop RUN=unique-prefix [JOBS=1]' \
+		'    Four of its tests run at the same time; JOBS changes that' \
 		'make -C fork-maintenance live-all STACK=develop RUN=unique-prefix FROM=live-h264' \
 		'    After a fix, continue with the failed gate and the ones after it (never acceptance)' \
 		'make -C fork-maintenance live-without-gpu STACK=develop RUN=unique-prefix [GATE=live-rgb]' \
@@ -569,6 +572,7 @@ live-all: live-stack-policy-check isolated-start-check selector-check run-name-c
 	if [[ -n "$${XPRA_FORK_ZED_DIRECTORY}" ]]; then set -- "$$@" --zed-directory "$${XPRA_FORK_ZED_DIRECTORY}"; fi; \
 	if [[ -n "$${XPRA_FORK_LIVE_FROM}" ]]; then set -- "$$@" --from "$${XPRA_FORK_LIVE_FROM}"; fi; \
 	if [[ -n "$${XPRA_FORK_CPUS}" ]]; then set -- "$$@" --cpus "$${XPRA_FORK_CPUS}"; fi; \
+	if [[ -n "$${XPRA_FORK_LIVE_JOBS}" ]]; then set -- "$$@" --jobs "$${XPRA_FORK_LIVE_JOBS}"; fi; \
 	"$$@"
 
 live-without-gpu: live-stack-policy-check isolated-start-check selector-check run-name-check dev-venv-check
@@ -576,6 +580,7 @@ live-without-gpu: live-stack-policy-check isolated-start-check selector-check ru
 		--network-profile "$${XPRA_FORK_NETWORK_PROFILE}"; \
 	if [[ -n "$${XPRA_FORK_ZED_DIRECTORY}" ]]; then set -- "$$@" --zed-directory "$${XPRA_FORK_ZED_DIRECTORY}"; fi; \
 	if [[ -n "$${XPRA_FORK_CPUS}" ]]; then set -- "$$@" --cpus "$${XPRA_FORK_CPUS}"; fi; \
+	if [[ -n "$${XPRA_FORK_LIVE_JOBS}" ]]; then set -- "$$@" --jobs "$${XPRA_FORK_LIVE_JOBS}"; fi; \
 	"$$@"
 
 live-suite-check: live-stack-policy-check run-name-check dev-venv-check

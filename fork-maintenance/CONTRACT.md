@@ -1118,8 +1118,9 @@ with one complete pass of all members through
 `live-all STACK=develop RUN=<fresh-prefix>` without a fix in between. A single
 profile, a `FROM=<gate>` continuation, a case gate declaration or a previous
 partial suite cannot accept an alteration. Each profile uses its own named
-supervised job; the suite runs them serially, collects and removes each
-completed runtime before the next, and stops at the first failure. A fix is
+supervised job; the suite runs several of them at the same time (`JOBS`),
+collects and removes each completed runtime, and starts nothing more after the
+first failure. A fix is
 never tested by rerunning the whole set: the failed gate is fixed (under
 [test ownership and defects](../AGENTS.md#test-ownership-and-defects)) and the walk
 continues from it (`FROM=<gate>`, next fresh prefix) to the last gate, then a

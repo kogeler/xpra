@@ -96,7 +96,8 @@ make -C fork-maintenance live-without-gpu STACK=develop RUN=<name> CPUS=4 \
 The processors are taken from those which no other such job has. Locks in
 `/run/user/<uid>/` hold them until the last process of the job ends, however it ends.
 When too few are free, the job refuses at once and does not wait. Jobs without `CPUS`
-take none, and may run on the same processors.
+take none, and may run on the same processors. A live suite with `CPUS` runs one test at a
+time, unless `JOBS=<n>` says otherwise: several would share these processors.
 
 ## What a checkout leaves behind
 
