@@ -28,7 +28,8 @@ from xpra.wayland.server.wlroots cimport (
     wlr_xdg_toplevel_move_event, wlr_xdg_toplevel_resize_event, wlr_xdg_toplevel_show_window_menu_event,
     wlr_xdg_toplevel_set_size, wlr_xdg_toplevel_set_activated,
     wlr_xdg_toplevel_set_maximized, wlr_xdg_toplevel_set_fullscreen, wlr_xdg_toplevel_send_close,
-    wlr_xdg_toplevel_decoration_v1_set_mode, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE,
+    wlr_xdg_toplevel_decoration_v1_set_mode,
+    WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE,
     wlr_xdg_surface_schedule_configure,
     WLR_XDG_SURFACE_ROLE_TOPLEVEL,
     WLR_EDGE_TOP, WLR_EDGE_BOTTOM, WLR_EDGE_LEFT, WLR_EDGE_RIGHT,
@@ -71,6 +72,7 @@ cdef enum SurfaceListener:
     L_SET_APP_ID
     L_SET_PARENT
     L_REQUEST_SHOW_WINDOW_MENU
+    L_DECORATION_REQUEST_MODE
     L_DECORATION_DESTROY
     N_LISTENERS
 
@@ -174,6 +176,8 @@ cdef class Surface(WaylandSurface):
             show_menu_event = <wlr_xdg_toplevel_show_window_menu_event*>data
             self.request_show_window_menu(show_menu_event.serial,
                                           show_menu_event.x, show_menu_event.y)
+        elif slot == L_DECORATION_REQUEST_MODE:
+            self.apply_decoration_mode()
         elif slot == L_DECORATION_DESTROY:
             self.clear_decoration()
         else:
@@ -204,12 +208,13 @@ cdef class Surface(WaylandSurface):
     cdef void set_decoration(self, wlr_xdg_toplevel_decoration_v1 *decoration) noexcept:
         self.clear_decoration()
         self.decoration = decoration
-        # we may have to hold on to it until the surface is initialized,
-        # and the client can destroy it before that:
+        # we hold on to it, since the application can ask for another mode at any time:
+        self.add_listener(L_DECORATION_REQUEST_MODE, &decoration.events.request_mode)
         self.add_listener(L_DECORATION_DESTROY, &decoration.events.destroy)
         self.apply_decoration_mode()
 
     cdef void clear_decoration(self) noexcept:
+        self._detach_slot(L_DECORATION_REQUEST_MODE)
         self._detach_slot(L_DECORATION_DESTROY)
         self.decoration = NULL
 
@@ -220,9 +225,17 @@ cdef class Surface(WaylandSurface):
         if not self.wlr_xdg_surface.initialized:
             log("deferring toplevel decoration mode until surface is initialized")
             return
-        log("setting server-side decoration mode for surface %i", self.wid)
-        wlr_xdg_toplevel_decoration_v1_set_mode(decoration, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE)
-        self.clear_decoration()
+        # the xpra client draws the frame, unless the application prefers to do it:
+        if decoration.requested_mode == WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE:
+            log("setting client-side decoration mode for surface %i", self.wid)
+            wlr_xdg_toplevel_decoration_v1_set_mode(decoration, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE)
+        else:
+            log("setting server-side decoration mode for surface %i", self.wid)
+            wlr_xdg_toplevel_decoration_v1_set_mode(decoration, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE)
+
+    def has_server_decorations(self) -> bool:
+        """ True if the application relies on us for drawing the window's frame """
+        return self.decoration != NULL and self.decoration.scheduled_mode == WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE
 
     cdef void map(self) noexcept:
         toplevel = self.wlr_xdg_surface.toplevel
@@ -372,8 +385,6 @@ cdef class Surface(WaylandSurface):
                     log("Surface initialized, sending first configure")
                     wlr_xdg_toplevel_set_size(xdg_surface.toplevel, 0, 0)
                     wlr_xdg_surface_schedule_configure(xdg_surface)
-            else:
-                self.apply_decoration_mode()
 
         size = get_window_size(&xdg_surface.geometry)
         wlr_surf = xdg_surface.surface

@@ -1124,6 +1124,33 @@ class WaylandWindowStateTest(unittest.TestCase):
         told = self.window.get_property("surface").set_state.call_args_list
         self.assertEqual([tuple(args) for args, _ in told], [(True, False), (True, True)])
 
+    def test_the_frame_follows_the_application(self):
+        # `xdg-decoration`, the clients are sent every change
+        self.window._internal_set_property("decorations", False)
+        changes = []
+        for prop in self.window.get_dynamic_property_names():
+            self.window.managed_connect(f"notify::{prop}", lambda window, pspec: changes.append((pspec.name, window.get(pspec.name))))
+        with patch.object(WaylandWindowServer, "window_sources", return_value=()):
+            for decorations in (False, True, True, False):
+                self.window.get_property("surface").has_server_decorations.return_value = decorations
+                self.manager.commit(7, True, (160, 120), (), [])
+        self.assertEqual([change for change in changes if change[0] == "decorations"],
+                         [("decorations", True), ("decorations", False)])
+
+    def test_the_frame_is_known_when_the_window_is_sent(self):
+        # the application can ask for it after its first commit, but before its first picture
+        for decorations in (True, False):
+            self.window._internal_set_property("decorations", not decorations)
+            self.window._internal_set_property("geometry", (0, 0, 0, 0))
+            self.window.get_property("surface").has_server_decorations.return_value = decorations
+            sent = []
+            with patch.object(WaylandWindowServer, "window_sources", return_value=()), \
+                    patch.object(WaylandWindowServer, "_do_send_new_window_packet",
+                                 lambda _self, _type, window, _geometry: sent.append(window.get_property("decorations"))):
+                self.manager.map(7, "title", "app-id", (160, 120))
+                self.manager.commit(7, True, (160, 120), (), [])
+            self.assertEqual(sent, [decorations])
+
     def test_other_states_do_not_configure_the_application(self):
         # ie: the html5 client sends this every time the focus changes
         for state in ({}, {"focused": True}):
