@@ -98,6 +98,8 @@ THIN_LINES = 10
 GAME_UPDATES = 2
 CLIENT_DRAW_RE = re.compile(rb"process_draw: .* for window +(?P<wid>[0-9]+), ")
 VIDEO_DRAW = b"using   h264 encoding"
+WINDOW_FRAME_RE = re.compile(rb"get_client_window_class\(.*'decorations': (?P<framed>True|False).*'title': '"
+                             + fixture.FRAME_TITLE.encode() + rb"(?P<name>[a-z]+)'")
 WINDOW_CREATED = b" make_new_window("
 # the decode thread installs its filter once it has loaded every codec:
 CODECS_LOADED = b" seccomp installed=True"
@@ -140,7 +142,7 @@ SCENARIOS = {
         *COMMON_CHECKS, "typed_alone", "second_client_typed", "first_client_still_types",
     )),
     "program-frames": ProgramScenario("frames", (
-        *COMMON_CHECKS, "frames_as_negotiated", "frame_follows_each_change", "framed_picture_exact", "clicks_arrive_in_place",
+        *COMMON_CHECKS, "frames_known_from_the_start", "frames_as_negotiated", "frame_follows_each_change", "framed_picture_exact", "clicks_arrive_in_place",
         "later_client_shows_the_frames", "close_requests_arrive", "refused_window_stays", "readonly_client_closes_nothing",
     )),
 }
@@ -482,7 +484,12 @@ def evaluate(name: str, directory: Path, wid: int, *, gpu: bool = True) -> dict[
             for (client, name, count), close in zip(FRAME_CLOSES, observed["closes"])
         ]
         by_user = [close for close in evidence["closes"] if close["client"] == "first"]
+        evidence["created"] = {
+            match["name"].decode(): match["framed"] == b"True" for match in WINDOW_FRAME_RE.finditer(client_log)}
         checks.update({
+            # a frame which comes or goes later is seen by the user (`late` has nothing to say at the start):
+            "frames_known_from_the_start": all(
+                evidence["created"].get(name) == framed for name, framed in FRAMED.items() if name not in ("gtk", "late")),
             "frames_as_negotiated": evidence["first_client"] == FRAMED,
             "frame_follows_each_change": all(step["observed"] == step["expected"] for step in evidence["steps"]),
             # below the title bar which this client draws:

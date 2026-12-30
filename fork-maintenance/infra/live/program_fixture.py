@@ -327,6 +327,11 @@ class FrameWindows:
             self.request(window["xdg_surface"], 3, "iiii", 0, 0, *SIZE)
             self.request(window["surface"], 6)
         self.decorate(window)
+        if name == "client":
+            # like Zed, which asks when the server has already decided, but before it shows the window
+            self.request(window["surface"], 6)
+            self.ask(name, name)
+            return
         if name in FRAME_MODES:
             self.ask(name, name)
         self.request(window["surface"], 6)

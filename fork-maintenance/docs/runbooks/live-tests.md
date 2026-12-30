@@ -656,6 +656,10 @@ default instead: the first client draws the title bars itself, inside of its win
 picture below them. When the second client attaches, the server fixes the size of the windows, and a client which finds
 this leaves the title bars to Openbox. So both kinds are tested.
 
+Zed draws its frame itself, which is its default, in `live-rgb`. Its window then has round corners, an alpha channel and a
+shadow around it: the server has to take the window without the shadow, and the pointer arrives with this offset. Xpra does not
+use H.264 for a window with alpha, so in `live-h264` Zed leaves the frame to Xpra (`start_zed.sh server`) and is opaque.
+
 Do not judge the frames of Openbox by the screen of the first client. Picom sometimes does not
 repaint the title bar of a new window with an alpha channel, also for ordinary GTK windows without Xpra; it is there
 once the window changes or Picom ends. The scenario reads the size of the frame instead.

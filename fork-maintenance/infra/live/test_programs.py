@@ -295,6 +295,9 @@ class ProgramVerdictTest(unittest.TestCase):
 
     def test_frames(self) -> None:
         self.write("server.stderr", SURFACE % (320, 287))
+        created = {name: b"get_client_window_class((0, 0, 320, 240), typedict({'decorations': %r, 'title': 'Frame %s'}), False)\n"
+                   % (framed, name.encode()) for name, framed in programs.FRAMED.items() if name != "gtk"}
+        self.write("client.stdout", b"".join(created.values()))
 
         def window(name: str, x: int = 5, y: int = 50) -> None:
             image = Image.new("RGB", (330, 295), (230, 230, 230))
@@ -309,6 +312,12 @@ class ProgramVerdictTest(unittest.TestCase):
             self.write(programs.FRAMES_ARTIFACT, json.dumps(observed))
             return self.failed("program-frames")
         self.assertEqual(failed(), set())
+        # the client is told later that this window has a frame of its own, or it never shows the window:
+        for wrong in (created["server"].replace(b"server", b"client"), b""):
+            with self.subTest(wrong=wrong):
+                self.write("client.stdout", b"".join({**created, "client": wrong}.values()))
+                self.assertEqual(failed(), {"frames_known_from_the_start"})
+        self.write("client.stdout", b"".join(created.values()))
         # nobody draws a frame, or the client draws one around the window which has its own:
         no_frame = {"extents": [0, 0, 0, 0], "size": [320, 240]}
         for client, check in (("first", "frames_as_negotiated"), ("second", "later_client_shows_the_frames")):

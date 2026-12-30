@@ -76,6 +76,10 @@ Retire the case when the Wayland server of upstream sends `decorations` for thes
    answer makes the application commit, and an answer to that commit would never end.
 3. Each commit copies the mode into the property. The window may have been sent to the clients before: then
    they get the change as metadata.
+
+   A new window is sent by the `commit()` which maps it. wlroots emits `map` before that commit, so sending the window from
+   `map()` told the clients the state of the commit before. Zed asks for its own frame between the two,
+   and the clients created its window with a frame which went at once.
 4. When the application destroys the object, both listeners go, which wlroots requires. The next commit removes the frame.
    When the window is destroyed, wlroots destroys the object first.
 
@@ -92,7 +96,9 @@ frame work: without it the frame has a button which does nothing. Each works alo
 
 ## Commit scope and non-goals
 
-- An application which draws its own frame keeps it. It is not asked to give it up.
+- An application which draws its own frame keeps it. It is not asked to give it up. Its window may no longer
+  be opaque then: Zed has round corners, and stops to declare an opaque region. Xpra uses no H.264 for a window with
+  alpha, as for any other. Zed has the option `"window_decorations": "server"`.
 - The X11 server is not changed.
 - The older protocol of KDE (`org_kde_kwin_server_decoration`), which GTK3 speaks, is not offered.
 
@@ -105,6 +111,7 @@ application which asks for its own frame is told that the server draws it.
 
 `test_the_frame_follows_the_application` in `window_test` uses the real model and requires one notification for each
 change of a dynamic property, which is what the clients get. The surface is a mock. On the clean source there is none.
+`test_the_frame_is_known_when_the_window_is_sent` shows a window whose application has asked after its first commit.
 
 Neither one shows a frame. The live scenario does.
 
@@ -114,7 +121,10 @@ Neither one shows a frame. The live scenario does.
 with five windows, one for each row of the table, and one which asks after its window is known to the client. The
 first client has the default options and draws the title bars itself. The program changes its mind five times. The picture
 below a title bar must be exact, and two clicks must arrive where the user has clicked. A second client, which attaches
-later, must show the same frames; there the window manager draws them.
+later, must show the same frames; there the window manager draws them. The window which draws its own frame asks for it like
+Zed, and the client has to create it without one.
+
+The Zed editor runs in `live-rgb` with its own frame, which is its default, and in `live-h264` with the one of the client.
 
 Spotify itself is not in the test. The clients for Windows, macOS and HTML5 were not tried.
 
