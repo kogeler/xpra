@@ -3,7 +3,9 @@
 """Ordinary Wayland programs, used the way a person uses them.
 
 `animation`, `states`, `movie`, `player`, `editor` and `typing` are GTK3 windows, `game` and `game-fullscreen` are
-pygame (SDL2) programs. They are driven by real keys and record what they have drawn or received, never what the client should show.
+pygame (SDL2) programs. `frames` is a GTK3 window with the title bar of GTK, which opens more windows of its own,
+see `FrameWindows`. They are driven by real keys and record what they have drawn or received, never what the client
+should show.
 """
 
 from __future__ import annotations
@@ -12,6 +14,8 @@ import hashlib
 import json
 import os
 import random
+import socket
+import struct
 import sys
 from pathlib import Path
 from time import monotonic_ns
@@ -19,7 +23,7 @@ from time import monotonic_ns
 TITLE = "Xpra Live Program"
 PID_ARTIFACT = Path("/artifacts/program.pid")
 EVENTS_ARTIFACT = Path("/artifacts/program.jsonl")
-PROGRAMS = ("animation", "states", "movie", "player", "editor", "typing", "game", "game-fullscreen")
+PROGRAMS = ("animation", "states", "movie", "player", "editor", "typing", "game", "game-fullscreen", "frames")
 SIZE = (320, 240)
 GAME_SIZE = (640, 480)
 VIDEO_HEIGHT = 360
@@ -31,6 +35,12 @@ BACKGROUND = (30, 60, 90)
 BOX_COLOURS = ((0, 160, 0), (200, 0, 0))
 # what the user does to a window without its program, see `manage_window`:
 WINDOW_ACTIONS = ("maximize", "unmaximize", "fullscreen", "unfullscreen")
+# the windows of `frames`: who draws the frame is negotiated with `xdg-decoration`, in the way each of them does it.
+# `undecided` has no preference, like a program which leaves it to the desktop, `late` asks when its window is
+# already known to the server, and `client` does not close when it is asked to.
+FRAME_WINDOWS = ("undecided", "server", "client", "late")
+FRAME_TITLE = "Frame "
+FRAME_MODES = {"client": 1, "server": 2}
 # `large_text`, 29 characters each:
 PASTE_LINES = 80_000
 
@@ -230,6 +240,213 @@ def gtk_program(mode: str, events: Events) -> int:
     return 0
 
 
+class FrameWindows:
+    """
+    A Wayland client which writes the protocol itself: no toolkit negotiates its frame in all these ways,
+    or lets a program change its mind.
+    """
+    INTERFACES = {"wl_compositor": 4, "wl_shm": 1, "wl_seat": 1, "xdg_wm_base": 1, "zxdg_decoration_manager_v1": 1}
+    MODE_NAMES = {value: name for name, value in FRAME_MODES.items()}
+
+    def __init__(self, events: Events) -> None:
+        self.record = events.record
+        self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.socket.connect(os.path.join(os.environ["XDG_RUNTIME_DIR"], os.environ["WAYLAND_DISPLAY"]))
+        self.last_id = 1
+        self.received = b""
+        # what the events of each object do, by opcode:
+        self.handlers: dict[int, dict] = {1: {0: self.protocol_error}}
+        self.globals: dict[str, int] = {}
+        self.windows: dict[str, dict] = {}
+        self.pointer = {"window": "", "position": (0, 0)}
+        registry = self.request(1, 1, "n")
+        self.handlers[registry] = {0: lambda data: self.bind(registry, data)}
+        synced: list[bool] = []
+        self.handlers[self.request(1, 0, "n")] = {0: lambda _data: synced.append(True)}
+        while not synced:
+            self.process()
+        self.handlers[self.globals["xdg_wm_base"]] = {0: lambda data: self.request(self.globals["xdg_wm_base"], 3, data)}
+        pointer = self.request(self.globals["wl_seat"], 0, "n")
+        self.handlers[pointer] = {0: self.pointer_enter, 2: self.pointer_motion, 3: self.pointer_button}
+        for name in FRAME_WINDOWS:
+            self.open(name)
+
+    def request(self, obj: int, opcode: int, signature: str | bytes = "", *args, fds=()) -> int:
+        """Send a request, whose arguments may be raw bytes, and return the id of the object which it creates."""
+        new_id = 0
+        body = signature if isinstance(signature, bytes) else b""
+        values = list(args)
+        for kind in signature if isinstance(signature, str) else "":
+            if kind == "n":
+                self.last_id = new_id = self.last_id + 1
+                body += struct.pack("=I", new_id)
+            elif kind == "s":
+                data = values.pop(0).encode() + b"\0"
+                body += struct.pack("=I", len(data)) + data + b"\0" * (-len(data) % 4)
+            else:
+                body += struct.pack("=i" if kind == "i" else "=I", values.pop(0))
+        socket.send_fds(self.socket, [struct.pack("=II", obj, (len(body) + 8) << 16 | opcode) + body], fds)
+        return new_id
+
+    def process(self, *_args) -> bool:
+        data = self.socket.recv(65536)
+        if not data:
+            raise ConnectionError("the Wayland server has closed the connection")
+        self.received += data
+        while len(self.received) >= 8:
+            obj, header = struct.unpack_from("=II", self.received)
+            size = header >> 16
+            if len(self.received) < size:
+                break
+            body, self.received = self.received[8:size], self.received[size:]
+            if handler := self.handlers.get(obj, {}).get(header & 0xffff):
+                handler(body)
+        return True
+
+    @staticmethod
+    def protocol_error(data: bytes) -> None:
+        raise RuntimeError(f"Wayland protocol error: {data!r}")
+
+    def bind(self, registry: int, data: bytes) -> None:
+        name, size = struct.unpack_from("=II", data)
+        interface = data[8:8 + size - 1].decode()
+        if interface in self.INTERFACES:
+            self.globals[interface] = self.request(registry, 0, "usun", name, interface, self.INTERFACES[interface])
+
+    def open(self, name: str) -> None:
+        window = {"name": name, "size": SIZE, "drawn": (), "decoration": 0, "closes": 0}
+        window["surface"] = self.request(self.globals["wl_compositor"], 0, "n")
+        window["xdg_surface"] = self.request(self.globals["xdg_wm_base"], 2, "nu", window["surface"])
+        window["toplevel"] = self.request(window["xdg_surface"], 1, "n")
+        self.windows[name] = window
+        self.handlers[window["xdg_surface"]] = {0: lambda serial: self.configured(window, serial)}
+        self.handlers[window["toplevel"]] = {0: lambda data: self.resized(window, data), 1: lambda _data: self.close(window)}
+        self.request(window["toplevel"], 2, "s", FRAME_TITLE + name)
+        if name == "late":
+            # the size is all that the server needs to tell its clients about the window:
+            self.request(window["xdg_surface"], 3, "iiii", 0, 0, *SIZE)
+            self.request(window["surface"], 6)
+        self.decorate(window)
+        if name in FRAME_MODES:
+            self.ask(name, name)
+        self.request(window["surface"], 6)
+
+    def decorate(self, window: dict) -> None:
+        decoration = window["decoration"] = self.request(
+            self.globals["zxdg_decoration_manager_v1"], 1, "nu", window["toplevel"])
+        self.handlers[decoration] = {0: lambda data: self.record(
+            "mode", window=window["name"], mode=self.MODE_NAMES[struct.unpack("=I", data)[0]])}
+
+    def ask(self, name: str, mode: str) -> None:
+        """Ask for this mode, for none of them, or give up the negotiation."""
+        window = self.windows[name]
+        if mode in FRAME_MODES:
+            self.request(window["decoration"], 1, "u", FRAME_MODES[mode])
+        elif mode == "none":
+            self.request(window["decoration"], 2)
+        else:
+            self.request(window["decoration"], 0)
+            self.record("mode", window=name, mode="")
+            # it takes effect with the next picture:
+            self.request(window["surface"], 6)
+
+    def resized(self, window: dict, data: bytes) -> None:
+        width, height = struct.unpack_from("=ii", data)
+        if width > 0 and height > 0:
+            window["size"] = (width, height)
+
+    def configured(self, window: dict, serial: bytes) -> None:
+        self.request(window["xdg_surface"], 4, serial)
+        if window["drawn"] != window["size"]:
+            self.draw(window)
+        self.request(window["surface"], 6)
+
+    def draw(self, window: dict) -> None:
+        width, height = window["size"]
+        rows = [bytearray(b"\xff" * width * 4) for _ in range(height)]
+
+        def paint(colour, x: int, y: int, w: int, h: int) -> None:
+            for row in rows[y:y + h]:
+                row[x * 4:(x + w) * 4] = bytes((*reversed(colour), 255)) * w
+        noise(paint, FRAME_WINDOWS.index(window["name"]), width, height)
+        fd = os.memfd_create("picture")
+        try:
+            os.write(fd, b"".join(rows))
+            pool = self.request(self.globals["wl_shm"], 0, "nu", width * height * 4, fds=(fd, ))
+        finally:
+            os.close(fd)
+        # XRGB8888:
+        picture = self.request(pool, 0, "niiiiu", 0, width, height, width * 4, 1)
+        self.request(window["surface"], 1, "uii", picture, 0, 0)
+        self.request(window["surface"], 2, "iiii", 0, 0, width, height)
+        if window["name"] == "late":
+            self.request(window["xdg_surface"], 3, "iiii", 0, 0, width, height)
+        window["drawn"] = window["size"]
+        self.record("drawn", window=window["name"], size=[width, height])
+
+    def close(self, window: dict) -> None:
+        window["closes"] += 1
+        self.record("close", window=window["name"], count=window["closes"])
+        if window["name"] == "client":
+            return
+        for obj in (window["decoration"], window["toplevel"], window["xdg_surface"], window["surface"]):
+            self.request(obj, 0)
+        del self.windows[window["name"]]
+
+    def pointer_enter(self, data: bytes) -> None:
+        surface = struct.unpack_from("=II", data)[1]
+        self.pointer["window"] = next((name for name, window in self.windows.items() if window["surface"] == surface), "")
+        self.pointer_motion(data[4:])
+
+    def pointer_motion(self, data: bytes) -> None:
+        # 24.8 fixed point numbers:
+        self.pointer["position"] = [value / 256 for value in struct.unpack_from("=ii", data, 4)]
+
+    def pointer_button(self, data: bytes) -> None:
+        if struct.unpack_from("=IIII", data)[3]:
+            self.record("button", **self.pointer)
+
+
+def frames_program(mode: str, events: Events) -> int:
+    import gi
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, GLib, Gtk
+
+    window = Gtk.Window(title=TITLE)
+    window.set_default_size(*SIZE)
+    area = Gtk.DrawingArea()
+    window.add(area)
+
+    def draw(_area, context) -> None:
+        def paint(colour, x, y, w, h) -> None:
+            context.set_source_rgb(*(value / 255 for value in colour))
+            context.rectangle(x, y, w, h)
+            context.fill()
+        paint((255, 255, 255), 0, 0, *SIZE)
+        noise(paint, 0, *SIZE)
+
+    def key_pressed(_window, event) -> bool:
+        name = Gdk.keyval_name(event.keyval)
+        if name == "Escape":
+            events.record("exit")
+            Gtk.main_quit()
+        elif name in ("c", "s", "n", "d"):
+            # what the program wants for its window `undecided` from now on:
+            frames.ask("undecided", {"c": "client", "s": "server", "n": "none", "d": "destroy"}[name])
+        return True
+
+    area.connect("draw", draw)
+    window.connect("key-press-event", key_pressed)
+    window.connect("destroy", Gtk.main_quit)
+    window.show_all()
+    events.record("ready", mode=mode, size=list(SIZE))
+    frames = FrameWindows(events)
+    GLib.io_add_watch(frames.socket.fileno(), GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP, frames.process)
+    Gtk.main()
+    return 0
+
+
 def pygame_program(mode: str, events: Events) -> int:
     os.environ["SDL_VIDEODRIVER"] = "wayland"
     os.environ["SDL_AUDIODRIVER"] = "dummy"
@@ -281,6 +498,8 @@ def main() -> int:
     try:
         if mode in ("editor", "typing"):
             return editor_program(mode, events)
+        if mode == "frames":
+            return frames_program(mode, events)
         return (pygame_program if mode.startswith("game") else gtk_program)(mode, events)
     finally:
         events.stream.close()

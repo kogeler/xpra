@@ -13801,6 +13801,118 @@ def wait_for_program(server: str, directory: Path, description: str, reached: Ca
     wait_for(description, recorded)
 
 
+def attach_second_client(
+    processes: OwnedProcesses,
+    client: str,
+    directory: Path,
+    client_command: list[str],
+    *options: str,
+    prepare: Callable[[], None] = lambda: None,
+) -> None:
+    """Attach another user, on a display of its own which has a window manager and no compositor."""
+    processes.start(client, "client.second-xvfb", second_display_command())
+    wait_for_second_display(client)
+    prepare()
+    processes.start(client, "client.second-openbox", ["env", f"DISPLAY={SECOND_DISPLAY}", "openbox", "--sm-disable"])
+    pid, _snapshot = processes.start(client, programs.SECOND_CLIENT, [
+        # both clients run in one container, only another user has another id:
+        "env", f"DISPLAY={SECOND_DISPLAY}", "XPRA_USER_UUID=second-client", *XPRA_DIAGNOSTICS, *client_command, *options,
+    ])
+    wait_for_log(client, pid, directory / f"{programs.SECOND_CLIENT}.stdout", "Attached to", "second client")
+
+
+def exercise_frames(
+    client: str,
+    directory: Path,
+    client_command: list[str],
+    press: Callable[..., None],
+    events: Callable[[], list[dict[str, Any]]],
+    capture_until: Callable[..., None],
+) -> None:
+    """See who draws the frames of the windows, and close them with the key of the window manager."""
+    displays = {"first": CLIENT_DISPLAY, "second": SECOND_DISPLAY}
+    processes = OwnedProcesses(directory)
+
+    def on_display(who: str, *command: str) -> str:
+        return podman_exec(client, ["env", f"DISPLAY={displays[who]}", *command], check=False, announce=False).stdout
+
+    def window_id(who: str, name: str) -> str:
+        title = programs.fixture.TITLE if name == "gtk" else programs.fixture.FRAME_TITLE + name
+        # the client adds the name of the server to the title:
+        return (on_display(who, "xdotool", "search", "--onlyvisible", "--name", f"^{title}( |$)").split() or [""])[-1]
+
+    def look(who: str, *names: str) -> dict[str, Any]:
+        windows = {}
+        for name in names:
+            if window := window_id(who, name):
+                extents = re.search(r"_NET_FRAME_EXTENTS\(CARDINAL\) = ([0-9, ]+)", on_display(who, "xprop", "-id", window))
+                size = dict(re.findall(r"^(WIDTH|HEIGHT)=([0-9]+)$", on_display(
+                    who, "xdotool", "getwindowgeometry", "--shell", window), re.MULTILINE))
+                if len(size) == 2:
+                    windows[name] = {"extents": [int(value) for value in extents[1].split(",")] if extents else [0] * 4,
+                                     "size": [int(size["WIDTH"]), int(size["HEIGHT"])]}
+        return {"observed_ns": time.monotonic_ns(), "windows": windows}
+
+    def settle(description: str, reached: Callable[[], bool]) -> None:
+        try:
+            wait_for(description, reached, timeout=5)
+        except LabFailure as error:
+            # `programs.evaluate` decides, and the following steps still say how far it goes:
+            print(f"KEPT: {error}", flush=True)
+        # what is reached must also last:
+        time.sleep(1)
+
+    def framed(seen: dict[str, Any], name: str) -> bool:
+        heights = programs.picture_heights(events(), seen["observed_ns"], 0)
+        return programs.frames_shown({name: seen["windows"][name]}, heights)[name] if name in seen["windows"] else False
+
+    def as_negotiated(who: str, **changed: bool) -> bool:
+        # (the height of the window which GTK decorates is in the log of the server, only the verdict reads it)
+        expected = {name: frame for name, frame in {**programs.FRAMED, **changed}.items() if name != "gtk"}
+        seen = look(who, *programs.FRAMED)
+        return set(seen["windows"]) == set(programs.FRAMED) and all(
+            framed(seen, name) == frame for name, frame in expected.items())
+
+    def buttons() -> int:
+        return sum(event["event"] == "button" for event in events())
+
+    def requests(name: str) -> int:
+        return programs.close_requests(events(), name, time.monotonic_ns())
+
+    try:
+        settle("the frames of the first client", lambda: as_negotiated("first"))
+        observed: dict[str, Any] = {"first": look("first", *programs.FRAMED), "steps": [], "closes": []}
+        for key, mode, frame in programs.FRAME_STEPS:
+            press(key)
+            settle(f"the frame after {key}", lambda mode=mode, frame=frame: (
+                programs.told_mode(events(), time.monotonic_ns()) == mode
+                and framed(look("first", "undecided"), "undecided") == frame))
+            observed["steps"].append({"key": key, **look("first", "undecided")})
+        window = window_id("first", "server")
+        size = [event["size"] for event in events() if event["event"] == "drawn" and event["window"] == "server"][-1]
+        picture = programs.frame_picture("server", tuple(size))
+        capture_until("server", lambda path: programs.picture_offset(picture, path) is not None, window)
+        left, top = programs.picture_offset(picture, directory / f"{programs.capture_name('server')}.rgb.png") or (0, 0)
+        for count, (x, y) in enumerate(programs.FRAME_CLICKS, start=1):
+            on_display("first", "xdotool", "windowactivate", "--sync", window,
+                       "mousemove", "--window", window, str(left + x), str(top + y),
+                       "sleep", "0.3", "click", "1")
+            settle(f"click {count}", lambda count=count: buttons() >= count)
+        attach_second_client(processes, client, directory, client_command, "--readonly=yes")
+        settle("the frames of the second client", lambda: as_negotiated("second", undecided=False))
+        observed["second"] = look("second", *programs.FRAMED)
+        for who, name, count in programs.FRAME_CLOSES:
+            if window := window_id(who, name):
+                on_display(who, "xdotool", "windowactivate", "--sync", window, "key", "alt+F4")
+            settle(f"close request {count} for {name}", lambda name=name, count=count: requests(name) >= count)
+            observed["closes"].append({"client": who, "window": name, "observed_ns": time.monotonic_ns(),
+                                       "shown": bool(window_id(who, name))})
+        (directory / programs.FRAMES_ARTIFACT).write_text(
+            json.dumps(observed, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    finally:
+        processes.stop()
+
+
 def exercise_typing(
     server: str,
     client: str,
@@ -13823,17 +13935,9 @@ def exercise_typing(
         return programs.typed_text(
             programs.load_events(directory / programs.EVENTS_ARTIFACT), time.monotonic_ns())
 
-    def attach_second_client() -> tuple[str, str]:
-        processes.start(client, "client.second-xvfb", second_display_command())
-        wait_for_second_display(client)
+    def attach_second_user() -> tuple[str, str]:
         # the user of this client has chosen the layouts before attaching, the other one does it later:
-        configure("second", SECOND_DISPLAY)
-        processes.start(client, "client.second-openbox", ["env", f"DISPLAY={SECOND_DISPLAY}", "openbox", "--sm-disable"])
-        pid, _snapshot = processes.start(client, programs.SECOND_CLIENT, [
-            # both clients run in one container, only another user has another id:
-            "env", f"DISPLAY={SECOND_DISPLAY}", "XPRA_USER_UUID=second-client", *XPRA_DIAGNOSTICS, *client_command,
-        ])
-        wait_for_log(client, pid, directory / f"{programs.SECOND_CLIENT}.stdout", "Attached to", "second client")
+        attach_second_client(processes, client, directory, client_command, prepare=lambda: configure("second", SECOND_DISPLAY))
         found: list[str] = []
 
         def shown() -> bool:
@@ -13851,7 +13955,7 @@ def exercise_typing(
         observed_ns = []
         for name, layout, keycode, letter in programs.TYPING_STEPS:
             if name not in windows:
-                windows[name] = attach_second_client()
+                windows[name] = attach_second_user()
                 time.sleep(2)
             before = typed()
             display, window = windows[name]
@@ -13898,12 +14002,12 @@ def exercise_program(
         wait_for(f"program event {name} {count}", recorded)
         return found[count - 1]
 
-    def capture_until(step: str, matches: Callable[[Path], bool]) -> None:
+    def capture_until(step: str, matches: Callable[[Path], bool], window: str = window_id) -> None:
         """Keep the last capture as evidence, also when it never shows the expected picture."""
         stem = programs.capture_name(step)
 
         def shown() -> bool:
-            capture_xwd(client, directory, f"{stem}.xwd", window_id=window_id, announce=False)
+            capture_xwd(client, directory, f"{stem}.xwd", window_id=window, announce=False)
             convert_xwd(directory, stem)
             return matches(directory / f"{stem}.rgb.png")
         try:
@@ -14005,6 +14109,8 @@ def exercise_program(
         wait_for_event("pasted")
     elif program == "typing":
         exercise_typing(server, client, window_id, directory, client_command)
+    elif program == "frames":
+        exercise_frames(client, directory, client_command, key, events, capture_until)
     elif program == "movie":
         start = time.monotonic_ns()
         captures = podman_exec(client, ["bash", "-c", (

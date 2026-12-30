@@ -94,7 +94,7 @@ def peer_logs(run: str, report_digest: str) -> Iterator[tuple[str, str, bytes]]:
             filenames += ("server.churn-fixture.stderr", *(
                 f"client.churn-{cycle:02d}.{suffix}" for cycle in range(1, DETACH_CHURN_CYCLES + 1)
                 for suffix in ("stdout", "stderr", "detach.stdout", "detach.stderr", "pointer.stderr")))
-        if name == "program-layouts":
+        if not programs.saves_updates(name):
             filenames += (f"{programs.SECOND_CLIENT}.stdout", f"{programs.SECOND_CLIENT}.stderr")
         for filename in filenames:
             path = directory / filename
