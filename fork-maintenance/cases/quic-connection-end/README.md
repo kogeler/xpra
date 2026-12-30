@@ -64,7 +64,8 @@ While a client connects, the event means that the handshake has failed. `_watch_
 sets the exit code before it wakes the reader. Closing the session first would lose that code, so
 sessions are closed only after the handshake: a wrong certificate still gives 19, no server
 18. `handshake_completed` remembers it from the event of aioquic, whose own flag is only set
-on a side which waits for the connection, never on a server. A server can have a session before the end
+on a side which waits for the connection, never on a server. The listener of upstream had this
+attribute already, to check the address of a client; it is now set in the common class, for both sides. A server can have a session before the end
 of the handshake only through early data, which the clients of Xpra do not send; the login timeout ends it.
 
 `close()` sends nothing on a connection which has ended, and a second call does nothing.
@@ -75,9 +76,8 @@ of the handshake only through early data, which the clients of Xpra do not send;
 `close()` of a session works the same with and without
 [`quic-webtransport-stream`](../quic-webtransport-stream/README.md), because nothing is sent on a connection
 which has ended. [`quic-keepalive`](../quic-keepalive/README.md) changes another function of `client.py`; it
-keeps a session which is only silent from ending like this.
-[`disconnect-before-server-exit`](../disconnect-before-server-exit/README.md) sends the reason in the first
-place.
+keeps a session which is only silent from ending like this. With
+[`disconnect-before-server-exit`](../disconnect-before-server-exit/README.md) a server which ends sends its reason first.
 
 ## Commit scope and non-goals
 
@@ -94,9 +94,6 @@ On the clean source each class fails: the session still waits for data.
 The events of QUIC and the HTTP/3 connection are made by the test, so it does not show that aioquic
 reports the end of a real connection. The scenario does.
 
-The upstream test container skips the QUIC modules, see
-[`quic-webtransport-stream`](../quic-webtransport-stream/README.md#regression-design-and-clean-control).
-
 ## Durable live or package boundary
 
 `quic-end` of the standalone checks, without pings, in three pairs of containers: the server is killed
@@ -112,6 +109,6 @@ scenario `quic`.
 ## Required validation
 
 Follow [validation](../../docs/runbooks/validation.md): the modules in `tests-only` and `patched`
-mode with [`standalone-check CASE=`](../../docs/runbooks/standalone.md#check), the full legs,
+mode, the full legs,
 and the scenarios `quic-end`, `quic` and `quic-opengl` on both distributions. No live profile
 reaches this path; the complete live suite only shows that nothing else changed.

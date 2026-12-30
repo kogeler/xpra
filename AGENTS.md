@@ -100,6 +100,9 @@ The directive is sufficient authorization for the whole local pass:
 - after recording how every case commit replayed, deeply review one case at a
   time against the new source with equal priority and depth, including callers,
   ownership, failure paths, stack interactions and test blind spots;
+- retire completely every case whose problem the maintainer has solved, also when he has changed or
+  extended our patch or solved it differently
+  ([rule](fork-maintenance/docs/runbooks/case-review.md#when-upstream-has-solved-it-in-its-own-way));
 - immediately implement each case's code-supported keep/adapt/retire decision
   and necessary cross-case repairs in the case commits (fixup plus
   `develop-squash`, or `case-drop`), re-review and checkpoint them before
@@ -275,51 +278,25 @@ remain in the ignored cycle ledger.
 
 The currently retained active cases, in stack order, are:
 
-- `wayland-subsurface-stream-ownership`;
 - `libva-decoder-display-lifetime`;
 - `window-debug-snapshot-lifetime`;
 - `ssh-tunnel-close-owner`;
 - `wayland-pointer-surface-target`;
 - `wayland-keysym-level`;
 - `window-destroy-before-hello`;
-- `encoding-packets-main-thread`;
-- `wayland-damage-window-coordinates`;
-- `upstream-test-quarantine` (test duty, see below);
-- `wayland-window-unmap`;
-- `scaled-rgb-updates`;
-- `png-rgbx-pixels`;
-- `thin-updates-after-video`;
-- `x11-clipboard-incr-size`;
-- `wayland-window-states`;
 - `early-window-video-decoders`;
-- `wayland-client-layout-lists`;
-- `window-encoder-registry-rebuild`;
-- `python-own-interpreter`;
-- `libexec-install-prefix`;
-- `landlock-install-prefix`;
-- `quic-info-floats`;
-- `quic-logger-growth`;
-- `top-curses-seccomp`;
-- `top-window-list`;
-- `auth-dialog-arguments`;
-- `odd-size-video-refresh`;
-- `gi-notifier-service`;
-- `vanished-window-state`;
-- `signalwatcher-kill-collect`;
-- `wayland-keyboard-cleanup`;
-- `disconnect-after-write-error`;
-- `ui-wakeup-timer-race`;
-- `libyuv-i8mm-colours`;
-- `disconnect-before-server-exit`;
 - `quic-webtransport-stream`;
 - `quic-connection-end`;
 - `quic-keepalive`;
 - `quic-unsent-updates`;
-- `python-isolated-helpers`;
-- `client-lost-repaint`.
+- `quic-early-handshake`;
+- `wayland-forgotten-keys`;
+- `wayland-subsurface-stream-ownership`;
+- `disconnect-before-server-exit`;
+- `wayland-window-frame`;
+- `wayland-window-close`.
 
-The quarantine duty case is currently active with one upstream module
-(`unit.auth.auth_email_test`, see its README), and
+The quarantine duty case is currently inactive, and
 `fork-maintenance/cases/upstream-test-quarantine/` is permanent infrastructure.
 Never delete its directory, manifest, README, or supporting gates and runbook
 merely because no upstream tests are broken. Inactive means no
@@ -346,6 +323,10 @@ and fix up the one quarantine commit; a module which is deliberately assigned
 only to another failing leg is not stale merely because it is green here.
 Never carry quarantine forward merely because its commit still rebases
 cleanly.
+
+The fork keeps no patch of its own for a problem which upstream has solved. What counts is the problem,
+not whether the code is ours
+([rule](fork-maintenance/docs/runbooks/case-review.md#when-upstream-has-solved-it-in-its-own-way)).
 
 Do not resurrect retired cases, deleted evidence, or stacks without an
 explicit new request and a current-source reassessment.
@@ -841,8 +822,9 @@ The `live-wayland-programs` gate runs ordinary GTK3 and pygame programs with
 the complete stack, one scenario each: a minimized animation, a fullscreen
 game whose surface is scaled, a window with a GPU buffer, a moving picture
 which the client finds already playing, a video player which draws one-pixel
-lines, a text editor which receives a large `xclip` copy, and one into which
-two clients with different keyboard layouts type.
+lines, a text editor which receives a large `xclip` copy, one into which
+two clients with different keyboard layouts type, and a program which negotiates
+the frames of its windows and is asked to close them.
 The client window must equal the picture computed from what the program
 recorded, no update may be sent for the minimized window, and the editor must
 receive the whole text and every letter as its client's layout has it. See

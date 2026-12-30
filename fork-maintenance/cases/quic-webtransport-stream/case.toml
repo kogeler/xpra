@@ -9,8 +9,8 @@ promotion = "allowed"
 
 [tests]
 list = [
+  "unit.net.quic.webtransport_test",
   "unit.net.quic.listener_test",
-  "unit.net.quic.datagram_test",
   "full",
   "full-cython",
   "full-no-compat",

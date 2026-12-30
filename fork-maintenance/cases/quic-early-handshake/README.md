@@ -70,9 +70,6 @@ with the reason of the server after a failed one. Without the case both tests ti
 
 The events are made by the test, so it does not show that a real answer can be that early. The scenario does.
 
-The upstream test container skips the QUIC modules, see
-[`quic-webtransport-stream`](../quic-webtransport-stream/README.md#regression-design-and-clean-control).
-
 ## Durable live or package boundary
 
 `quic-handshake` of the standalone checks: the client code of the build connects 20 times to a real server while
@@ -86,6 +83,6 @@ its event loop is busy for 50 milliseconds after the first packet. All sessions 
 ## Required validation
 
 Follow [validation](../../docs/runbooks/validation.md): the module in `tests-only` and `patched`
-mode with [`standalone-check CASE=`](../../docs/runbooks/standalone.md#check), the full legs,
+mode, the full legs,
 and the scenarios `quic-handshake`, `quic-end` and `quic` on both distributions. No live profile reaches this
 path; the complete live suite only shows that nothing else changed.

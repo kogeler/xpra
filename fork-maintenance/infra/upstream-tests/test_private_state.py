@@ -186,7 +186,7 @@ class UpstreamMakeContractTest(unittest.TestCase):
         self.assertIn(
             "EXTRA_ARGS='--minimal --with-modules --with-server "
             "--with-client --with-gtk3 "
-            "--with-keyboard --with-wayland_server --with-clipboard --with-dmabuf'",
+            "--with-keyboard --with-wayland_server --with-clipboard --with-dmabuf --with-argb'",
             entrypoint,
         )
         self.assertGreaterEqual(

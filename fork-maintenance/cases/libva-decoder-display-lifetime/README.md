@@ -18,11 +18,12 @@ with its `log` action, the same decoder works.
 
 ## What breaks without the case
 
-A client whose H.264 decoder is libva gets no hardware decoding: it rejects the
-first frame with `failed to create libva h264 decoder ... not_available`, and
-the server goes on with pictures. A window which played continuously for 9
-seconds got 1 h264 frame and 443 webp pictures; with the case it got 438 h264
-frames. It happens every time.
+A client whose H.264 decoder is libva gets no hardware decoding. Upstream does
+not offer the decoder while the filter is enabled. If it is offered, the client
+rejects the first frame with `failed to create libva h264 decoder ...
+not_available`, and the server goes on with pictures: a window which played
+continuously for 9 seconds got 1 h264 frame and 443 webp pictures; with the case
+it got 438 h264 frames. It happens every time.
 
 It was caught by the live profiles which ask for this decoder with
 `--video-decoders=libva`: `live-h264`, `live-wayland-h264-hardware` and
@@ -41,8 +42,10 @@ dropped when upstream creates a decoder without opening a file.
 ### Known divergence
 
 Upstream's way for hardware decoders under this filter is to disable them:
-`SECCOMP_HARDWARE_DECODERS` in `xpra/client/subsystem/encoding.py` lists `nvdec`,
-`nvjpeg` and `vpl`. libva is not in the list. The maintainer, in
+`SECCOMP_HARDWARE_DECODERS` in `xpra/client/subsystem/encoding.py` lists `libva`,
+`nvdec`, `nvjpeg` and `vpl`. libva is there since `e6ef1e7ae7`, for the reason which
+this case removes: it loaded its driver for every decoder, on the decode thread. The
+case takes libva out of the list again. The maintainer, in
 [#622](https://github.com/Xpra-org/xpra/issues/622#issuecomment-5972499066):
 "The only big restriction is that seccomp is currently incompatible with
 hardware decoders, as those require much broader access to resources (GPU via
@@ -52,8 +55,7 @@ The case goes against this policy: it makes libva work under the filter. The
 scenario needs it, because to disable libva is to give the scenario up. The
 filter itself is unchanged: the driver uses the descriptor which is already open
 and `ioctl`. The divergence ends when upstream makes libva work under the
-filter. If upstream adds libva to that list instead, the case has to be decided
-again.
+filter. That the fork keeps this scenario is a decision of the operator.
 
 ## Surrounding code and ownership map
 
@@ -94,10 +96,9 @@ under the filter a new display could not be opened before either.
 
 ## Case-commit and integration ownership
 
-The commit changes `va_decode.c`, adds two lines to `docs/Usage/Seccomp.md`, and
-adds the test. It has no dependency. `encoding-packets-main-thread` edits
-another place of the same document. The encoder (`va_encode.c`) opens its own
-displays, and runs on no filtered thread.
+The commit changes `va_decode.c`, takes libva out of the list of the client and out
+of `docs/Usage/Seccomp.md`, and adds the test. It has no dependency. The encoder
+(`va_encode.c`) opens its own displays, and runs on no filtered thread.
 
 ## Commit scope and non-goals
 
@@ -125,6 +126,11 @@ On the clean source it fails with `libva_decoder_create returned -2`
 (`LIBVA_DEC_NOT_AVAILABLE`). The test has its own file because no upstream
 module tests `va_decode.c`. It needs a compiler, the headers of libva and the
 native seccomp module, and fails without them.
+
+`assert_decoder_exclusions()` of the upstream modules `unit.seccomp.encoding_test` and
+`unit.seccomp.seccomp_test` names the decoders which the filter disables. Unchanged, both
+are green on the clean source and fail with the case, because `no-libva` is not added any
+more. Only that name is removed; the other exclusions are checked as before.
 
 Blind spots: the test decodes nothing, and says nothing about the system calls
 of a real driver. The live gates cover that for radeonsi only. Other drivers and

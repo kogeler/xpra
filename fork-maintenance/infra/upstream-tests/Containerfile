@@ -13,6 +13,9 @@ ARG DEBIAN_FRONTEND=noninteractive
 # Cython 3.2.9 is the reviewed compiler for clean and patched legs; upstream
 # removed its original 3.3.0 trigger in e7da3a4e42, so moving the pin needs its
 # own compiled-leg evidence (see runbooks/upstream-tests.md).
+# Upstream needs a newer aioquic than the one of Ubuntu, which its workflow installs in the
+# same way: `--ignore-installed`, since pip cannot remove the system's cryptography.
+# The version is the one of ../standalone/uv.lock.
 COPY retry.sh /opt/xpra-fork-maintenance/retry.sh
 RUN sh /opt/xpra-fork-maintenance/retry.sh apt-get update --error-on=any \
     && sh /opt/xpra-fork-maintenance/retry.sh apt-get install -y \
@@ -20,6 +23,7 @@ RUN sh /opt/xpra-fork-maintenance/retry.sh apt-get update --error-on=any \
         build-essential \
         ccache \
         dbus-x11 \
+        ffmpeg \
         git \
         gstreamer1.0-alsa \
         gstreamer1.0-plugins-bad \
@@ -65,7 +69,6 @@ RUN sh /opt/xpra-fork-maintenance/retry.sh apt-get update --error-on=any \
         pandoc \
         pkg-config \
         python-gi-dev \
-        python3-aioquic \
         python3-asyncssh \
         python3-cairo \
         python3-cairo-dev \
@@ -109,6 +112,7 @@ RUN sh /opt/xpra-fork-maintenance/retry.sh apt-get update --error-on=any \
         xutils-dev \
         xvfb \
     && sh /opt/xpra-fork-maintenance/retry.sh python3 -m pip install --break-system-packages Cython==3.2.9 \
+    && sh /opt/xpra-fork-maintenance/retry.sh python3 -m pip install --break-system-packages --ignore-installed aioquic==1.10.0 \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 

@@ -11,6 +11,8 @@ reason = "Not visible with the default decoders, and upstream disables hardware 
 [tests]
 list = [
   "unit.codecs.libva_display_test",
+  "unit.seccomp.encoding_test",
+  "unit.seccomp.seccomp_test",
   "focused",
   "full",
   "full-cython",

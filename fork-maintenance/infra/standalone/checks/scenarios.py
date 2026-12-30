@@ -375,6 +375,8 @@ def self_start(lab: Lab) -> None:
     lab.report("server log: nothing failed to start", text and not FAILED_START.search(text),
                "\n".join(re.findall(r".*(?:Error|No module named|can't open).*", text)[:6]))
     server.sh(ready + "timeout 20 xpra stop :100", check=False)
+    # the next session has an application of the same name:
+    lab.attempt("the application ends with its session", lambda: not server.pid("^check-fixture"))
     server.background("landlock.log", "sh -c 'timeout 60 xpra start :101 --daemon=no --minimal --landlock=strict --start=check-fixture; "
                       "touch /tmp/landlock-ended'")
     # either the application runs, or the server has refused to start:

@@ -1,6 +1,6 @@
 schema = 3
 # Permanent infrastructure, not a production fix. Never delete this case.
-# Active since the refresh onto a07b426259 (see README).
+# Inactive: no `Fork-Case: upstream-test-quarantine` commit exists.
 # Activate only to quarantine currently broken upstream tests after clean-source
 # proof: list the modules, their gates and tests, then add one
 # `Fork-Case: upstream-test-quarantine` commit changing exactly those files.
@@ -15,31 +15,25 @@ reason = "Not a product change: it only skips upstream tests which are broken in
 
 [tests]
 list = [
-  "unit.auth.auth_email_test",
-  "full",
-  "full-cython",
-  "full-no-compat",
+  # Enable with the affected modules, only for currently broken upstream tests with clean-source proof:
+  # "full",
+  # "full-cython",
+  # "full-no-compat",
 ]
 
 [quarantine]
-modules = [
-  "unit.auth.auth_email_test",
-]
+modules = []
 
 [quarantine.gates]
-quarantine = [
-  "unit.auth.auth_email_test",
-]
-quarantine-cython = [
-  "unit.auth.auth_email_test",
-]
-quarantine-no-compat = [
-  "unit.auth.auth_email_test",
-]
+# Enable only the exact modules which currently fail on the clean source in this leg.
+quarantine = []
+quarantine-cython = []
+quarantine-no-compat = []
 
 [evidence]
 required_gates = [
-  "quarantine",
-  "quarantine-cython",
-  "quarantine-no-compat",
+  # Enable only for currently broken upstream tests with clean-source proof:
+  # "quarantine",
+  # "quarantine-cython",
+  # "quarantine-no-compat",
 ]

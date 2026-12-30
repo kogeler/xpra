@@ -113,9 +113,8 @@ in the window source. The argument has a default which reports no backlog. Subsu
 same callback; all windows of a client share its queue, and other clients have their own. The
 protocol does not change, so an unmodified client profits as well.
 
-No dependency. Two neighbors change the same file elsewhere:
-[`window-encoder-registry-rebuild`](../window-encoder-registry-rebuild/README.md) the list of encoders, and
-[`window-debug-snapshot-lifetime`](../window-debug-snapshot-lifetime/README.md) the pictures for debugging.
+No dependency. [`window-debug-snapshot-lifetime`](../window-debug-snapshot-lifetime/README.md) changes the pictures for
+debugging in the same file.
 
 ## Commit scope and non-goals
 
@@ -141,8 +140,6 @@ byte of either must. On the clean source the region is sent in every case. The w
 `test_window_updates_wait_for_the_encoder` in the same module does this for updates which are being encoded or wait for
 that, and shows that another transport does not wait.
 
-The upstream test container skips the QUIC modules, see
-[`quic-webtransport-stream`](../quic-webtransport-stream/README.md#regression-design-and-clean-control).
 Neither test shows how a session behaves with a slow link; the scenario does.
 
 ## Durable live or package boundary
@@ -150,7 +147,8 @@ Neither test shows how a session behaves with a slow link; the scenario does.
 `quic-slow-link` of the standalone checks is the run of the table. `tc` limits the link of the server once the
 window is there. The session must survive 100 seconds, then the application paints one colour, and a
 screenshot of the client must show it within 25 seconds. The report has the length of the queue every two seconds. That also needs
-[`client-lost-repaint`](../client-lost-repaint/README.md): the last picture often arrives right behind another one.
+a client which repaints each of two updates which arrive together (upstream `15520c9762`): the last picture often arrives
+right behind another one.
 `quic-memory` runs the RGB variant with 8 Mbit/s. The frame
 rate on a fast link and the delay of the sound have no check.
 
@@ -166,6 +164,5 @@ The live tests use other transports. They show that the callback changes nothing
 ## Required validation
 
 Follow [validation](../../docs/runbooks/validation.md): the modules in `tests-only` and `patched`
-mode, `congestion_test` with [`standalone-check CASE=`](../../docs/runbooks/standalone.md#check),
-the full legs, and the scenarios `quic-slow-link`, also with `THROTTLE=0.2`, and `quic-memory` on both distributions. The complete live
+mode, the full legs, and the scenarios `quic-slow-link`, also with `THROTTLE=0.2`, and `quic-memory` on both distributions. The complete live
 suite shows that the other transports send as before.
