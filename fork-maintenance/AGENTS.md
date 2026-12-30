@@ -261,7 +261,9 @@ commands and keep every production and final matrix gate. Do not restore
 retired skips.
 
 When upstream absorbs a case's diff byte for byte, `develop-rebase` drops its
-commit by itself; any other fully upstream case is retired with `case-drop`,
+commit by itself; every other case whose problem upstream has solved, also
+[in its own way](docs/runbooks/case-review.md#when-upstream-has-solved-it-in-its-own-way),
+is retired with `case-drop`,
 and `case-check` refuses a case which is already present. Removing a case
 from the stack still requires a current code review of all its invariants and
 durable replacement regression ownership, and removal of its directory in the
