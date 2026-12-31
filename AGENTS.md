@@ -147,11 +147,19 @@ spelling do not gate local case work or this refresh.
   case commits (product paths only, one `Fork-Case: <slug>` trailer each). Its
   checkout is the patched product; the case commits are the only storage of
   case code.
-- An own branch, also in an own Git worktree, is allowed for every task, and the
-  agent creates it without a separate permission. One checkout has one agent; a
-  clone is never used. The commits follow the model of `develop`, tests of
+- **STRICT: work in `develop` in the main checkout.** The agent creates a branch or
+  a Git worktree only when the operator explicitly asks for one. An occupied
+  checkout, a long test or a large change is no such request: then ask. A clone is
+  never used. The commits of a branch follow the model of `develop`, tests of
   several checkouts may run at the same time, and the operator orders the merge:
   [branches and worktrees](fork-maintenance/docs/runbooks/worktrees.md) has the rules.
+
+**STRICT: settle every unmerged branch first.** Before a rebase onto upstream, and before
+the validation of a release, list all branches and worktrees which are not in `develop`.
+Tell the operator what each one contains and ask whether it is merged, kept out or
+deleted. Do not guess, and do not start before every branch has an answer. Merge what
+belongs in, then run one complete acceptance on everything together
+([steps](fork-maintenance/docs/runbooks/worktrees.md#settle-the-unmerged-branches-first)).
 
 Ordinary investigation, case work, and testing use the upstream base already
 embedded in the current branch. They never fetch, compare live master refs, or

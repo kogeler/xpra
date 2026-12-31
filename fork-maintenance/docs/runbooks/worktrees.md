@@ -5,10 +5,10 @@ at the same time. The other documents only link here.
 
 ## Rules
 
-- Work in `develop` or in an own branch, in the main checkout or in a Git
-  worktree. The agent creates a branch and a worktree for its own task without a
-  separate permission.
-- One checkout has one agent. When the checkout is taken, create a worktree in
+- **Work in `develop` in the main checkout.** Create a branch or a worktree only when the
+  operator explicitly asks for it. Nothing else is a reason: not a taken checkout, a
+  long test or a large change. Ask the operator then.
+- One checkout has one agent. A worktree which the operator has asked for is in
   `/home/agents/git/worktrees/<name>`.
 - Never clone the repository to work or to test in the clone. A worktree shares
   the refs and the objects, a clone does not, and its results belong to nobody.
@@ -34,7 +34,29 @@ These commands belong to `develop` itself and refuse another branch: `repo-sync`
 `STACK=develop` is the name of the queue with all cases, not a branch: it is the
 same in every branch.
 
+## Settle the unmerged branches first
+
+Before a rebase onto upstream and before the validation of a release, no branch may be
+left whose fate is unknown. Work which waits in a branch is otherwise missing from the
+release, and the whole acceptance has to be repeated.
+
+1. List them:
+
+   ```bash
+   git branch --all --no-merged develop
+   git worktree list
+   ```
+
+2. Read each branch, and tell the operator its name, what it changes and what has been
+   tested. Ask for each one: merge, keep out, or delete. An assumption is no answer, also
+   when a branch looks unrelated or belongs to another session.
+3. Start only when every branch has an answer. [Bring](#bring-a-branch-into-develop) into
+   `develop` what belongs in, without an acceptance of its own.
+4. Run one complete acceptance on the result.
+
 ## Start
+
+Only on an explicit request of the operator:
 
 ```bash
 git worktree add -b <branch> /home/agents/git/worktrees/<name> develop
@@ -126,6 +148,8 @@ names it.
 
 2. Repeat the acceptance which the change needs
    ([validation](validation.md)). Results of the code before the rebase do not count.
+   Before a refresh or a release this is the one acceptance of the whole `develop`,
+   after step 4.
 3. `make -C fork-maintenance land-check` requires the branch on top of `develop`, a
    valid history without merge commits, and a clean checkout.
 4. On the order of the operator, in the main checkout, which has to be clean and on

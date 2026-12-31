@@ -326,6 +326,14 @@ same jobs independently. A failed or unexplained result still stops escalation.
 
 ## Final acceptance phase
 
+Before the acceptance of a release, the operator has decided about
+[every unmerged branch](worktrees.md#settle-the-unmerged-branches-first).
+
+Run the local acceptance and the CI of `develop` at the same time. When the operator has
+ordered the push, push the candidate as soon as it is committed and the
+[publication gate](publish-develop.md#final-local-gate) passes, start the local runs, and
+watch both. Do not wait for one to begin the other.
+
 Quarantine reassessment below applies only to an active duty case. With none,
 record that there are no assignments, preserve the permanent inactive case
 directory with its commented gate names, and do not test-select the inactive
