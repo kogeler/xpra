@@ -14,6 +14,8 @@ server:
     - "--socket-dir=/tmp/server-runtime/xpra-sockets"
     - "--socket-dirs=/tmp/server-runtime/xpra-sockets"
     - "--sessions-dir=/tmp/server-runtime/xpra-sessions"
+    # Only lz4: below a speed of 90 the encoder prefers zstd when it is there.
+    - "--compressors=lz4"
   lifecycle:
     - "--use-display=no"
     - "--exit-with-client=no"
@@ -66,6 +68,11 @@ server:
       - "--video-encoders=none"
       - "--csc-modules=none"
       - "--encodings=rgb"
+    # its first update has to stay larger than what a client accepts at first:
+    uncompressed:
+      - "--video-encoders=none"
+      - "--csc-modules=none"
+      - "--encodings=rgb"
   commands:
     version:
       - "--version"
@@ -100,7 +107,8 @@ client:
     - "--seccomp=default"
     - "--modal-windows=yes"
     - "--mousewheel=on"
-    - "--compressors=none"
+    # Pixels only: --minimal leaves the other packets uncompressed.
+    - "--compressors=lz4"
     - "--reconnect=no"
     - "--bandwidth-detection=no"
     # The window manager draws the frames, so a window of the client holds nothing but its picture.
@@ -148,6 +156,12 @@ client:
       # The default: the client draws the title bars itself. It leaves them to the window manager when the size of the
       # windows is fixed, which the server does once a second client is there.
       - "--headerbar=auto"
+      - "--opengl=no"
+      - "--video-decoders=none"
+      - "--csc-modules=none"
+      - "--encodings=rgb"
+    uncompressed:
+      - "--compressors=none"
       - "--opengl=no"
       - "--video-decoders=none"
       - "--csc-modules=none"

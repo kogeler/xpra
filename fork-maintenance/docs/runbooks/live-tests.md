@@ -130,6 +130,23 @@ policy below each transport. The runner adds only genuinely dynamic values
 such as endpoint, session name, child command, display, and selected device. Do
 not duplicate a tracked YAML value in Python, Make, or a unit-test assertion.
 
+Both peers have `--compressors=lz4`, which is lossless. It compresses the pixels of `rgb` and, like upstream does, cursors and
+the clipboard which the server sends. The other packets stay as they are, because `--minimal` sets the compression level to 0, and a `png`, `jpeg` or
+`h264` update is never compressed again. Do not add `zstd`: below a speed of 90 the encoder prefers it. For a scrolling window of 3790x2084,
+in three sessions each:
+
+| Transport, picture | Compressor | Update | Frames/s | Latency | CPU for a frame, all processes |
+| --- | --- | --- | --- | --- | --- |
+| TCP, text | `none` | 31.6 MB | 34 | 14 ms | 31 ms |
+| TCP, text | `lz4` | 2.1 MB | 38 | 1 ms | 25 ms |
+| SSH, text | `none` | 31.6 MB | 23 | 317 ms | 122 ms |
+| SSH, text | `lz4` | 2.1 MB | 37 | 4 ms | 34 ms |
+| SSH, noise | `none` | 31.6 MB | 22 | 319 ms | 122 ms |
+| SSH, noise | `lz4` | 31.6 MB | 24 | 226 ms | 121 ms |
+
+A picture which does not compress is sent as it is, and costs nothing measurable. The server saves its updates as it sends them, so
+`lz4_pixels` of `infra/live/run.py` unpacks them before it compares pixels.
+
 The final complete-queue coverage includes each complete-stack wrapper with the
 YAML default and runs every case-owned wrapper declared by a retained
 production manifest separately. Reuse input-verified completed results rather
@@ -639,7 +656,7 @@ server then takes the size of the client's screen, and SDL 2.32 does not ask for
 fullscreen when this happens while it creates the window; the game ends up in a
 corner of the screen. This is a defect of SDL, which any compositor would show.
 
-`program-minimized`, `program-fullscreen`, `program-states`, `program-paste` and `program-large`
+`program-minimized`, `program-fullscreen`, `program-states` and `program-paste`
 use the strict RGB transport. The others take their encodings from the `programs` block of
 [`live-cli.yml`](../../live-cli.yml): `pictures` is what `--minimal` selects
 without an `--encodings` option, and `video` is software x264 and OpenH264 with
@@ -675,8 +692,8 @@ shadow around it: the server has to take the window without the shadow, and the 
 use H.264 for a window with alpha, so in `live-h264` Zed leaves the frame to Xpra (`start_zed.sh server`) and is opaque.
 
 `program-large` is the only scenario over WebSocket and the only one with a client screen larger than 1600x1200. The server has
-`--html=off`, which also refuses WebSocket on its TCP port, so it gets a port of its own with `--bind-ws`, and `--http-hosts` names its host. Without compression the picture has 31.6 MB
-whatever it shows. A client which refuses it exits, so the run then ends with "Xpra client exited before the application window".
+`--html=off`, which also refuses WebSocket on its TCP port, so it gets a port of its own with `--bind-ws`, and `--http-hosts` names its host. Its client has the block `uncompressed`, so the
+picture has 31.6 MB whatever it shows; with lz4 every client would accept it. A client which refuses it exits, so the run then ends with "Xpra client exited before the application window".
 
 Do not judge the frames of Openbox by the screen of the first client. Picom sometimes does not
 repaint the title bar of a new window with an alpha channel, also for ordinary GTK windows without Xpra; it is there
