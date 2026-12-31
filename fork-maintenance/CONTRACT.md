@@ -349,7 +349,8 @@ Only these case commits exist, in this stack order:
 13. `wayland-forgotten-keys`;
 14. `disconnect-before-server-exit`;
 15. `wayland-window-frame`;
-16. `upstream-test-quarantine` (test duty, active while upstream tests are broken).
+16. `upstream-test-quarantine` (test duty, active while upstream tests are broken);
+17. `video-first-frame-edges`.
 
 ## Stack contract
 

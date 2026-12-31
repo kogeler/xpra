@@ -1,0 +1,23 @@
+schema = 3
+slug = "video-first-frame-edges"
+kind = "production"
+title = "Send the edges of the first video frame"
+dependencies = []
+
+[upstream]
+# "forbidden" needs a reason = "..." which names no local file
+promotion = "allowed"
+
+[tests]
+list = [
+  "unit.server.window.video_compress_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-wayland-h264-hardware",
+  "live-wayland-opengl-h264-hardware",
+]
