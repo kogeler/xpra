@@ -5160,6 +5160,44 @@ def pixel_pipeline_evidence(
     return evidence, source_image
 
 
+def lz4_pixels(data: bytes) -> bytes:
+    """Unpack the size and the LZ4 block which Xpra sends: https://github.com/lz4/lz4/blob/dev/doc/lz4_Block_format.md"""
+    size, position, output = int.from_bytes(data[:4], "little"), 4, bytearray()
+
+    def length(value: int) -> int:
+        nonlocal position
+        if value == 15:
+            while (more := data[position]) == 255:
+                value += more
+                position += 1
+            value += more
+            position += 1
+        return value
+
+    try:
+        while True:
+            token = data[position]
+            position += 1
+            literals = length(token >> 4)
+            output += data[position:position + literals]
+            position += literals
+            if position >= len(data):
+                break
+            offset = int.from_bytes(data[position:position + 2], "little")
+            position += 2
+            count = length(token & 15) + 4
+            if not 0 < offset <= len(output) or len(output) + count > size:
+                raise LabFailure("a saved RGB update is not a valid LZ4 block")
+            # a match may overlap what it produces, then it repeats:
+            match = output[-offset:][:count]
+            output += (match * (count // len(match) + 1))[:count]
+    except IndexError as error:
+        raise LabFailure("a saved RGB update is truncated") from error
+    if position != len(data) or len(output) != size:
+        raise LabFailure("a saved RGB update has the wrong size")
+    return bytes(output)
+
+
 def sent_rgb_frames(directory: Path, updates: dict[str, Any]) -> Iterator[tuple[Path, Image.Image]]:
     """Paint the saved RGB updates of one window in order: every frame its client can show."""
     canvas: Image.Image | None = None
@@ -5175,7 +5213,8 @@ def sent_rgb_frames(directory: Path, updates: dict[str, Any]) -> Iterator[tuple[
         size = tuple(options.get("window-size", ()))
         if (
             update["encoding"] not in {"rgb24", "rgb32"}
-            or update.get("compressed")
+            or update.get("compressed") not in {None, "lz4"}
+            or (update.get("compressed") == "lz4") != ("lz4" in options)
             or rgb_format not in {"RGB", "BGR", "RGBX", "BGRX", "RGBA", "BGRA"}
             or len(size) != 2
         ):
@@ -5183,10 +5222,13 @@ def sent_rgb_frames(directory: Path, updates: dict[str, Any]) -> Iterator[tuple[
         info_path = directory / update["relative_info"]
         if canvas is None or canvas.size != size:
             canvas = Image.new("RGB", size)
+        pixels = (info_path.parent / update["file"]).read_bytes()
+        if "lz4" in options:
+            pixels = lz4_pixels(pixels)
         area = Image.frombytes(
             "RGBA" if rgb_format.endswith("A") else "RGB",
             (update["w"], update["h"]),
-            (info_path.parent / update["file"]).read_bytes(),
+            pixels,
             "raw", rgb_format, update["stride"],
         )
         canvas.paste(area.convert("RGB"), (update["x"], update["y"]))

@@ -10094,20 +10094,38 @@ class LiveTransportProfileTest(unittest.TestCase):
             1.0,
         )
 
+    def test_lz4_pixels(self) -> None:
+        def block(size: int, content: bytes) -> bytes:
+            return size.to_bytes(4, "little") + content
+        # 4 literals which a match repeats 5 times and a half, then 5 literals:
+        repeated = b"\x4f" + b"abcd" + b"\x04\x00" + bytes((22 - 4 - 15, )) + b"\x50" + b"vwxyz"
+        self.assertEqual(live_run.lz4_pixels(block(31, repeated)), b"abcd" * 6 + b"ab" + b"vwxyz")
+        # lengths of more than one byte:
+        long = bytes(range(256)) * 2
+        self.assertEqual(live_run.lz4_pixels(block(512, b"\xf0\xff" + bytes((512 - 15 - 255, )) + long)), long)
+        for wrong in (block(30, repeated), block(32, repeated), block(31, repeated[:-1]), block(31, repeated[:3]),
+                      block(31, repeated.replace(b"\x04\x00", b"\x09\x00")), block(31, repeated.replace(b"\x04\x00", b"\x00\x00"))):
+            with self.subTest(wrong=wrong), self.assertRaises(live_run.LabFailure):
+                live_run.lz4_pixels(wrong)
+
     def test_client_pixels_can_match_a_sent_frame_without_a_server_screenshot(self) -> None:
         red, green, blue = (0, 0, 200, 0), (0, 200, 0, 0), (200, 0, 0, 0)
 
         with tempfile.TemporaryDirectory() as raw:
             directory = Path(raw)
 
-            def save(time_ms, geometry, colour, screenshot):
+            def save(time_ms, geometry, colour, screenshot, algorithm=""):
                 x, y, w, h = geometry
                 path = directory / "screen-updates" / "1" / str(time_ms)
                 path.mkdir(parents=True)
-                (path / "0.rgb32").write_bytes(bytes(colour) * w * h)
+                pixels = bytes(colour) * w * h
+                # the size, and a block which has only literals:
+                block = len(pixels).to_bytes(4, "little") + bytes((len(pixels) << 4, )) + pixels
+                (path / "0.rgb32").write_bytes(block if algorithm else pixels)
                 (path / "0.info").write_text(json.dumps({
                     "encoding": "rgb32", "x": x, "y": y, "w": w, "h": h, "sequence": 1, "stride": w * 4,
-                    "options": {"rgb_format": "BGRX", "flush": 0, "window-size": [2, 1]}, "file": "0.rgb32",
+                    "options": {"rgb_format": "BGRX", "flush": 0, "window-size": [2, 1], **({algorithm: 1} if algorithm else {})},
+                    "file": "0.rgb32", **({"compressed": algorithm} if algorithm else {}),
                 }), encoding="utf-8")
                 image(*screenshot).save(path / "screenshot.png")
 
@@ -10125,7 +10143,7 @@ class LiveTransportProfileTest(unittest.TestCase):
 
             save(90, (0, 0, 2, 1), red, (red, red))
             # an animation: the screenshot already shows the next frame
-            save(100, (0, 0, 1, 1), green, (blue, red))
+            save(100, (0, 0, 1, 1), green, (blue, red), "lz4")
             save(110, (0, 0, 1, 1), blue, (blue, red))
             self.assertEqual(evaluate(green, red), {
                 "client": "screen-updates/1/100", "server": "screen-updates/1/110/screenshot.png",
@@ -10137,6 +10155,10 @@ class LiveTransportProfileTest(unittest.TestCase):
             for time_ms in (90, 110):
                 (directory / f"screen-updates/1/{time_ms}/screenshot.png").unlink()
             self.assertIsNone(evaluate(green, red))
+            # the profile allows no other compressor:
+            save(130, (0, 0, 1, 1), green, (green, green), "zstd")
+            with self.assertRaises(live_run.LabFailure):
+                evaluate(green, red)
 
     def test_zero_pixel_tolerance_rejects_a_difference_rounded_out_of_mean_error(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
