@@ -217,8 +217,10 @@ class WindowVideoSource(WindowSource):
         self.min_h: int = 8
         self.max_w: int = 16384
         self.max_h: int = 16384
-        self.width_mask: int = 0xFFFF
-        self.height_mask: int = 0xFFFF
+        # most video encoders need even dimensions,
+        # the edges of the first frame have to be sent before we know which encoder it will use:
+        self.width_mask: int = 0xFFFE
+        self.height_mask: int = 0xFFFE
         self.actual_scaling = (1, 1)
         # whether the last video pipeline used a hardware encoder,
         # kept after the encoder is cleaned so that re-creating it does not flip the scaling:
@@ -2263,6 +2265,8 @@ class WindowVideoSource(WindowSource):
         else:
             encodings = (encoding, )
 
+        # the main thread has cut this frame, and its edges, with these:
+        width_mask, height_mask = self.width_mask, self.height_mask
         if not self.check_pipeline(encodings, w, h, src_format):
             return self.video_fallback(image, options, info="pipeline failed")
         ve = self._video_encoder
@@ -2272,12 +2276,15 @@ class WindowVideoSource(WindowSource):
             return self.video_fallback(image, options, warn=False, info=f"encoder {ve.get_type()!r} is not ready")
 
         # dw and dh are the edges we don't handle here
-        width = w & self.width_mask
-        height = h & self.height_mask
+        width = w & self.width_mask & width_mask
+        height = h & self.height_mask & height_mask
         videolog("video_encode%s image size: %4ix%-4i, encoder/csc size: %4ix%-4i",
                  (encoding, image, options), w, h, width, height)
 
         csce, csc_image, csc, enc_width, enc_height = self.csc_image(image, width, height)
+        if csce is None and (width, height) != (w & self.width_mask, h & self.height_mask):
+            # this encoder would take the edges which were sent already, ie: webp
+            csc_image = image.get_sub_image(0, 0, width, height)
 
         start = monotonic()
         options.update(self.get_video_encoder_options(ve.get_encoding(), width, height))

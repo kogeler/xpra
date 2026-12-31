@@ -266,6 +266,7 @@ class VideoEncodeTest(unittest.TestCase):
         source.pixel_format = "BGRX"
         source.supports_transparency = False
         source.encoding = "grayscale"
+        source.width_mask = source.height_mask = 0xFFFF
         source.may_use_scrolling = Mock(return_value=False)
         source.video_helper = Mock()
         source.common_video_encodings = ("h264",)
@@ -391,6 +392,49 @@ class NonVideoEncodingsTest(unittest.TestCase):
             source.do_process_damage_image(0, 0, image, "h264", 1, options)
             encodings = [call.args[6] for call in source.call_in_encode_thread.call_args_list]
             self.assertEqual(encodings, ["h264"] if scaled else ["png", "h264"])
+
+    def test_first_video_frame_has_edges(self) -> None:
+        # the video encoder is only created once this frame reaches the encode thread
+        source = WindowVideoSource.__new__(WindowVideoSource)
+        source.init_vars()
+        source.wid = 1
+        source.common_video_encodings = ("h264", )
+        source.edge_encoding = "png"
+        source.is_cancelled = Mock(return_value=False)
+        source.call_in_encode_thread = Mock()
+        image = ImageWrapper(0, 0, 65, 67, (b"0" * 65 * 67 * 4, ), "BGRX", 24, 65 * 4)
+        source.do_process_damage_image(0, 0, image, "h264", 1, typedict())
+        sent = []
+        for call in source.call_in_encode_thread.call_args_list:
+            _, w, h, _, _, area, encoding = call.args[:7]
+            sent.append((encoding, w, h) if area is image else (encoding, *area.get_geometry()[:4]))
+        self.assertEqual(sent, [("png", 64, 0, 1, 67), ("png", 0, 66, 65, 1), ("h264", 64, 66)])
+
+    def test_video_frame_keeps_the_size_it_was_cut_to(self) -> None:
+        # the new video encoder accepts the odd size, but the edges have been sent already
+        source = WindowVideoSource.__new__(WindowVideoSource)
+        source.init_vars()
+        source.wid = 1
+        source.pixel_format = "BGRX"
+        source.video_helper = Mock()
+        source.video_stream_file = None
+        source.width_mask = source.height_mask = 0xFFFE
+        source._video_encoder = encoder = Mock()
+        encoder.get_encoding.return_value = "vp9"
+        encoder.compress_image.return_value = b"frame", {}
+
+        def check_pipeline(*_args) -> bool:
+            source.width_mask = source.height_mask = 0xFFFF
+            return True
+
+        source.check_pipeline = check_pipeline
+        source.may_use_scrolling = Mock(return_value=False)
+        source.get_video_encoder_options = Mock(return_value={})
+        source.schedule_video_encoder_timer = Mock()
+        image = ImageWrapper(0, 0, 65, 67, (b"0" * 65 * 67 * 4, ), "BGRX", 24, 65 * 4)
+        self.assertEqual(source.do_video_encode("vp9", image, typedict())[3:5], (64, 66))
+        # some encoders, ie: webp, use the size of the image
+        self.assertEqual(encoder.compress_image.call_args.args[0].get_geometry()[:4], (0, 0, 64, 66))
 
     def test_split_updates_use_picture_encodings(self) -> None:
         source = WindowVideoSource.__new__(WindowVideoSource)
