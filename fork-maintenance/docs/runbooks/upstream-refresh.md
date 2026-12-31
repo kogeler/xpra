@@ -198,6 +198,9 @@ always in scope and is reassessed through `test-quarantine.md`.
 
 ## Clean local rebase boundary
 
+First ask the operator about [every unmerged branch](worktrees.md#settle-the-unmerged-branches-first),
+and merge what belongs into `develop`. No rebase starts before that.
+
 Start on `develop` with no merge, rebase, cherry-pick, or revert in progress.
 Before touching a ref, inspect every staged, unstaged, and untracked non-ignored
 path. Do not stash, reset, clean, or discard existing work. Reject unresolved

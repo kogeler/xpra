@@ -145,8 +145,9 @@ remain part of authorized local work. Case adaptations are stored in their
 case commits; control-plane results remain uncommitted unless the operator
 requests a control commit.
 
-Work in `develop` or in an own branch, in the main checkout or in a worktree;
-every case operation, check and rewrite acts on the current branch.
+Work in `develop` in the main checkout. A branch or a worktree is created only when the
+operator explicitly asks for it. Every case operation, check and rewrite acts on the
+current branch.
 [Branches and worktrees](docs/runbooks/worktrees.md) has the rules, among them
 those for tests which run at the same time and for the way into `develop`.
 

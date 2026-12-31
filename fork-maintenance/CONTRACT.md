@@ -61,9 +61,9 @@ start a new upstream-refresh cycle. Until then, case work, tests, CI, and live
 acceptance use the embedded source commit without a network query and without
 requiring fork/canonical master equality or a new rebase.
 
-Work happens on `develop` or on an own branch, in the main checkout or in a
-linked Git worktree ([rules](docs/runbooks/worktrees.md)); a clone is never a
-place of work. An upstream rebase runs only on `develop` in the main checkout.
+Work happens on `develop` in the main checkout. An own branch or a linked Git worktree
+exists only on an explicit request of the operator ([rules](docs/runbooks/worktrees.md)); a
+clone is never a place of work. An upstream rebase runs only on `develop` in the main checkout.
 Runners copy their frozen source and case diffs into private
 container payloads; such a copy has no fork remote and is never a source of
 branch history. Automation resolves the repository root as the parent of
