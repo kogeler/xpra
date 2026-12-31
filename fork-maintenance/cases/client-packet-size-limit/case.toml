@@ -1,0 +1,31 @@
+schema = 3
+slug = "client-packet-size-limit"
+kind = "production"
+title = "Let the client accept updates as large as the screen"
+dependencies = []
+
+[upstream]
+promotion = "allowed"
+
+[tests]
+list = [
+  "unit.client.subsystem.display_test",
+  "focused",
+  "full",
+  "full-cython",
+  "full-no-compat",
+]
+
+[evidence]
+required_gates = [
+  "live-rgb",
+  "live-h264",
+  "live-xpra-detach",
+  "live-xpra-transport-loss",
+  "live-wayland-keyboard",
+  "live-x11-clipboard",
+  "live-wayland-subsurface",
+  "live-wayland-programs",
+  "live-wayland-h264-hardware",
+  "live-wayland-opengl-h264-hardware",
+]

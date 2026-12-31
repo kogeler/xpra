@@ -45,7 +45,10 @@ The active case commits, in stack order, are:
 14. `disconnect-before-server-exit`;
 15. `wayland-window-frame`;
 16. `upstream-test-quarantine` (test duty);
-17. `video-first-frame-edges`.
+17. `video-first-frame-edges`;
+18. `partial-write-copies`;
+19. `libva-mesa-quality-level`;
+20. `client-packet-size-limit`.
 
 The quarantine duty case is currently active: it skips one test of the upstream module
 `unit.server.subsystem.clipboard_test` in the compiled leg (see

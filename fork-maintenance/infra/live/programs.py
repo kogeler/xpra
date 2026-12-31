@@ -95,8 +95,11 @@ FRAME_CLICKS = ((20, 30), (250, 200))
 # The second client is not allowed to close anything.
 FRAME_CLOSES = (("first", "client", 1), ("first", "client", 2), ("first", "server", 1), ("second", "late", 0), ("first", "late", 1))
 THIN_LINES = 10
+# what a client accepts until it knows the size of the screens: an update of `large` has to be larger
+INITIAL_PACKET_LIMIT = 16 * 1024 * 1024
+WEBSOCKET_ATTACHED = b"Attached to websocket server at ws://"
 GAME_UPDATES = 2
-CLIENT_DRAW_RE = re.compile(rb"process_draw: .* for window +(?P<wid>[0-9]+), ")
+CLIENT_DRAW_RE = re.compile(rb"process_draw: +(?P<bytes>[0-9]+) .* for window +(?P<wid>[0-9]+), ")
 VIDEO_DRAW = b"using   h264 encoding"
 WINDOW_FRAME_RE = re.compile(rb"get_client_window_class\(.*'decorations': (?P<framed>True|False).*'title': '"
                              + fixture.FRAME_TITLE.encode() + rb"(?P<name>[a-z]+)'")
@@ -145,6 +148,9 @@ SCENARIOS = {
         *COMMON_CHECKS, "frames_known_from_the_start", "frames_as_negotiated", "frame_follows_each_change", "framed_picture_exact", "clicks_arrive_in_place",
         "later_client_shows_the_frames", "close_requests_arrive", "refused_window_stays", "readonly_client_closes_nothing",
     )),
+    "program-large": ProgramScenario("large", (
+        *COMMON_CHECKS, "websocket_used", "large_update_received", "first_picture_exact",
+    )),
 }
 # on a computer without a GPU the program draws into ordinary memory, and everything else stays the same:
 WITHOUT_GPU = {"gpu_buffer_used": "memory_buffer_used"}
@@ -179,8 +185,8 @@ def load_events(path: Path) -> list[dict[str, Any]]:
 
 
 def gtk_picture(program: str, frame: int, lines: int) -> Image.Image:
-    """The picture which `animation`, `movie` or `player` draws for this frame."""
-    size = fixture.SIZE if program == "animation" else fixture.GAME_SIZE
+    """The picture which `animation`, `movie`, `large` or `player` draws for this frame."""
+    size = {"animation": fixture.SIZE, "large": fixture.LARGE_SIZE}.get(program, fixture.GAME_SIZE)
     image = Image.new("RGB", size, (255, 255, 255))
 
     def paint(colour, x: int, y: int, w: int, h: int) -> None:
@@ -411,6 +417,15 @@ def evaluate(name: str, directory: Path, wid: int, *, gpu: bool = True) -> dict[
             and same_picture(gtk_picture("movie", paused[0]["frame"], 0), picture("final")),
         })
         evidence["pictures"] = {"drawn": frames, "shown": changes}
+    elif scenario.program == "large":
+        sizes = [int(match["bytes"]) for match in CLIENT_DRAW_RE.finditer(client_log) if int(match["wid"]) == wid]
+        checks.update({
+            "websocket_used": WEBSOCKET_ATTACHED in client_log,
+            # otherwise any client accepts it:
+            "large_update_received": max(sizes, default=0) > INITIAL_PACKET_LIMIT,
+            "first_picture_exact": same_picture(gtk_picture("large", 0, 0), picture("0")),
+        })
+        evidence["update_bytes"] = sizes
     elif scenario.program == "game-fullscreen":
         size = surface_size(server_log, wid)
         counts = [event["count"] for event in events if event["event"] == "count"]

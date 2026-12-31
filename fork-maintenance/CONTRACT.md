@@ -350,7 +350,10 @@ Only these case commits exist, in this stack order:
 14. `disconnect-before-server-exit`;
 15. `wayland-window-frame`;
 16. `upstream-test-quarantine` (test duty, active while upstream tests are broken);
-17. `video-first-frame-edges`.
+17. `video-first-frame-edges`;
+18. `partial-write-copies`;
+19. `libva-mesa-quality-level`;
+20. `client-packet-size-limit`.
 
 ## Stack contract
 

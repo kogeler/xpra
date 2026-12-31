@@ -86,6 +86,7 @@ DEFAULT_ZED_DIRECTORY = Path.home() / ".local" / "zed.app"
 DEFAULT_RENDER_NODE = Path("/dev/dri/renderD128")
 SERVER_DISPLAY = ":150"
 SERVER_PORT = 14500
+SERVER_WS_PORT = 14501
 CLIENT_PROXY_PORT = 14501
 CLIENT_DISPLAY = ":0"
 WAIT_SECONDS = 60.0
@@ -431,6 +432,8 @@ PERSISTENT_FIXTURE_HELPER = "/opt/xpra-fork-maintenance/persistent_fixture.py"
 EXEC_USERS: dict[str, str] = {}
 # a second client display: a real window manager without a compositor
 SECOND_DISPLAY = ":1"
+CLIENT_SCREEN = "1600x1200"
+LARGE_CLIENT_SCREEN = "3840x2160"
 # the interpreter of the build ignores the variables of Python itself:
 XPRA_DIAGNOSTICS = ("XPRA_FAULTHANDLER=1", "XPRA_STANDALONE_WARNINGS=always::ResourceWarning")
 LIVE_CONTAINER_UID = 1001
@@ -14160,6 +14163,9 @@ def exercise_program(
             wait_for_event("line", line)
         expected = programs.gtk_picture(program, frame, programs.THIN_LINES)
         capture_until("lines", lambda path: programs.same_lower_part(expected, path))
+    elif program == "large":
+        expected = programs.gtk_picture(program, 0, 0)
+        capture_until("0", lambda path: programs.same_picture(expected, path))
     else:
         for count in range(programs.GAME_UPDATES + 1):
             if count:
@@ -14991,12 +14997,13 @@ def start_client_desktop(
     *,
     hardware: bool,
     render_node: Path,
+    screen: str = CLIENT_SCREEN,
 ) -> dict[str, Any]:
     if hardware:
         return start_sway_desktop(container, directory, render_node)
     xvfb_script = (
         "umask 022; printf '%s\\n' \"$$\" > /artifacts/xvfb.pid; "
-        f"exec Xvfb {CLIENT_DISPLAY} -screen 0 1600x1200x24 "
+        f"exec Xvfb {CLIENT_DISPLAY} -screen 0 {screen}x24 "
         "+extension Composite -nolisten tcp -noreset "
         ">/artifacts/xvfb.stdout 2>/artifacts/xvfb.stderr"
     )
@@ -15194,7 +15201,7 @@ class OwnedProcesses:
 
 
 def second_display_command() -> list[str]:
-    return ["Xvfb", SECOND_DISPLAY, "-screen", "0", "1600x1200x24", "+extension", "Composite", "-nolisten", "tcp", "-noreset"]
+    return ["Xvfb", SECOND_DISPLAY, "-screen", "0", f"{CLIENT_SCREEN}x24", "+extension", "Composite", "-nolisten", "tcp", "-noreset"]
 
 
 def wait_for_second_display(client: str) -> None:
@@ -16341,6 +16348,7 @@ def run_scenario(
             directory,
             hardware=args.encoding == "h264",
             render_node=args.render_node,
+            screen=LARGE_CLIENT_SCREEN if scenario.name == "program-large" else CLIENT_SCREEN,
         )
         desktop_snapshots = capture_desktop_processes(client, directory, hardware=args.encoding == "h264")
         if args.application == "clipboard":
@@ -16387,6 +16395,8 @@ def run_scenario(
             )
         elif scenario.name == "program-paste":
             server_command.extend(clipboard_cli_options("server", "both"))
+        elif scenario.name == "program-large":
+            server_command.extend((f"--bind-ws=0.0.0.0:{SERVER_WS_PORT},auth=none", "--http-hosts=xpra-server"))
         if group_order is not None:
             server_command.extend(static_cli_options("server", "shutdown"))
         if detach_churn:
@@ -16512,10 +16522,13 @@ def run_scenario(
 
             wait_for("transport proxy listener", transport_proxy_ready)
             client_endpoint = f"127.0.0.1:{CLIENT_PROXY_PORT}"
+        client_url = ssh_transport["endpoint"] if ssh_transport else f"tcp://{client_endpoint}"
+        if scenario.name == "program-large":
+            client_url = f"ws://xpra-server:{SERVER_WS_PORT}"
         client_command = [
             "xpra",
             "attach",
-            ssh_transport["endpoint"] if ssh_transport else f"tcp://{client_endpoint}",
+            client_url,
             *static_cli_options("client", "base"),
             *client_network_options(args.network_profile),
             *client_encoding_options,

@@ -356,6 +356,23 @@ class ProgramVerdictTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             failed(lambda _events, seen: seen["steps"].pop())
 
+    def test_large(self) -> None:
+        attached = programs.WEBSOCKET_ATTACHED + b"xpra-server:14501/\n"
+        draw = (DRAW % WID).replace(b" 100 ", b" 31593440 ")
+        picture = programs.gtk_picture("large", 0, 0)
+        self.events({"event": "ready", "mode": "large"}, {"event": "exit"})
+        self.picture("0", picture)
+        self.write("client.stdout", attached + draw)
+        self.assertEqual(self.failed("program-large"), set())
+        # another transport, or an update which every client accepts, proves nothing:
+        self.write("client.stdout", draw)
+        self.assertEqual(self.failed("program-large"), {"websocket_used"})
+        self.write("client.stdout", attached + DRAW % WID + draw.replace(b"window   3", b"window   9"))
+        self.assertEqual(self.failed("program-large"), {"large_update_received"})
+        self.write("client.stdout", attached + draw)
+        self.picture("0", programs.Image.new("RGB", picture.size, "white"))
+        self.assertEqual(self.failed("program-large"), {"first_picture_exact"})
+
     def test_invalid_events_are_not_evidence(self) -> None:
         for raw in (b"", b"{}\n", b'{"schema": 1, "seq": 0, "monotonic_ns": 1, "event": "ready"}'):
             self.write(programs.EVENTS_ARTIFACT, raw)
