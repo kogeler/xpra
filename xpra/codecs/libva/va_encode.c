@@ -174,6 +174,13 @@ static int h264_deblock_offset(const LibVAEncoder *enc) {
     return enc->screen_content ? LIBVA_H264_SCREEN_DEBLOCK_OFFSET : 0;
 }
 
+/* Mesa does not use the quality level as a speed scale: its bits select a preset, pre-encoding and vbaq,
+   so the highest levels are the slowest ones. Without a level, it uses the fastest preset.
+   Only its D3D12 driver has a real scale: */
+static int has_speed_scale(const char *vendor) {
+    return strncmp(vendor, "Mesa Gallium driver", 19) != 0 || strstr(vendor, " for D3D12 ") != NULL;
+}
+
 static int speed_to_quality_level(int speed, int quality_levels) {
     if (quality_levels <= 1)
         return 0;
@@ -981,7 +988,7 @@ LibVAEncodeStatus libva_encoder_create(LibVAEncoder **out, const char *encoding,
     status = vaGetConfigAttributes(enc->display, enc->profile, enc->entrypoint,
                                    &quality_attr, 1);
     if (status == VA_STATUS_SUCCESS && quality_attr.value != VA_ATTRIB_NOT_SUPPORTED &&
-        quality_attr.value > 1 && quality_attr.value <= INT32_MAX) {
+        quality_attr.value > 1 && quality_attr.value <= INT32_MAX && has_speed_scale(enc->vendor)) {
         enc->quality_levels = (int)quality_attr.value;
         enc->quality_level = speed_to_quality_level(enc->speed, enc->quality_levels);
     } else {
