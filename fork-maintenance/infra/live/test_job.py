@@ -4447,7 +4447,7 @@ class LiveRunnerCleanupTest(unittest.TestCase):
             return [
                 prefix + ".capture_pixels: dmabuf 1536x1095 format=0x34325258 modifier=0x20000000056bb03 planes=2",
                 prefix + ".capture_pixels: 0,0 1536x1095 (6727680 bytes)",
-                prefix + "._emit(surface-image, (1, DMABufImageWrapper(0x34325258:(0, 0, 1536, 1095, 32):(6144, 1536):0))) callbacks=[]",
+                prefix + "._emit(surface-image, (1, DMABufImageWrapper(0x34325258:(0, 0, 1536, 1095, 32):(6144, 1536):0), (0, 0, 1536, 1095))) callbacks=[]",
                 "commit wid 1 mapped=True, size=(1536, 1095), rects=[(0, 0, 1536, 1095)], subsurfaces=[]",
             ]
         return [
@@ -4488,7 +4488,7 @@ class LiveRunnerCleanupTest(unittest.TestCase):
         rows = [
             "Surface(1 : empty project) source buffer format=0x34325258 (b'shm')",
             "Surface(1 : empty project).capture_pixels: 0,0 1536x1095 (6727680 bytes)",
-            "Surface(1 : empty project)._emit(surface-image, (1, ImageWrapper(BGRX:(0, 0, 1536, 1095, 32):PACKED))) callbacks=[]",
+            "Surface(1 : empty project)._emit(surface-image, (1, ImageWrapper(BGRX:(0, 0, 1536, 1095, 32):PACKED), (0, 0, 1536, 1095))) callbacks=[]",
             "commit wid 1 mapped=True, size=(1536, 1095), rects=((0, 0, 1536, 1095),), subsurfaces=[]",
         ]
         candidates = {
@@ -4521,7 +4521,7 @@ class LiveRunnerCleanupTest(unittest.TestCase):
         rows = [
             "Surface(1 : empty project) source buffer format=0x34325241 (b'dmabuf')",
             "Surface(1 : empty project).capture_pixels: 10,10 1536x1095 (6727680 bytes)",
-            "Surface(1 : empty project)._emit(surface-image, (1, ImageWrapper(BGRA:(0, 0, 1536, 1095, 32):PACKED))) callbacks=[]",
+            "Surface(1 : empty project)._emit(surface-image, (1, ImageWrapper(BGRA:(0, 0, 1536, 1095, 32):PACKED), (0, 0, 1536, 1095))) callbacks=[]",
             "commit wid 1 mapped=True, size=(1536, 1095), rects=((0, 0, 1536, 1095),), subsurfaces=[]",
         ]
         zed = ("[1.1] zxdg_toplevel_decoration_v1#20.configure(2)\n[1.2] zxdg_toplevel_decoration_v1#20.configure(1)\n"
@@ -4533,6 +4533,7 @@ class LiveRunnerCleanupTest(unittest.TestCase):
             "no-shadow": ([row.replace("10,10 ", "0,0 ") for row in rows], "0, 0", False),
             "opaque-source": ([rows[0].replace("0x34325241", "0x34325258"), *rows[1:]], "10, 10", False),
             "alpha-lost": ([row.replace("BGRA", "BGRX") for row in rows], "10, 10", False),
+            "part-of-the-window": ([row.replace("(0, 0, 1536, 1095))) callbacks=", "(4, 0, 1532, 1095))) callbacks=") for row in rows], "10, 10", False),
         }
         with tempfile.TemporaryDirectory() as raw:
             directory = Path(raw)
@@ -4559,6 +4560,7 @@ class LiveRunnerCleanupTest(unittest.TestCase):
             "unmapped": [line.replace("mapped=True", "mapped=False") for line in base],
             "wrong-depth": [line.replace("1095, 32)", "1095, 24)") for line in base],
             "nonzero-origin": [line.replace(":(0, 0, 1536", ":(1, 0, 1536") for line in base],
+            "part-of-the-window": [line.replace("(0, 0, 1536, 1095))) callbacks=", "(0, 26, 1536, 1069))) callbacks=") for line in base],
             "publication-before-read": [base[0], base[2], base[1], base[3]],
             "missing-read": [base[0], base[2], base[3]],
             "missing-native-dmabuf": base[1:],
@@ -4566,7 +4568,7 @@ class LiveRunnerCleanupTest(unittest.TestCase):
             "mismatched-published-id": [line.replace("(1, DMABuf", "(2, DMABuf") for line in base],
             "mismatched-published-fourcc": [base[0], base[1], base[2].replace("0x34325258", "0x34324258"), base[3]],
             "mismatched-native-planes": [base[0].replace("planes=2", "planes=1"), *base[1:]],
-            "fds-not-released": [line.replace(":0))) callbacks=", ":2))) callbacks=") for line in base],
+            "fds-not-released": [line.replace("1536):0), ", "1536):2), ") for line in base],
         }
         normalized = self.primary_native_capture_rows()
         candidates.update({
