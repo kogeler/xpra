@@ -20,7 +20,7 @@ page_size = 65536
 cflags = "-mbranch-protection=standard"
 build_options = "--without-libva --without-vpl"
 without_modules = ["xpra.codecs.libva", "xpra.codecs.vpl"]
-without_tests = ["unit.codecs.libva_display_test"]
+without_tests = ["unit.codecs.libva_display_test", "unit.codecs.libva_parser_test"]
 
 [python]
 version = "3.14.11"
@@ -315,5 +315,5 @@ tools = [
 ]
 # a browser for the HTML5 client, always on Debian:
 browser_tools = ["chromium", "netpbm", "x11-apps", "x11-utils", "xdotool", "xvfb"]
-# the unit tests of the cases run in the image which compiled Xpra:
-unit_tools = ["dbus-x11", "openssh-client", "openssl", "procps", "x11-utils", "x11-xkb-utils", "xauth", "xvfb"]
+# the unit tests of the cases run in the image which compiled Xpra; those of the libva parsers compare them with ffmpeg:
+unit_tools = ["dbus-x11", "ffmpeg", "openssh-client", "openssl", "procps", "x11-utils", "x11-xkb-utils", "xauth", "xvfb"]

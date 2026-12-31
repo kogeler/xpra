@@ -122,7 +122,8 @@ class ConfigTest(unittest.TestCase):
             for role in ("server", "client"):
                 both, amd64, arm64 = (set(job.runtime_packages(distro, role, name)) for name in ("", "amd64", "arm64"))
                 self.assertEqual((amd64 - both, arm64 - both), (hardware, set()))
-        self.assertEqual(set(job.unit_modules("amd64")) - set(job.unit_modules("arm64")), {"unit.codecs.libva_display_test"})
+        self.assertEqual(set(job.unit_modules("amd64")) - set(job.unit_modules("arm64")),
+                         {"unit.codecs.libva_display_test", "unit.codecs.libva_parser_test"})
         amd64, arm64 = (job.build_arguments("debian-13", name, "1") for name in ("amd64", "arm64"))
         self.assertEqual(set(amd64["BUILD_PACKAGES"].split()) - set(arm64["BUILD_PACKAGES"].split()), {"libva-dev", "libvpl-dev"})
         self.assertIn("x86_64", amd64["PYTHON_URL"])
