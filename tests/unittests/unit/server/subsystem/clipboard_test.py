@@ -57,6 +57,10 @@ class ClipboardMixinTest(ServerMixinTest):
         from xpra.net.common import Packet
         from xpra.server.source.clipboard import ClipboardConnection
         from xpra.server.subsystem.clipboard import ClipboardManager
+        from xpra.server.subsystem import stub
+        if not stub.__file__.endswith(".py"):
+            self.skipTest("downstream quarantine: the compiled `isinstance` of `get_server_source` ignores "
+                          "the `__class__` of a mock; recheck on every upstream rebase")
 
         def source(uuid: str) -> Mock:
             ss = Mock(uuid=uuid, clipboard_enabled=True, clipboard_record=False, clipboard_selections=("CLIPBOARD", ),
