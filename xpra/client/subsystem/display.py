@@ -323,6 +323,8 @@ class DisplayClient(StubClientSubsystem):
         self.server_max_desktop_size = c.intpair("max_desktop_size", (2 ** 15, 2 ** 15))
         self.server_actual_desktop_size = c.intpair("actual_desktop_size")
         log("server actual desktop size=%s", self.server_actual_desktop_size)
+        # the first update can arrive before `adjust_display` runs:
+        self.set_max_packet_size()
         self.server_opengl = c.dictget("opengl")
         Logger("screen", "opengl")("server opengl=%s", self.server_opengl)
         # the server mode, randr and monitor features are not part of the `display` namespace:
@@ -403,8 +405,8 @@ class DisplayClient(StubClientSubsystem):
 
     # noinspection PyUnreachableCode
     def set_max_packet_size(self) -> None:
-        p = self.client._protocol
-        if not p or p.TYPE != "xpra":
+        p = getattr(self.client, "_protocol", None)
+        if not p or p.TYPE not in ("xpra", "websocket"):
             return
         root_w, root_h = self.cp(*self.get_root_size())
         # clamp to avoid overly large values when scaling:

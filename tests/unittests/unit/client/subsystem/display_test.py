@@ -9,6 +9,7 @@ from unittest.mock import Mock, call, patch
 
 from xpra.os_util import POSIX, OSX
 from xpra.net.common import Packet
+from xpra.net.constants import MAX_PACKET_SIZE
 from xpra.net.dispatch import get_packet_handler_specs
 from xpra.util.objects import AdHocStruct, typedict
 from unit.test_util import silence_info, stubbable, has_module
@@ -289,6 +290,20 @@ class DisplayClientTest(ClientMixinTest):
             self.assertEqual(called, [(self.mixin.xscale, self.mixin.yscale)])
             self.assertEqual(info, {0: {"geometry": (0, 0, 1024, 768)}})
             self.assertEqual(self.mixin.get_server_position((-100, 50)), (-100, 50))
+
+    def test_max_packet_size_from_hello(self):
+        from xpra.client.subsystem import display  # pylint: disable=import-outside-toplevel
+        for protocol_type in ("xpra", "websocket"):
+            with self.subTest(protocol_type=protocol_type):
+                client = Mock(subsystems={})
+                client._protocol.TYPE = protocol_type
+                client._protocol.max_packet_size = MAX_PACKET_SIZE
+                dc = stubbable(display.DisplayClient)(client)
+                dc.get_root_size = lambda: (3840, 2160)
+                caps = typedict({"display": {"actual_desktop_size": (1920, 1080)}})
+                with silence_info(display):
+                    self.assertTrue(dc.parse_server_capabilities(caps))
+                self.assertGreater(client._protocol.max_packet_size, 3840 * 2160 * 4)
 
     def test_server_mode_capabilities(self):
         from xpra.client.subsystem import display  # pylint: disable=import-outside-toplevel
