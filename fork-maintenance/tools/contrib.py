@@ -18,9 +18,10 @@ import sys
 import tarfile
 import tempfile
 import uuid
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -108,6 +109,10 @@ class ContribError(RuntimeError):
     """A fail-closed patch-queue precondition was not met."""
 
 
+class RepositoryMoved(ContribError):
+    """A commit or an edit arrived while the repository was read."""
+
+
 @dataclass(frozen=True)
 class IsolatedState:
     branch: str
@@ -167,6 +172,19 @@ class CleanupTransaction:
 
 def fail(message: str) -> NoReturn:
     raise ContribError(message)
+
+
+def read_again_when_moved(read: Callable[..., Any]) -> Callable[..., Any]:
+    """A fix is committed while a long acceptance runs: read its new state, instead of ending the acceptance."""
+    @wraps(read)
+    def reader(*args: Any, **kwargs: Any) -> Any:
+        for _attempt in range(4):
+            try:
+                return read(*args, **kwargs)
+            except RepositoryMoved as moved:
+                print(f"reading the repository again: {moved}", file=sys.stderr)
+        return read(*args, **kwargs)
+    return reader
 
 
 def run(
@@ -1120,6 +1138,7 @@ def ci_master_sync(repo: Path) -> MasterSyncState:
     )
 
 
+@read_again_when_moved
 def embedded_develop_state(
     repo: Path, purpose: str, *, source_ref: str = "", allow_pending_fixups: bool = False
 ) -> IsolatedState:
@@ -1166,7 +1185,7 @@ def embedded_develop_state(
         or rev_parse(repo, source_ref) != source_tip
         or porcelain(repo) != status
     ):
-        fail(
+        raise RepositoryMoved(
             "repository branch, HEAD, source ref, or worktree changed "
             "while locating the embedded source"
         )
@@ -1185,6 +1204,7 @@ def ci_start_check(repo: Path) -> IsolatedState:
     return embedded_develop_state(repo, "CI checkout", source_ref="refs/remotes/origin/master")
 
 
+@read_again_when_moved
 def checkout_source_check(repo: Path) -> CheckoutSourceState:
     """Locate the clean source boundary from HEAD and refs named ``master``."""
     verify_repo(repo, ())
@@ -1268,7 +1288,7 @@ def checkout_source_check(repo: Path) -> CheckoutSourceState:
         or rev_parse(repo, master_ref) != master_commit
         or porcelain(repo) != status
     ):
-        fail("HEAD, selected master ref, or worktree changed while locating the source")
+        raise RepositoryMoved("HEAD, selected master ref, or worktree changed while locating the source")
     return CheckoutSourceState(
         head=head,
         source_commit=source_commit,

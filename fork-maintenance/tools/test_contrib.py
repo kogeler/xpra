@@ -885,6 +885,27 @@ class CheckoutSourceTest(unittest.TestCase):
         self.assertEqual(state.head, self.checkout)
         self.assertEqual(state.source_commit, self.base)
 
+    def test_reads_again_when_a_commit_arrives(self) -> None:
+        develop_map = contrib.develop_map
+        for commits, reads in ((1, 2), (9, 5)):
+            calls = []
+
+            def commit_meanwhile(*args):
+                calls.append(args)
+                if len(calls) <= commits:
+                    command("git", "commit", "-q", "--allow-empty", "-m", "a fix", cwd=self.repo)
+                return develop_map(*args)
+            with (self.subTest(commits=commits), patch.object(contrib, "develop_map", commit_meanwhile),
+                  patch("sys.stderr", io.StringIO())):
+                if commits == 1:
+                    state = contrib.checkout_source_check(self.repo)
+                    self.assertEqual(state.head, command("git", "rev-parse", "HEAD", cwd=self.repo))
+                    self.assertEqual(state.source_commit, self.base)
+                else:
+                    with self.assertRaises(contrib.RepositoryMoved):
+                        contrib.checkout_source_check(self.repo)
+                self.assertEqual(len(calls), reads)
+
     def test_rejects_committed_source_changes_after_the_boundary(self) -> None:
         (self.repo / "source.py").write_text("DOWNSTREAM = 1\n", encoding="utf-8")
         command("git", "add", "source.py", cwd=self.repo)
