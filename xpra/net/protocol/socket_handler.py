@@ -944,7 +944,8 @@ class SocketProtocol:
                 # import time
                 # time.sleep(0.05)
                 if written:
-                    buf = buf[written:]
+                    # use a view: slicing `bytes` copies all the remaining data after each partial write
+                    buf = memoryview(buf)[written:]
                     self.output_raw_packetcount += 1
             if buf:
                 return False
