@@ -438,6 +438,8 @@ add or do differently is what our review had missed. A review looks for the same
 | The screen of `xpra top` | `525929d581` also quits if curses does not start | What becomes of an error which is now raised in another thread |
 | The end by a signal | `e135af4499` lets the main loop run between the two halves of the end, which solved one of our cases, and another one for every transport except QUIC | A common cause behind several cases |
 | Lost repaints of the client | `15520c9762` records the region again in the place where it is painted, without a new signature | The local change instead of a wider one |
+| Pointer events for subsurfaces | `37bc4a0bb4` keeps the pointer on its surface while a button is held down or a constraint is active, and leaves out that the clients send the position as a property | What a drag and a pointer lock need; and for the reader of his version: its tests call the device directly, so run the real client |
+| Subsurfaces painted by the server | `de3f8b140c` only blends the children which need it, the others keep their own stream | Whether a solution takes something away from the cases which were right before |
 | Floats in `xpra info` over QUIC | `180eb266ae` and `1a6647a871` round the values where they are sent | The same |
 
 ## Develop a case

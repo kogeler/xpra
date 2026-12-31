@@ -42,13 +42,13 @@ The active case commits, in stack order, are:
 11. `quic-unsent-updates`;
 12. `quic-early-handshake`;
 13. `wayland-forgotten-keys`;
-14. `wayland-subsurface-stream-ownership`;
-15. `disconnect-before-server-exit`;
-16. `wayland-window-frame`;
-17. `wayland-window-close`.
+14. `disconnect-before-server-exit`;
+15. `wayland-window-frame`;
+16. `upstream-test-quarantine` (test duty).
 
-The quarantine duty case
-([`upstream-test-quarantine`](cases/upstream-test-quarantine/README.md)) is currently inactive.
+The quarantine duty case is currently active: it skips one test of the upstream module
+`unit.server.subsystem.clipboard_test` in the compiled leg (see
+[`upstream-test-quarantine`](cases/upstream-test-quarantine/README.md)).
 What may be done with a failing test or a found defect is defined once, in
 [test ownership and defects](../AGENTS.md#test-ownership-and-defects). When
 inactive, the permanent scaffold retains its manifest and description without

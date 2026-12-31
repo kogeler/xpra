@@ -1749,7 +1749,7 @@ class LiveJobTest(unittest.TestCase):
     def test_start_rejects_invalid_frozen_admission_before_main_launch(self) -> None:
         selection_name = "stacks/develop"
         host_selection = live_run.PatchSelection(
-            case_slugs=("wayland-subsurface-stream-ownership",),
+            case_slugs=("wayland-window-frame",),
             digest="a" * 64,
             kind="stack",
             name=selection_name,
@@ -1991,9 +1991,9 @@ class LiveJobTest(unittest.TestCase):
             launch.assert_not_called()
 
     def test_start_rejects_undeclared_case_gates_before_input_freeze(self) -> None:
-        selection = "cases/wayland-subsurface-stream-ownership"
+        selection = "cases/wayland-window-frame"
         selected = live_run.PatchSelection(
-            case_slugs=("wayland-subsurface-stream-ownership",),
+            case_slugs=("wayland-window-frame",),
             digest="a" * 64,
             kind="case",
             name=selection,
@@ -6182,7 +6182,7 @@ class LiveSourceTest(unittest.TestCase):
 
     def test_frozen_selection_admission_uses_the_exact_snapshot_root(self) -> None:
         selected = live_run.resolve_patch_selection(
-            "cases/wayland-subsurface-stream-ownership",
+            "cases/wayland-window-frame",
             None,
         )
         resolution = {"resolution_sha256": "2" * 64}
@@ -6203,7 +6203,7 @@ class LiveSourceTest(unittest.TestCase):
             snapshot_root = (
                 root
                 / "validated-manifests"
-                / "0001-cases-wayland-subsurface-stream-ownership"
+                / "0001-cases-wayland-window-frame"
             )
             observed_roots: list[Path] = []
             output_at = live_run.selection_output_at
@@ -6859,7 +6859,7 @@ class LiveTransportProfileTest(unittest.TestCase):
                 ("stacks/develop", "case"),
                 ("stacks/partial", "stack"),
                 ("cases/window-destroy-before-hello", "case"),
-                ("cases/wayland-subsurface-stream-ownership", "case"),
+                ("cases/wayland-window-frame", "case"),
                 ("cases/wayland-keysym-level", "case"),
                 ("master", "legacy"),
                 ("", "legacy"),
@@ -6884,7 +6884,7 @@ class LiveTransportProfileTest(unittest.TestCase):
         for profile in profiles_module.LIVE_ACCEPTANCE_PROFILES:
             for selection, expected in (
                 ("stacks/develop", 0), ("cases/window-destroy-before-hello", 2),
-                ("cases/wayland-subsurface-stream-ownership", 2),
+                ("cases/wayland-window-frame", 2),
             ):
                 stderr = StringIO()
                 with (
@@ -7119,7 +7119,7 @@ class LiveTransportProfileTest(unittest.TestCase):
                 live_run.main()
 
     def test_runner_rejects_the_wrong_subsurface_selection(self) -> None:
-        for selection in ("cases/wayland-subsurface-stream-ownership", "cases/wayland-keysym-level"):
+        for selection in ("cases/wayland-window-frame", "cases/wayland-keysym-level"):
             with (
                 self.subTest(selection=selection),
                 patch.object(
@@ -7148,7 +7148,7 @@ class LiveTransportProfileTest(unittest.TestCase):
     def test_bound_runner_rejects_an_undeclared_frozen_case_gate(self) -> None:
         selection_name = "stacks/develop"
         selected = live_run.PatchSelection(
-            case_slugs=("wayland-subsurface-stream-ownership",),
+            case_slugs=("wayland-window-frame",),
             digest="a" * 64,
             kind="case",
             name=selection_name,

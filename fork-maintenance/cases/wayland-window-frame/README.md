@@ -91,8 +91,8 @@ picture, and the position of the pointer relative to it.
 ## Case-commit and integration ownership
 
 The commit changes `surface.pyx`, `compositor.pyx`, the model and the subsystem of the windows, with one test in each of two
-upstream modules. No dependency. [`wayland-window-close`](../wayland-window-close/README.md) makes the button in the
-frame work: without it the frame has a button which does nothing. Each works alone.
+upstream modules. No dependency. The button of
+the frame which closes the window needs `56115f7861` of upstream.
 
 ## Commit scope and non-goals
 
