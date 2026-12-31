@@ -63,7 +63,8 @@ One file, and a test in its module. No dependency.
 ## Commit scope and non-goals
 
 - A window which is larger than both screens can still exceed the limit. This was not observed.
-- The server does not split such updates, and does not know the limit of the client.
+- The server does not know the limit of the client. Since `1600536883` it splits an update above 16384 pixels per side or 67 million pixels, because clients
+  refuse larger images. This is far above a 4K screen, whose uncompressed update of 32 MB is still sent in one piece.
 - Uncompressed updates of this size remain slow over QUIC: about 1.5 seconds each, on a machine where WebSocket needs 40 ms.
 
 ## Regression design and clean control
