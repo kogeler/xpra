@@ -7,6 +7,7 @@
 import os
 import socket
 import time
+import tracemalloc
 import unittest
 from threading import Event, Thread, current_thread, main_thread
 from unittest.mock import patch
@@ -235,6 +236,35 @@ class ProtocolTest(unittest.TestCase):
             p._write_thread_loop()
             p.do_read_parse_thread_loop()
         self.assertEqual([packet.get_type() for packet in packets], [CONNECTION_CLOSE, CONNECTION_LOST])
+
+    def test_partial_writes_do_not_copy(self) -> None:
+        local, peer = socket.socketpair()
+        self.addCleanup(peer.close)
+        self.addCleanup(local.close)
+        # with a timeout, `send` returns as soon as the socket has taken some of the data:
+        local.settimeout(0.1)
+        data = os.urandom(1024 * 1024) * 16
+        received = bytearray(len(data))
+
+        def read_all() -> None:
+            view = memoryview(received)
+            # let the writer time out first:
+            time.sleep(0.3)
+            while view and (n := peer.recv_into(view[:128 * 1024])):
+                view = view[n:]
+                time.sleep(0.001)
+
+        reader = Thread(target=read_all, daemon=True)
+        p = self.protocol_class(SocketConnection(local, "local", "peer", "test", "socket"), noop)
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        reader.start()
+        self.assertTrue(p.write_buffers((data, ), "test", True))
+        peak = tracemalloc.get_traced_memory()[1]
+        reader.join(TIMEOUT)
+        self.assertEqual(received, data)
+        self.assertGreater(p.output_raw_packetcount, 1)
+        self.assertLess(peak, len(data) // 2)
 
     def test_flush_completes_once(self) -> None:
         for completion in ("drained", "deadline", "direct-close"):
