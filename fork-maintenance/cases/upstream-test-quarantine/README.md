@@ -1,13 +1,18 @@
 # Upstream test quarantine
 
-Code: none while the case is inactive. An active case is the
-`Fork-Case: upstream-test-quarantine` commit on `develop`
+Code: the `Fork-Case: upstream-test-quarantine` commit on `develop`
 (`make -C fork-maintenance case-show CASE=upstream-test-quarantine`).
 
 ## Status and lifetime
 
-The quarantine is inactive: no upstream test module is known to be broken in the source
-which `develop` embeds.
+The quarantine is active since the refresh onto `fca5591657`. One module is assigned, in the compiled leg only:
+
+| Module | Gate | Current failure |
+| --- | --- | --- |
+| `unit.server.subsystem.clipboard_test` | `quarantine-cython` | `test_clients_only_toggle_their_own_clipboard`, new in `2262fd3cb5`, uses a `Mock` whose `__class__` is set to `ClipboardConnection`. `StubSubsystem.get_server_source()` checks `isinstance(ss, subsystem_type)`, and `subsystem_type` is annotated as a `type`: Cython then compares the real type of the object, which is `Mock`. The packet is ignored, and the test finds `(True, True)` instead of `(True, False)`. A real client is a real `ClipboardConnection`, so the product is not affected. |
+
+The commit skips only this test, and only when `xpra.server.subsystem.stub` is compiled. Drop the assignment once
+upstream uses a real object there. When no assignment remains, return to the inactive state below.
 
 Inactive state: no `Fork-Case: upstream-test-quarantine` commit exists on
 `develop`, and the manifest keeps its `[tests]`, `[quarantine]`,

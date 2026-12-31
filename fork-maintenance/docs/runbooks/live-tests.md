@@ -553,6 +553,9 @@ make -C fork-maintenance live-logs RUN=wayland-subsurface-live-01
 make -C fork-maintenance live-remove RUN=wayland-subsurface-live-01
 ```
 
+Upstream paints the children: the server blends those which are translucent or below their parent, and sends the
+others as separate updates. This gate guards that, and `wayland-pointer-surface-target` for the click.
+
 The wrapper fixes RGB, application-exit, strict H.264 policy, and the default
 alpha scenario. The complete stack is applied to both the Ubuntu 26.04
 native-Wayland server and the Debian 13 GTK X11 client, which uses Cairo.
@@ -628,7 +631,7 @@ the whole verdict from the retained artifacts.
 | `program-video` | A player shows video, pauses, then draws ten lines which are one pixel wide. | Video was used, and every line is on the client. | upstream |
 | `program-paste` | `xclip` copies 2.3 MB of text on the client, Ctrl+V pastes it into a text editor. | The editor receives the whole text. | upstream |
 | `program-layouts` | A user with the layouts `us,ru` types into a text editor. A second client with `de,fr` attaches to the same session, both type. | Every key gives the letter which it has in the layout of its own client, also the first client's after the second one has attached. | upstream |
-| `program-frames` | A program opens five windows, each of which settles in another way who draws its frame, and changes its mind about one of them. The user clicks into a framed window, a second client with the option `--readonly` attaches, then the user closes windows with Alt+F4. | On both clients a window has a title bar exactly when the program relies on Xpra for it. The picture in the frame is exact and the clicks arrive in place. A request to close reaches the program, a window which refuses it stays, and the second client cannot close anything. | `wayland-window-frame`, `wayland-window-close` |
+| `program-frames` | A program opens five windows, each of which settles in another way who draws its frame, and changes its mind about one of them. The user clicks into a framed window, a second client with the option `--readonly` attaches, then the user closes windows with Alt+F4. | On both clients a window has a title bar exactly when the program relies on Xpra for it. The picture in the frame is exact and the clicks arrive in place. A request to close reaches the program, a window which refuses it stays, and the second client cannot close anything. | `wayland-window-frame`; upstream for the requests to close |
 
 The client of `program-fullscreen` attaches when the game has its window. The
 server then takes the size of the client's screen, and SDL 2.32 does not ask for

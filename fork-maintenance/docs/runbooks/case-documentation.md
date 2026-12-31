@@ -211,7 +211,7 @@ proof a second time, or bare lists of the files and gates which the commit and
 the manifest already hold.
 
 Calibrate analytical depth against
-[Wayland subsurface composition](../../cases/wayland-subsurface-stream-ownership/README.md) and
+[Wayland window frame](../../cases/wayland-window-frame/README.md) and
 [Wayland keysym level](../../cases/wayland-keysym-level/README.md).
 These are examples of explanation quality, not workflow authority or sources
 of unrelated requirements to copy into another case.

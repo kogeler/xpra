@@ -291,12 +291,12 @@ The currently retained active cases, in stack order, are:
 - `quic-unsent-updates`;
 - `quic-early-handshake`;
 - `wayland-forgotten-keys`;
-- `wayland-subsurface-stream-ownership`;
 - `disconnect-before-server-exit`;
 - `wayland-window-frame`;
-- `wayland-window-close`.
+- `upstream-test-quarantine` (test duty, see below).
 
-The quarantine duty case is currently inactive, and
+The quarantine duty case is currently active with one upstream module
+(`unit.server.subsystem.clipboard_test`, see its README), and
 `fork-maintenance/cases/upstream-test-quarantine/` is permanent infrastructure.
 Never delete its directory, manifest, README, or supporting gates and runbook
 merely because no upstream tests are broken. Inactive means no

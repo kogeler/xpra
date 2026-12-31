@@ -1,7 +1,7 @@
 schema = 3
 slug = "wayland-pointer-surface-target"
 kind = "production"
-title = "Send pointer events to the Wayland surface under the pointer"
+title = "Send the pointer events to the Wayland windows"
 dependencies = []
 
 [upstream]

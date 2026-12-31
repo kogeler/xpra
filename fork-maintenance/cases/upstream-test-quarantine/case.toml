@@ -1,6 +1,6 @@
 schema = 3
 # Permanent infrastructure, not a production fix. Never delete this case.
-# Inactive: no `Fork-Case: upstream-test-quarantine` commit exists.
+# Active since the refresh onto fca5591657 (see README).
 # Activate only to quarantine currently broken upstream tests after clean-source
 # proof: list the modules, their gates and tests, then add one
 # `Fork-Case: upstream-test-quarantine` commit changing exactly those files.
@@ -15,25 +15,28 @@ reason = "Not a product change: it only skips upstream tests which are broken in
 
 [tests]
 list = [
-  # Enable with the affected modules, only for currently broken upstream tests with clean-source proof:
-  # "full",
-  # "full-cython",
-  # "full-no-compat",
+  "unit.server.subsystem.clipboard_test",
+  "full",
+  "full-cython",
+  "full-no-compat",
 ]
 
 [quarantine]
-modules = []
+modules = [
+  "unit.server.subsystem.clipboard_test",
+]
 
 [quarantine.gates]
 # Enable only the exact modules which currently fail on the clean source in this leg.
 quarantine = []
-quarantine-cython = []
+quarantine-cython = [
+  "unit.server.subsystem.clipboard_test",
+]
 quarantine-no-compat = []
 
 [evidence]
 required_gates = [
-  # Enable only for currently broken upstream tests with clean-source proof:
-  # "quarantine",
-  # "quarantine-cython",
-  # "quarantine-no-compat",
+  "quarantine",
+  "quarantine-cython",
+  "quarantine-no-compat",
 ]

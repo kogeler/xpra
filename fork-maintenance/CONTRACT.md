@@ -347,10 +347,9 @@ Only these case commits exist, in this stack order:
 11. `quic-unsent-updates`;
 12. `quic-early-handshake`;
 13. `wayland-forgotten-keys`;
-14. `wayland-subsurface-stream-ownership`;
-15. `disconnect-before-server-exit`;
-16. `wayland-window-frame`;
-17. `wayland-window-close`.
+14. `disconnect-before-server-exit`;
+15. `wayland-window-frame`;
+16. `upstream-test-quarantine` (test duty, active while upstream tests are broken).
 
 ## Stack contract
 
