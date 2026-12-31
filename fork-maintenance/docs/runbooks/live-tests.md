@@ -1314,8 +1314,9 @@ The recovery oracle requires the real peer's minimal CSC-only property delta,
 retained `xpra info` for the exact source window showing H.264 excluded, at
 least three subsequent full-size negotiated picture frames (RGB edges do not
 count), native picture decode acknowledgement, pixels, input and clean peer
-exit/reaping. H.264 must not resume after full-picture recovery; an old in-flight
-error before picture acknowledgement is not an endless fallback loop.
+exit/reaping. H.264 must not resume after full-picture recovery; the errors of the
+H.264 frames which were already on their way, before the picture acknowledgement, are not an
+endless fallback loop. Every other paint error fails.
 Collection independently reparses fault logs, native filter policy, server
 info and saved packet metadata, rather than trusting report booleans.
 

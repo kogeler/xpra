@@ -7657,10 +7657,12 @@ def parse_wayland_native_captures(server_log: str) -> list[dict[str, Any]]:
         r"ImageWrapper\(([A-Z0-9]+):\((-?[0-9]+), (-?[0-9]+), "
         r"([0-9]+), ([0-9]+), ([0-9]+)\):PACKED\)\)\) callbacks="
     )
+    # the last value is the area of the window which the picture covers, all of it:
     legacy_line = re.compile(
         r"_emit\(surface-image, \(([1-9][0-9]*), "
         r"DMABufImageWrapper\((0x[0-9a-f]+):\((-?[0-9]+), (-?[0-9]+), "
-        r"([0-9]+), ([0-9]+), ([0-9]+)\):(\([0-9, ]+\)):([0-9]+)\)\)\) callbacks="
+        r"([0-9]+), ([0-9]+), ([0-9]+)\):(\([0-9, ]+\)):([0-9]+)\), "
+        r"\(0, 0, \5, \6\)\)\) callbacks="
     )
     # without a GPU the application shares ordinary memory; the format is logged only when it changes:
     source_line = re.compile(
@@ -7670,7 +7672,8 @@ def parse_wayland_native_captures(server_log: str) -> list[dict[str, Any]]:
     memory_line = re.compile(
         r"_emit\(surface-image, \(([1-9][0-9]*), "
         r"ImageWrapper\(([A-Z0-9]+):\((-?[0-9]+), (-?[0-9]+), "
-        r"([0-9]+), ([0-9]+), ([0-9]+)\):PACKED\)\)\) callbacks="
+        r"([0-9]+), ([0-9]+), ([0-9]+)\):PACKED\), "
+        r"\(0, 0, \5, \6\)\)\) callbacks="
     )
     sources: dict[int, tuple[str | None, str | None]] = {}
     commit_line = re.compile(
@@ -15756,7 +15759,9 @@ def classify_boundaries(
                             "client_received_picture": recovery["checks"]["picture_decode_acknowledged"]}
         paint_checks = {"opengl_painted_rgb": log_evidence["opengl_rgb_paints"] > 0,
                         "paint_acknowledged": log_evidence["client_successful_paints"] > 0,
-                        "no_paint_error": not log_evidence["paint_errors"]}
+                        # several H.264 frames can be on their way when the decoder is lost;
+                        # `no_invalid_encoding_after_picture_ack` requires that they end:
+                        "no_paint_error": all("invalid encoding: 'h264'" in line for line in log_evidence["paint_errors"])}
         desktop = codec_hardware.get("client_desktop", {})
         renderer = log_evidence["opengl_renderer"].lower()
         presentation_checks = {"opengl_presented": log_evidence["opengl_presentations"] > 0,

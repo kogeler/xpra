@@ -12,11 +12,11 @@ from test_decoder_recovery import recovery_inputs
 
 
 class RecoveryClassificationTest(unittest.TestCase):
-    def classify(self, proof):
+    def classify(self, proof, paint_errors=()):
         logs = {"nonempty_wayland_commits": 1, "h264_per_window_negotiation_applied": True,
                 "server_initial_data_errors": [], "server_logging_errors": 0,
                 "h264_draw_regions": 1, "opengl_rgb_paints": 3, "client_successful_paints": 3,
-                "paint_errors": [], "opengl_renderer": "AMD", "opengl_presentations": 3}
+                "paint_errors": list(paint_errors), "opengl_renderer": "AMD", "opengl_presentations": 3}
         with (patch.object(runner, "application_boundary_checks", return_value={"fixture": True}),
               patch.object(runner, "interaction_alpha_content_checks", return_value={"fixture_alpha": True}),
               patch.object(runner, "interaction_scroll_checks", return_value={"fixture_scroll": True})):
@@ -49,6 +49,14 @@ class RecoveryClassificationTest(unittest.TestCase):
         result = self.classify(proof)
         self.assertEqual(result["first_failed_boundary"], "decoder_recovery")
         self.assertFalse(result["decoder_recovery_passed"])
+
+    def test_only_the_video_frames_on_their_way_may_fail(self):
+        proof = decoder_recovery.evaluate(**recovery_inputs())
+        late = "record_decode_time(False, invalid encoding: 'h264') decoding error on wid=0x1, h264: 640x480"
+        self.assertEqual(self.classify(proof, [late, late])["first_failed_boundary"], "passed")
+        for other in ("record_decode_time(False, invalid encoding: 'webp') decoding error on wid=0x1, webp: 640x480", "Error painting"):
+            with self.subTest(other=other):
+                self.assertEqual(self.classify(proof, [late, other])["first_failed_boundary"], "opengl_rgb_paint")
 
 
 if __name__ == "__main__":
