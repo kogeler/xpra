@@ -182,7 +182,7 @@ here, and the CI of `develop` runs all without a GPU on every file.
 | `quic-idle` | a key arrives after a minute of silence |
 | `quic-slow-link` | with default options, a session survives an application which draws more than the link carries |
 | `quic-memory` | the memory of the server does not grow |
-| `unit` | the unit tests of the cases and of QUIC, with the same Python and packages |
+| `unit` | the unit tests of the cases and of QUIC, with the same Python and packages; those which need a GPU may only be skipped on a computer without one |
 | `hardware-x11`, `hardware-wayland` | H.264 on the GPU on both sides; skipped without a render node |
 
 `CASE=<slug>` runs only the unit tests of one case, on the upstream source with that

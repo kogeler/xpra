@@ -442,11 +442,14 @@ HARDWARE_SERVER = {
 }
 
 
+RENDER_NODE = "/dev/dri/renderD128"
+GPU_OPTIONS = ("--device", RENDER_NODE, "--group-add", "keep-groups")
+
+
 def hardware(lab: Lab, backend: str) -> None:
     """H.264 on the render node, on both sides; the counters of the kernel driver are the proof."""
-    node = "/dev/dri/renderD128"
-    options = ("--device", node, "--group-add", "keep-groups")
-    server, client = (lab.machine(role, f"{role}-tools", *options) for role in ("server", "client"))
+    node = RENDER_NODE
+    server, client = (lab.machine(role, f"{role}-tools", *GPU_OPTIONS) for role in ("server", "client"))
     tls = certificates(server, client)
     server.sh("mkdir -p -m 700 /tmp/xs /tmp/xsessions")
     argument, display, title, program = HARDWARE_SERVER[backend]
@@ -610,9 +613,16 @@ def signal_end(lab: Lab) -> None:
     lab.report("server.log: no traceback", not found, found)
 
 
+def refused_skips(output: str, gpu: bool) -> list[tuple[str, str]]:
+    """The tests which were skipped, without those which need a GPU on a computer which has none."""
+    skipped = re.findall(r"^(.*) \.\.\. skipped (.*)$", output, re.M)
+    return [(name, reason) for name, reason in skipped if gpu or reason != "'no GPU'"]
+
+
 def unit(lab: Lab) -> None:
     """The unit tests of the cases and of QUIC, with the Python and the packages of the build."""
-    machine = lab.machine("unit", "unit", install=False)
+    gpu = Path(RENDER_NODE).exists()
+    machine = lab.machine("unit", "unit", *(GPU_OPTIONS if gpu else ()), install=False)
     site = machine.sh("find $PREFIX/lib* -path '*/site-packages/xpra/__init__.py' | head -1").removesuffix("/xpra/__init__.py")
     if lab.source:
         machine.unpack(lab.source["product"], ":(glob)xpra/**/*.py", site)
@@ -623,7 +633,7 @@ def unit(lab: Lab) -> None:
                          "echo exit=$?", check=False, timeout=180)
         lab.save(f"{module}.txt", out)
         ran = re.search(r"^Ran (\d+) tests?", out, re.M)
-        skipped = re.findall(r"^(.*) \.\.\. skipped (.*)$", out, re.M)
+        skipped = refused_skips(out, gpu)
         lab.report(module, out.endswith("exit=0") and ran and int(ran[1]) > 0 and not skipped,
                    f"{ran[0] if ran else out[-500:]} {skipped or ''}".strip())
 

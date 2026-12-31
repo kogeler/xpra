@@ -106,6 +106,16 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(set(everything) - set(job.runtime_packages("debian-13", "server", "amd64", clean=True)),
                          {"ibus", "gir1.2-ibus-1.0"})
 
+    def test_a_unit_test_is_only_skipped_when_there_is_no_gpu(self) -> None:
+        with patch.object(sys, "path", [str(job.CHECKS), *sys.path]):
+            import scenarios
+        output = ("test_close (__main__.CompositorTest.test_close) ... ok\n"
+                  "test_video_buffers (__main__.GPUCompositorTest.test_video_buffers) ... skipped 'no GPU'\n")
+        self.assertEqual(scenarios.refused_skips(output, gpu=False), [])
+        self.assertEqual(len(scenarios.refused_skips(output, gpu=True)), 1)
+        other = output.replace("no GPU", "wlroots is not available")
+        self.assertEqual([reason for _name, reason in scenarios.refused_skips(other, gpu=False)], ["'wlroots is not available'"])
+
     def test_what_only_one_architecture_has(self) -> None:
         hardware = {"libva-drm2", "libvpl2", "mesa-va-drivers"}
         for distro in job.load_config()["distro"]:
