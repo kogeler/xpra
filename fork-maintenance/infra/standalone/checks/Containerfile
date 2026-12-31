@@ -5,9 +5,10 @@ FROM ${BASE_IMAGE} AS base
 ARG DEBIAN_FRONTEND=noninteractive
 ARG APT_SNAPSHOT
 COPY retry.sh /build/
+# the lists of a snapshot expire a week after their date, although they never change; their signature is still checked:
 RUN sh /build/retry.sh apt-get update -q --error-on=any \
  && sh /build/retry.sh apt-get install -qy --no-install-recommends ca-certificates \
- && sh /build/retry.sh apt-get update -q --error-on=any --snapshot "${APT_SNAPSHOT}"
+ && sh /build/retry.sh apt-get update -q --error-on=any -o Acquire::Check-Valid-Until=false --snapshot "${APT_SNAPSHOT}"
 
 FROM base AS fixtures
 RUN sh /build/retry.sh apt-get install -qy --no-install-recommends --snapshot "${APT_SNAPSHOT}" gcc libc6-dev libx11-dev

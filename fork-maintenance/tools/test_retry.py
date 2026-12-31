@@ -98,6 +98,14 @@ esac""")
         text = (TOOLS.parent / "infra/live/build_libva_trace.py").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r'(\*RETRY, )?"apt-get", "(\w+)"', text), [("*RETRY, ", "update"), ("*RETRY, ", "source")])
 
+    def test_only_the_lists_of_a_snapshot_may_be_expired(self) -> None:
+        updates = []
+        for name in ("infra/standalone/Containerfile", "infra/standalone/checks/Containerfile"):
+            updates += re.findall(r"apt-get update .*", (TOOLS.parent / name).read_text(encoding="utf-8"))
+        self.assertEqual(["--snapshot" in update for update in updates], [False, True] * 2)
+        for update in updates:
+            self.assertEqual("Acquire::Check-Valid-Until=false" in update, "--snapshot" in update, update)
+
     def test_the_rule_finds_a_bare_download(self) -> None:
         self.assertEqual(unprotected("RUN sh /x/retry.sh apt-get update \\\n && apt-get install -qy \\\n    gcc\n# apt-get update\n"),
                          ["apt-get install -qy      gcc"])
