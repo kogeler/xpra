@@ -2,7 +2,7 @@
 # Copyright (C) 2026 kogeler
 """Ordinary Wayland programs, used the way a person uses them.
 
-`animation`, `states`, `movie`, `player`, `editor` and `typing` are GTK3 windows, `game` and `game-fullscreen` are
+`animation`, `states`, `movie`, `large`, `player`, `editor` and `typing` are GTK3 windows, `game` and `game-fullscreen` are
 pygame (SDL2) programs. `frames` is a GTK3 window with the title bar of GTK, which opens more windows of its own,
 see `FrameWindows`. They are driven by real keys and record what they have drawn or received, never what the client
 should show.
@@ -23,9 +23,11 @@ from time import monotonic_ns
 TITLE = "Xpra Live Program"
 PID_ARTIFACT = Path("/artifacts/program.pid")
 EVENTS_ARTIFACT = Path("/artifacts/program.jsonl")
-PROGRAMS = ("animation", "states", "movie", "player", "editor", "typing", "game", "game-fullscreen", "frames")
+PROGRAMS = ("animation", "states", "movie", "large", "player", "editor", "typing", "game", "game-fullscreen", "frames")
 SIZE = (320, 240)
 GAME_SIZE = (640, 480)
+# a maximized window on a 4K screen:
+LARGE_SIZE = (3790, 2084)
 VIDEO_HEIGHT = 360
 # the thin lines of `player`: one pixel wide, `LINE_STEP` apart
 LINE_X, LINE_Y, LINE_STEP, LINE_HEIGHT = 21, 400, 20, 50
@@ -142,9 +144,9 @@ def gtk_program(mode: str, events: Events) -> int:
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gdk, GLib, Gtk
 
-    width, height = SIZE if mode in ("animation", "states") else GAME_SIZE
+    width, height = SIZE if mode in ("animation", "states") else LARGE_SIZE if mode == "large" else GAME_SIZE
     video_height = VIDEO_HEIGHT if mode == "player" else height
-    state = {"frame": 0, "playing": mode != "player", "lines": 0}
+    state = {"frame": 0, "playing": mode not in ("large", "player"), "lines": 0}
     window = Gtk.Window(title=TITLE)
     window.set_decorated(False)
     window.set_default_size(width, height)

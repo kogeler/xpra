@@ -632,13 +632,14 @@ the whole verdict from the retained artifacts.
 | `program-paste` | `xclip` copies 2.3 MB of text on the client, Ctrl+V pastes it into a text editor. | The editor receives the whole text. | upstream |
 | `program-layouts` | A user with the layouts `us,ru` types into a text editor. A second client with `de,fr` attaches to the same session, both type. | Every key gives the letter which it has in the layout of its own client, also the first client's after the second one has attached. | upstream |
 | `program-frames` | A program opens five windows, each of which settles in another way who draws its frame, and changes its mind about one of them. The user clicks into a framed window, a second client with the option `--readonly` attaches, then the user closes windows with Alt+F4. | On both clients a window has a title bar exactly when the program relies on Xpra for it. The picture in the frame is exact and the clicks arrive in place. A request to close reaches the program, a window which refuses it stays, and the second client cannot close anything. | `wayland-window-frame`; upstream for the requests to close |
+| `program-large` | A client with a screen of 3840x2160 attaches over WebSocket to a window of 3790x2084. | The first update is larger than the 16 MB which a client accepts at first, and the picture is exact. | `client-packet-size-limit` |
 
 The client of `program-fullscreen` attaches when the game has its window. The
 server then takes the size of the client's screen, and SDL 2.32 does not ask for
 fullscreen when this happens while it creates the window; the game ends up in a
 corner of the screen. This is a defect of SDL, which any compositor would show.
 
-`program-minimized`, `program-fullscreen`, `program-states` and `program-paste`
+`program-minimized`, `program-fullscreen`, `program-states`, `program-paste` and `program-large`
 use the strict RGB transport. The others take their encodings from the `programs` block of
 [`live-cli.yml`](../../live-cli.yml): `pictures` is what `--minimal` selects
 without an `--encodings` option, and `video` is software x264 and OpenH264 with
@@ -672,6 +673,10 @@ this leaves the title bars to Openbox. So both kinds are tested.
 Zed draws its frame itself, which is its default, in `live-rgb`. Its window then has round corners, an alpha channel and a
 shadow around it: the server has to take the window without the shadow, and the pointer arrives with this offset. Xpra does not
 use H.264 for a window with alpha, so in `live-h264` Zed leaves the frame to Xpra (`start_zed.sh server`) and is opaque.
+
+`program-large` is the only scenario over WebSocket and the only one with a client screen larger than 1600x1200. The server has
+`--html=off`, which also refuses WebSocket on its TCP port, so it gets a port of its own with `--bind-ws`, and `--http-hosts` names its host. Without compression the picture has 31.6 MB
+whatever it shows. A client which refuses it exits, so the run then ends with "Xpra client exited before the application window".
 
 Do not judge the frames of Openbox by the screen of the first client. Picom sometimes does not
 repaint the title bar of a new window with an alpha channel, also for ordinary GTK windows without Xpra; it is there

@@ -294,7 +294,10 @@ The currently retained active cases, in stack order, are:
 - `disconnect-before-server-exit`;
 - `wayland-window-frame`;
 - `upstream-test-quarantine` (test duty, see below);
-- `video-first-frame-edges`.
+- `video-first-frame-edges`;
+- `partial-write-copies`;
+- `libva-mesa-quality-level`;
+- `client-packet-size-limit`.
 
 The quarantine duty case is currently active with one upstream module
 (`unit.server.subsystem.clipboard_test`, see its README), and
