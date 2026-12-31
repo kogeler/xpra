@@ -44,7 +44,8 @@ The active case commits, in stack order, are:
 13. `wayland-forgotten-keys`;
 14. `disconnect-before-server-exit`;
 15. `wayland-window-frame`;
-16. `upstream-test-quarantine` (test duty).
+16. `upstream-test-quarantine` (test duty);
+17. `video-first-frame-edges`.
 
 The quarantine duty case is currently active: it skips one test of the upstream module
 `unit.server.subsystem.clipboard_test` in the compiled leg (see
