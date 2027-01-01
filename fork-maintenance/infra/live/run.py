@@ -14397,6 +14397,25 @@ def exercise_program(
             wait_for_event("line", line)
         expected = programs.gtk_picture(program, frame, programs.THIN_LINES)
         capture_until("lines", lambda path: programs.same_lower_part(expected, path))
+    elif program == "odd":
+        def control(*command: str) -> None:
+            podman_exec(server, ["xpra", "control", *command_cli_options("server", "info"), *command, "*"])
+            # an update which follows from it:
+            time.sleep(2)
+
+        ends = []
+        for phase in programs.ODD_PHASES:
+            if phase == "stream":
+                control("encoding", "stream")
+            elif phase == "step":
+                # the server does not use H.264 for a window which has to be exact:
+                control("quality", "80")
+                key("s")
+                wait_for_event("step")
+            expected = programs.gtk_picture(program, int(phase == "step"), 0)
+            capture_until(phase, lambda path, image=expected: programs.same_edges(image, path))
+            ends.append(container_artifact_size(client, "client.stdout"))
+        (directory / programs.PHASES_ARTIFACT).write_text(json.dumps(ends) + "\n", encoding="utf-8")
     elif program == "burst":
         stalls: list[dict[str, Any]] = []
         program_pid = podman_exec(server, ["cat", str(programs.fixture.PID_ARTIFACT)], announce=False).stdout.strip()
