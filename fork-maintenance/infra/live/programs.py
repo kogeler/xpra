@@ -183,7 +183,7 @@ SCENARIOS = {
     )),
     "program-mmap": ProgramScenario("burst", (
         *COMMON_CHECKS, "client_stopped_while_drawing", "last_pictures_exact", "other_windows_exact", "shared_memory_used",
-        "wrapped_while_unread", "unread_pictures_kept",
+        "wrapped_while_unread", "unread_pictures_kept", "server_gave_up_an_update",
     )),
     "program-windows": ProgramScenario("windows", (
         *COMMON_CHECKS, "every_window_painted_with_opengl", "first_pictures_exact", "transparency_exact",
@@ -556,6 +556,8 @@ def evaluate(name: str, directory: Path, wid: int, *, gpu: bool = True) -> dict[
                 # without this order of events the next check proves nothing:
                 "wrapped_while_unread": wrapped > 0,
                 "unread_pictures_kept": not overwritten,
+                # the last stop has to outlast the patience of the server:
+                "server_gave_up_an_update": "Warning: delayed region timeout" in server_log,
             })
             evidence.update({"overwritten": overwritten, "wrapped_while_unread": wrapped})
         else:

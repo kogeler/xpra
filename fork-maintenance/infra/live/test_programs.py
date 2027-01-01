@@ -405,6 +405,7 @@ class ProgramVerdictTest(unittest.TestCase):
             self.write(programs.STALLS_ARTIFACT, json.dumps(stalls))
             if name == "program-mmap":
                 log()
+                self.write("server.stderr", b"Warning: delayed region timeout\n")
             else:
                 self.write("client.stdout", DRAW % WID)
             with self.subTest(name=name):
@@ -432,6 +433,9 @@ class ProgramVerdictTest(unittest.TestCase):
                     self.assertEqual(self.failed(name), {"wrapped_while_unread"})
                     log(more=DRAW % WID)
                     self.assertEqual(self.failed(name), {"shared_memory_used"})
+                    log()
+                    self.write("server.stderr", b"")
+                    self.assertEqual(self.failed(name), {"server_gave_up_an_update"})
                 else:
                     log()
                     self.assertEqual(self.failed(name), {"shared_memory_not_used"})
