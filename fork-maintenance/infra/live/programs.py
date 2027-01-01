@@ -108,6 +108,8 @@ THIN_LINES = 10
 # for how many seconds the client is stopped while `burst` draws, each time:
 # the last one is longer than the server waits before it gives up an update which is late.
 STALLS = {"program-stalled": (4, 12), "program-mmap": (*(4, ) * 10, 12)}
+# how long `burst` draws before the client is stopped, and again before it pauses while the client is stopped:
+STALL_DRAWING_SECONDS = 1
 # before that, `burst` keeps drawing while the client stops and continues this often, for so many seconds each:
 HICCUPS, HICCUP_SECONDS = 30, (0.3, 0.1)
 # the shared memory of `program-mmap`, which holds 8 pictures of `burst`:

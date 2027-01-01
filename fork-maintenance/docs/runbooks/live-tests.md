@@ -720,8 +720,8 @@ requests are sent before the client can answer the first one.
 `SIGSTOP` and `SIGCONT`, like on a computer which is busy or was paused:
 
 - 30 times for 0.3 seconds, while the program keeps drawing;
-- then again and again for four seconds, once in `program-stalled` and ten times in `program-mmap`. Each time the program draws for two seconds, and ends while the client is
-  stopped, so nothing but the server can bring the last picture;
+- then again and again for four seconds, once in `program-stalled` and ten times in `program-mmap`. Each time the program draws for a second, goes on for another one when the client
+  has been stopped, and then gets a signal to pause, so nothing but the server can bring the last picture;
 - at last for 12 seconds, longer than the server waits before it gives up an update (7.5 seconds).
 
 After each of them the window in front must have exactly the last picture, and at the end the other two as well. A picture which does not come ends the scenario, because a
