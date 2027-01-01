@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 import program_fixture as fixture
 from live_config import PROGRAM_SCENARIOS
@@ -95,10 +95,10 @@ FRAME_CLICKS = ((20, 30), (250, 200))
 # The second client is not allowed to close anything.
 FRAME_CLOSES = (("first", "client", 1), ("first", "client", 2), ("first", "server", 1), ("second", "late", 0), ("first", "late", 1))
 # where the windows of `windows` are on the screen, side by side also when `main` is larger:
-# `xwd` finds nothing where another window covers the one which it reads.
 WINDOW_PLACES = {"main": (100, 100), "second": (100, 800), "glass": (1000, 150)}
-# there `main` is behind the transparent column of `glass`, and nothing behind the other ones:
-GLASS_OVER_MAIN = (640, 150)
+# there the coloured part of `main` is behind the transparent column of `glass` and nothing behind the other ones,
+# and then its white part is behind all of them:
+GLASS_OVER_MAIN = {"glassnoise": (640, 150), "glasswhite": (340, 380)}
 # where the user opens the menu, in `main`, and which item is chosen:
 MENU_PLACE, MENU_CHOICE = (200, 150), 1
 # the user makes `main` larger and smaller:
@@ -165,8 +165,8 @@ SCENARIOS = {
         *COMMON_CHECKS, "websocket_used", "large_update_received", "first_picture_exact",
     )),
     "program-windows": ProgramScenario("windows", (
-        *COMMON_CHECKS, "every_window_painted_with_opengl", "first_pictures_exact", "transparent_picture_exact",
-        "window_behind_shown", "each_update_exact", "menu_exact", "menu_item_chosen", "nothing_left_of_the_menu",
+        *COMMON_CHECKS, "every_window_painted_with_opengl", "first_pictures_exact", "transparency_exact",
+        "each_update_exact", "menu_exact", "menu_item_chosen", "nothing_left_of_the_menu",
         "each_size_exact", "other_windows_unchanged",
     )),
 }
@@ -239,10 +239,9 @@ def rgba_picture(size: tuple[int, int], draw) -> Image.Image:
 
 
 def window_picture(name: str, count: int = 0, size: tuple[int, int] | None = None) -> Image.Image:
-    """The picture of this window of `windows` after this many updates."""
+    """The picture of this window of `windows` after this many updates, on the black desktop."""
     size = size or fixture.WINDOW_SIZES[name]
-    image = rgba_picture(size, lambda paint: fixture.paint_window(paint, name, count, *size))
-    return image if name == "glass" else image.convert("RGB")
+    return rgba_picture(size, lambda paint: fixture.paint_window(paint, name, count, *size)).convert("RGB")
 
 
 def menu_picture() -> Image.Image:
@@ -250,18 +249,18 @@ def menu_picture() -> Image.Image:
     return rgba_picture((width, height * fixture.MENU_ITEMS), fixture.paint_menu).convert("RGB")
 
 
-def glass_on_screen() -> Image.Image:
-    """`main` behind the transparent column of `glass`, and the black desktop behind the other ones."""
-    glass = window_picture("glass")
-    image = glass.convert("RGB")
-    left, top = (there - here for there, here in zip(GLASS_OVER_MAIN, WINDOW_PLACES["main"]))
-    image.paste(window_picture("main").crop((left, top, left + fixture.GLASS_COLUMN, top + glass.height)), (0, 0))
-    return image
-
-
-def same_transparent_picture(expected: Image.Image, capture: Path) -> bool:
-    with Image.open(capture) as image:
-        return image.mode == "RGBA" and image.size == expected.size and image.tobytes() == expected.tobytes()
+def glass_over_main(place: tuple[int, int]) -> Image.Image:
+    """What the screen shows in `glass` at this place: itself over `main`, and over the black desktop beside it."""
+    size = fixture.WINDOW_SIZES["glass"]
+    left, top = (there - here for there, here in zip(place, WINDOW_PLACES["main"]))
+    # (outside of `main` this is black)
+    behind = window_picture("main").crop((left, top, left + size[0], top + size[1]))
+    glass = rgba_picture(size, lambda paint: fixture.paint_window(paint, "glass", 0, *size))
+    alpha = glass.getchannel("A")
+    return Image.merge("RGB", [
+        ImageChops.add(own, ImageChops.multiply(below, ImageChops.invert(alpha)))
+        for own, below in zip(glass.split(), behind.split())
+    ])
 
 
 def same_picture(expected: Image.Image, capture: Path) -> bool:
@@ -485,29 +484,24 @@ def evaluate(name: str, directory: Path, wid: int, *, gpu: bool = True) -> dict[
         drawn = {int(match["wid"]) for match in CLIENT_DRAW_RE.finditer(client_log)}
         painted, presented = ({int(match["wid"]) for match in pattern.finditer(client_log)}
                               for pattern in (OPENGL_PAINT_RE, OPENGL_PRESENT_RE))
-        glass = window_picture("glass")
         sizes = [event["size"] for event in events if event["event"] == "size"]
         chosen = [event["item"] for event in events if event["event"] == "chosen"]
 
         def same(step: str, expected: Image.Image) -> bool:
             return same_picture(expected, picture(step))
-
-        def same_glass(step: str) -> bool:
-            return same_transparent_picture(glass, directory / f"{capture_name(step)}.rgba.png")
         checks.update({
             # the three windows and the menu:
             "every_window_painted_with_opengl": len(drawn) == len(fixture.WINDOW_SIZES) + 1 and wid in drawn
             and drawn == painted == presented and CAIRO_PAINT not in client_log,
-            "first_pictures_exact": all(same(f"{name}0", window_picture(name)) for name in ("main", "second")),
-            "transparent_picture_exact": same_glass("glass0"),
-            "window_behind_shown": same("glassscreen", glass_on_screen()),
+            "first_pictures_exact": all(same(f"{name}0", window_picture(name)) for name in fixture.WINDOW_SIZES),
+            "transparency_exact": all(same(step, glass_over_main(place)) for step, place in GLASS_OVER_MAIN.items()),
             "each_update_exact": all(same(f"{name}1", window_picture(name, 1)) for name in ("main", "second")),
-            "menu_exact": same("menu", menu_picture()) and same("menuscreen", menu_picture()),
+            "menu_exact": same("menu", menu_picture()),
             "menu_item_chosen": chosen == [MENU_CHOICE],
-            "nothing_left_of_the_menu": same("mainscreen", window_picture("main", 1)),
+            "nothing_left_of_the_menu": same("main2", window_picture("main", 1)),
             "each_size_exact": all(list(size) in sizes and same(f"size{index}", window_picture("main", 1, size))
                                    for index, size in enumerate(WINDOW_RESIZES)),
-            "other_windows_unchanged": same("second2", window_picture("second", 1)) and same_glass("glass2"),
+            "other_windows_unchanged": same("second2", window_picture("second", 1)) and same("glass2", window_picture("glass")),
         })
         evidence["windows"] = {"drawn": sorted(drawn), "painted": sorted(painted), "presented": sorted(presented)}
         evidence["sizes"] = sizes

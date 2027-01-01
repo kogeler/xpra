@@ -61,11 +61,13 @@ One file, and a test in the module of the OpenGL contexts. No dependency.
 ## Durable live or package boundary
 
 `program-windows` of [`live-wayland-programs-opengl`](../../docs/runbooks/live-tests.md#windows-which-the-client-paints-with-opengl), on a real GPU. Without the case the checks
-`transparent_picture_exact`, `window_behind_shown` and `other_windows_unchanged` fail, and all others pass.
+of the transparent window fail, and all others pass.
 
 ## Invariants not to simplify
 
 - Do not test only `GLX_ALPHA_SIZE`: the matches with a visual of 24 bits also have 8 bits of alpha.
+- Do not take `xwd` under Xwayland for the picture of the user: with equal depths Xwayland shows the OpenGL buffers without a copy, and X11 can keep an older
+  picture ([numbers](../../docs/runbooks/live-tests.md#windows-which-the-client-paints-with-opengl)). The screen is right.
 - Do not require 32 bits: a display without such a visual keeps its opaque windows.
 
 ## Required validation

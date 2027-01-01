@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -388,27 +389,24 @@ class ProgramVerdictTest(unittest.TestCase):
                 *({"event": "size", "size": list(size)} for size in programs.WINDOW_RESIZES))), {"event": "exit"})
         log()
         events()
-        glass, menu = programs.window_picture("glass"), programs.menu_picture()
         pictures = {
             **{f"{name}{count}": programs.window_picture(name, count) for name in ("main", "second") for count in (0, 1)},
-            "glassscreen": programs.glass_on_screen(), "menu": menu, "menuscreen": menu,
-            "mainscreen": programs.window_picture("main", 1), "second2": programs.window_picture("second", 1),
+            "glass0": programs.window_picture("glass"), "glass2": programs.window_picture("glass"),
+            **{step: programs.glass_over_main(place) for step, place in programs.GLASS_OVER_MAIN.items()},
+            "menu": programs.menu_picture(), "main2": programs.window_picture("main", 1), "second2": programs.window_picture("second", 1),
             **{f"size{index}": programs.window_picture("main", 1, size) for index, size in enumerate(programs.WINDOW_RESIZES)},
         }
         for step, image in pictures.items():
             self.picture(step, image)
-
-        def transparent(step: str, image) -> None:
-            image.save(self.root / f"{programs.capture_name(step)}.rgba.png", format="PNG")
-        transparent("glass0", glass)
-        transparent("glass2", glass)
         self.assertEqual(self.failed("program-windows"), set())
-        # the transparent column and the half transparent one hold the colours multiplied by their alpha:
-        self.assertEqual([glass.getpixel((x, 5)) for x in (5, 105)], [(0, 0, 0, 0), (128, 0, 0, 128)])
+        # the transparent column and the half transparent one, over black and over white:
+        self.assertEqual([[pictures[step].getpixel((x, 5)) for x in (5, 105)] for step in ("glass0", "glasswhite")],
+                         [[(0, 0, 0), (128, 0, 0)], [(255, 255, 255), (255, 127, 127)]])
 
         owners = {"main0": "first_pictures_exact", "second0": "first_pictures_exact", "main1": "each_update_exact",
-                  "second1": "each_update_exact", "glassscreen": "window_behind_shown", "menu": "menu_exact",
-                  "menuscreen": "menu_exact", "mainscreen": "nothing_left_of_the_menu", "second2": "other_windows_unchanged",
+                  "second1": "each_update_exact", "glass0": "first_pictures_exact", "glassnoise": "transparency_exact",
+                  "glasswhite": "transparency_exact", "menu": "menu_exact", "main2": "nothing_left_of_the_menu",
+                  "second2": "other_windows_unchanged", "glass2": "other_windows_unchanged",
                   "size0": "each_size_exact", "size1": "each_size_exact"}
         self.assertEqual(set(owners), set(pictures))
         for step, check in owners.items():
@@ -420,13 +418,12 @@ class ProgramVerdictTest(unittest.TestCase):
             with self.subTest(step=step):
                 self.assertEqual(self.failed("program-windows"), {check})
             self.picture(step, pictures[step])
-        for step, check in (("glass0", "transparent_picture_exact"), ("glass2", "other_windows_unchanged")):
-            opaque = glass.copy()
-            opaque.putalpha(255)
-            transparent(step, opaque)
-            with self.subTest(step=step):
-                self.assertEqual(self.failed("program-windows"), {check})
-            transparent(step, glass)
+        # an opaque window hides what is behind it:
+        for step in programs.GLASS_OVER_MAIN:
+            self.picture(step, pictures["glass0"])
+            with self.subTest(opaque=step):
+                self.assertEqual(self.failed("program-windows"), {"transparency_exact"})
+            self.picture(step, pictures[step])
         # a window without OpenGL, one which is never shown, one which Cairo paints, and a missing one:
         for arguments in ({"without": "do_paint_rgb"}, {"without": "do_present_fbo"}, {"more": programs.CAIRO_PAINT},
                           {"wids": (3, 4, 5)}, {"wids": (4, 5, 6, 7)}):
@@ -439,6 +436,27 @@ class ProgramVerdictTest(unittest.TestCase):
         self.assertEqual(self.failed("program-windows"), {"menu_item_chosen"})
         events({"event": "chosen", "item": programs.MENU_CHOICE}, sizes[0])
         self.assertEqual(self.failed("program-windows"), {"each_size_exact"})
+
+    def test_capture_of_a_window_on_the_screen(self) -> None:
+        """X11 can hold an older picture of a window which the compositor shows right."""
+        commands, pulled = [], []
+        old, shown = (programs.Image.new("RGBA", (2, 1), colour) for colour in ((9, 9, 9, 128), (1, 2, 3, 255)))
+        with (patch.object(live_run, "podman_exec", side_effect=lambda _container, command, **_options: commands.append(command)),
+              patch.object(live_run, "pull_container_artifacts", side_effect=lambda _container, _directory, names: pulled.extend(names)),
+              patch.object(live_run, "decode_xwd", side_effect=lambda _path: (old, {"unique_rgb_colors": 1, "depth": 32})),
+              patch.dict(live_run.SWAY_DISPLAYS, {"sway": "wayland-1"}, clear=True)):
+            live_run.capture_xwd("xvfb", self.root, "window-a.xwd", window_id="7")
+            live_run.capture_xwd("sway", self.root, "window-b.xwd", window_id="7")
+            self.assertEqual(pulled, ["window-a.xwd", "window-b.xwd", "window-b.screen.png"])
+            self.assertEqual([live_run.CAPTURE_ON_SCREEN in command for command in commands], [False, True])
+            self.assertIn("WAYLAND_DISPLAY=wayland-1", commands[1])
+            for name in pulled:
+                self.assertTrue(any(pattern.fullmatch(name) for pattern in live_run.CLIENT_ARTIFACT_PATTERNS))
+            shown.save(self.root / "window-b.screen.png")
+            for stem, pixel in (("window-a", (9, 9, 9, 128)), ("window-b", (1, 2, 3, 128))):
+                live_run.convert_xwd(self.root, stem)
+                with programs.Image.open(self.root / f"{stem}.rgba.png") as image:
+                    self.assertEqual(image.getpixel((0, 0)), pixel)
 
     def test_invalid_events_are_not_evidence(self) -> None:
         for raw in (b"", b"{}\n", b'{"schema": 1, "seq": 0, "monotonic_ns": 1, "event": "ready"}'):
@@ -458,7 +476,7 @@ class ProgramVerdictTest(unittest.TestCase):
             self.assertEqual((patterns, pid_file), ((fixture.TITLE.lower(), ), fixture.PID_ARTIFACT.name))
         for artifact in (fixture.PID_ARTIFACT.name, programs.EVENTS_ARTIFACT):
             self.assertTrue(any(pattern.fullmatch(artifact) for pattern in live_run.SERVER_ARTIFACT_PATTERNS))
-        for step in ("0", "final", "lines", "server", "main0", "menuscreen", "size1"):
+        for step in ("0", "final", "lines", "server", "main0", "glasswhite", "size1"):
             self.assertTrue(any(pattern.fullmatch(f"{programs.capture_name(step)}.xwd")
                                 for pattern in live_run.CLIENT_ARTIFACT_PATTERNS))
         # two clients would write the same files, and the second one would lose the update:

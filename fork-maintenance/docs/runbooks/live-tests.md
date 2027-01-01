@@ -732,15 +732,19 @@ GPU, where its windows float without frames. The only scenario, `program-windows
 program `windows`, which has three windows and a menu. It keeps `opengl-window-transparency` fixed:
 
 - `main` and `second` are opaque and change at the same click, `main` only in the box which is clicked;
-- `glass` is completely transparent, half transparent and opaque in three columns. Its window
-  must hold exactly these pixels with their alpha, and the screen must show `main` behind the first column;
-- a click opens the menu. Its picture is exact in its window and on the screen, a click on its second
-  item chooses that item, and nothing of it is left afterwards;
+- `glass` is completely transparent, half transparent and opaque in three columns. It is shown over the black desktop,
+  over the coloured part of `main` and over its white part, and must let exactly the right amount of each through;
+- a click opens the menu. Its picture is exact, a click on its second item chooses that item, and nothing of it is left afterwards;
 - the user makes `main` larger and smaller, and the other two windows still have their pictures.
 
 `every_window_painted_with_opengl` reads the log of the client: all four windows which received
 pixels were painted and presented by their OpenGL backing, and none by Cairo. The renderer must be the GPU, not
 a software driver. Every comparison is exact, like in the other scenarios.
+
+On this desktop, also for the H.264 profiles, `capture_xwd` takes the colours of a window from the screen with `grim`, and only its alpha
+from `xwd`. Xwayland shows the OpenGL buffers of a window which has the depth of its parent without a copy, and X11 then can keep an older
+picture: in a small program which drew single frames after bursts, `xwd` was wrong in 81 of 280 attempts, and the screen in none. With a
+visual of 24 bits in a parent of 32 bits Xwayland has to copy, and both were right. So a window must not be covered when it is captured, and the cursor is in the picture.
 
 ## RGB control
 

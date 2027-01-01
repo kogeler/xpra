@@ -145,6 +145,15 @@ EXPLAINED = (
         r"Warning: client does not support any csc modes with h264 on window 0x[0-9a-f]+", r"decoder-loss/server\.stderr",
         "the client has reported the decoder which the fixture took away",
     ),
+    # the classification of this scenario requires that no other encoding fails, and that these frames end:
+    Explained(
+        r"Error: invalid encoding: 'h264'$", r"decoder-loss/client\.stdout",
+        "several frames can be on their way when the decoder is lost",
+    ),
+    Explained(
+        r"Warning: client decoding error:$", r"decoder-loss/server\.stderr",
+        "the answer to each of these frames",
+    ),
     Explained(
         r"<frozen importlib\._bootstrap>:\d+: RuntimeWarning: Your system is avx2 capable but pygame",
         r"program-(fullscreen|gpu)/server\.stderr",

@@ -432,6 +432,8 @@ PROGRAM_FIXTURE_SCRIPT = "/opt/xpra-fork-maintenance/program_fixture.py"
 PERSISTENT_FIXTURE_HELPER = "/opt/xpra-fork-maintenance/persistent_fixture.py"
 # A systemd-booted container runs init as its root; exec as the lab user there.
 EXEC_USERS: dict[str, str] = {}
+# the clients whose desktop is Sway, and its Wayland display, see `capture_xwd`:
+SWAY_DISPLAYS: dict[str, str] = {}
 # a second client display: a real window manager without a compositor
 SECOND_DISPLAY = ":1"
 CLIENT_SCREEN = "1600x1200"
@@ -608,7 +610,7 @@ CLIENT_ARTIFACT_PATTERNS = (
     re.compile(r"(?:root|window|interaction)-.+"),
     re.compile(r"empty-damage-.+"),
     re.compile(r"subsurface-client-.+"),
-    re.compile(r"program-[a-z0-9]+\.xwd"),
+    re.compile(r"program-[a-z0-9]+\.(?:xwd|screen\.png)"),
 )
 
 
@@ -4863,6 +4865,13 @@ def click_window(client: str, window_id: str, geometry: dict[str, int], x: int, 
                              "mousemove", "--sync", "--window", window_id, str(x), str(y), "click", "1"])
 
 
+CAPTURE_ON_SCREEN = """set -eu
+xwd -silent -id "$1" -out "$2.xwd"
+eval "$(xdotool getwindowgeometry --shell "$1")"
+exec grim -g "$X,$Y ${WIDTH}x$HEIGHT" "$2.screen.png"
+"""
+
+
 def capture_xwd(
     container: str,
     directory: Path,
@@ -4877,6 +4886,15 @@ def capture_xwd(
         if window_id is None:
             raise ValueError("a window ID is required for a focused screen capture")
         selector.insert(0, "-screen")
+    if window_id and not screen and container in SWAY_DISPLAYS:
+        # Xwayland shows the OpenGL buffers of a window which has the depth of its parent without a copy, and then X11
+        # can still hold an older picture. Only the screen has what the user sees, so `convert_xwd` takes its colours.
+        stem = destination.removesuffix(".xwd")
+        podman_exec(container, ["env", f"DISPLAY={CLIENT_DISPLAY}", "XDG_RUNTIME_DIR=/tmp/client-runtime",
+                                f"WAYLAND_DISPLAY={SWAY_DISPLAYS[container]}",
+                                "sh", "-c", CAPTURE_ON_SCREEN, "capture", window_id, f"/artifacts/{stem}"], announce=announce)
+        pull_container_artifacts(container, directory, (destination, f"{stem}.screen.png"))
+        return
     podman_exec(
         container,
         [
@@ -4996,6 +5014,17 @@ def image_alpha_content_checks(
 
 def convert_xwd(directory: Path, stem: str) -> dict[str, Any]:
     image, xwd = decode_xwd(directory / f"{stem}.xwd")
+    on_screen = directory / f"{stem}.screen.png"
+    if on_screen.is_file():
+        alpha = image.getchannel("A")
+        with Image.open(on_screen) as source:
+            image = source.convert("RGB")
+        xwd.update({
+            "unique_rgb_colors": len(image.getcolors(image.width * image.height) or ()),
+            "rgb_sha256": hashlib.sha256(image.tobytes()).hexdigest(),
+        })
+        image.putalpha(alpha)
+        xwd["rgba_sha256"] = hashlib.sha256(image.tobytes()).hexdigest()
     image.save(directory / f"{stem}.rgba.png", format="PNG")
     image.convert("RGB").save(directory / f"{stem}.rgb.png", format="PNG")
     save_alpha_visualization(image, directory / f"{stem}.alpha.png")
@@ -14041,21 +14070,8 @@ def exercise_windows(
         # the headless desktop draws its cursor into the picture:
         point(1550, 1150)
 
-    def exact(step: str, name: str, expected: Image.Image) -> None:
-        if name == "glass":
-            capture_until(step, lambda path: programs.same_transparent_picture(expected, path), windows[name], "rgba")
-        else:
-            capture_until(step, lambda path: programs.same_picture(expected, path), windows[name])
-
-    def exact_on_screen(step: str, window: str, expected: Image.Image) -> None:
-        def capture(stem: str) -> None:
-            geometry = window_geometry(client, window)
-            capture_grim(client, directory, f"root-{stem}", compositor["wayland_display"])
-            left, top = geometry["x"], geometry["y"]
-            with Image.open(directory / f"root-{stem}.rgb.png") as screen:
-                screen.crop((left, top, left + geometry["width"], top + geometry["height"])).save(
-                    directory / f"{stem}.rgb.png", format="PNG")
-        capture_until(step, lambda path: programs.same_picture(expected, path), capture=capture)
+    def exact(step: str, window: str, expected: Image.Image) -> None:
+        capture_until(step, lambda path: programs.same_picture(expected, path), window)
 
     def menu_shown() -> bool:
         size = programs.menu_picture().size
@@ -14074,10 +14090,11 @@ def exercise_windows(
         move(name, place)
     away()
     for name in windows:
-        exact(f"{name}0", name, programs.window_picture(name))
-    move("glass", programs.GLASS_OVER_MAIN)
-    manage("glass", "focus")
-    exact_on_screen("glassscreen", windows["glass"], programs.glass_on_screen())
+        exact(f"{name}0", windows[name], programs.window_picture(name))
+    for step, place in programs.GLASS_OVER_MAIN.items():
+        move("glass", place)
+        manage("glass", "focus")
+        exact(step, windows["glass"], programs.glass_over_main(place))
     move("glass", programs.WINDOW_PLACES["glass"])
     manage("main", "focus")
     left, top = programs.WINDOW_PLACES["main"]
@@ -14086,12 +14103,11 @@ def exercise_windows(
     wait_for_event("count")
     away()
     for name in ("main", "second"):
-        exact(f"{name}1", name, programs.window_picture(name, 1))
+        exact(f"{name}1", windows[name], programs.window_picture(name, 1))
     point(left + programs.MENU_PLACE[0], top + programs.MENU_PLACE[1], click=True)
     wait_for("the menu", menu_shown)
-    capture_until("menu", lambda path: programs.same_picture(programs.menu_picture(), path), menu[0])
     away()
-    exact_on_screen("menuscreen", menu[0], programs.menu_picture())
+    exact("menu", menu[0], programs.menu_picture())
     there = window_geometry(client, menu[0])
     width, height = fixture.MENU_ITEM_SIZE
     point(there["x"] + width // 2, there["y"] + programs.MENU_CHOICE * height + height // 2, click=True)
@@ -14099,12 +14115,12 @@ def exercise_windows(
     wait_for("the end of the menu", lambda: not menu_shown())
     away()
     manage("main", "focus")
-    exact_on_screen("mainscreen", windows["main"], programs.window_picture("main", 1))
+    exact("main2", windows["main"], programs.window_picture("main", 1))
     for index, size in enumerate(programs.WINDOW_RESIZES):
         manage("main", "resize set", *map(str, size))
-        exact(f"size{index}", "main", programs.window_picture("main", 1, size))
-    exact("second2", "second", programs.window_picture("second", 1))
-    exact("glass2", "glass", programs.window_picture("glass"))
+        exact(f"size{index}", windows["main"], programs.window_picture("main", 1, size))
+    exact("second2", windows["second"], programs.window_picture("second", 1))
+    exact("glass2", windows["glass"], programs.window_picture("glass"))
 
 
 def exercise_typing(
@@ -14197,18 +14213,14 @@ def exercise_program(
         wait_for(f"program event {name} {count}", recorded)
         return found[count - 1]
 
-    def capture_until(step: str, matches: Callable[[Path], bool], window: str = window_id, kind: str = "rgb",
-                      capture: Callable[[str], None] | None = None) -> None:
+    def capture_until(step: str, matches: Callable[[Path], bool], window: str = window_id) -> None:
         """Keep the last capture as evidence, also when it never shows the expected picture."""
         stem = programs.capture_name(step)
 
         def shown() -> bool:
-            if capture:
-                capture(stem)
-            else:
-                capture_xwd(client, directory, f"{stem}.xwd", window_id=window, announce=False)
-                convert_xwd(directory, stem)
-            return matches(directory / f"{stem}.{kind}.png")
+            capture_xwd(client, directory, f"{stem}.xwd", window_id=window, announce=False)
+            convert_xwd(directory, stem)
+            return matches(directory / f"{stem}.rgb.png")
         try:
             wait_for(f"client picture {step} of {program}", shown)
         except LabFailure as error:
@@ -15153,6 +15165,7 @@ def start_sway_desktop(
         "sway_socket": sway_socket,
         "wayland_display": wayland_display,
     }
+    SWAY_DISPLAYS[container] = wayland_display
     evidence["background_capture"] = capture_black_sway_background(
         container, directory, wayland_display, sway_base,
     )
@@ -17900,6 +17913,7 @@ def run_scenario(
                 item["state"] = removal["status"]
                 replace_private_json(ledger_path, ledger)
                 EXEC_USERS.pop(container, None)
+                SWAY_DISPLAYS.pop(container, None)
             if network_created:
                 network_item = ledger["objects"]["network"]
                 cleanup["network"] = remove_owned_podman_object(
