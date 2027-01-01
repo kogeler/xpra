@@ -50,8 +50,8 @@ make -C fork-maintenance ci-standalone-throttled
 make -C fork-maintenance ci-live-test
 ```
 
-The release workflow is manual-only and runs from `develop`. It runs no tests. Before
-starting it, the operator makes sure that the complete CI of the same commit is green. One
+The release workflow is manual-only and runs from `develop`. It runs no tests, so it is started only when
+[a release is possible](validation.md#when-a-release-is-possible). One
 read-only job for each distribution and architecture builds, and after all of
 them the publishing job takes the four builds:
 
