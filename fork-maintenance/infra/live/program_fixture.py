@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import random
+import signal
 import socket
 import struct
 import sys
@@ -32,7 +33,6 @@ GAME_SIZE = (640, 480)
 LARGE_SIZE = (3790, 2084)
 # a fullscreen one, whose pictures all have the same size:
 BURST_SIZE = (3840, 2160)
-BURST_SECONDS = 2
 # and how many windows of the same program are behind it, which show the same:
 OTHER_WINDOWS = 2
 BEHIND_TITLE = "Behind "
@@ -264,16 +264,15 @@ def gtk_program(mode: str, events: Events) -> int:
             change_state(name)
         elif name == "p":
             toggle()
-        elif name == "b":
-            # the user cannot end it: the client is stopped meanwhile
-            toggle()
-            GLib.timeout_add(1000 * BURST_SECONDS, toggle)
         elif name == "l":
             area.queue_draw_area(LINE_X + LINE_STEP * state["lines"], LINE_Y, 1, LINE_HEIGHT)
             state["lines"] += 1
             events.record("line", lines=state["lines"])
         return True
 
+    if mode == "burst":
+        # a client which is stopped cannot send the key:
+        signal.signal(signal.SIGUSR1, lambda *_args: GLib.idle_add(toggle))
     area.connect("draw", draw)
     area.add_tick_callback(tick)
     GLib.timeout_add(250, report)

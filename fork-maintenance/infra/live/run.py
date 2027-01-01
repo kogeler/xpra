@@ -14399,6 +14399,7 @@ def exercise_program(
         capture_until("lines", lambda path: programs.same_lower_part(expected, path))
     elif program == "burst":
         stalls: list[dict[str, Any]] = []
+        program_pid = podman_exec(server, ["cat", str(programs.fixture.PID_ARTIFACT)], announce=False).stdout.strip()
         key("p")
         wait_for_event("playing")
         stopped, continued = programs.HICCUP_SECONDS
@@ -14410,11 +14411,13 @@ def exercise_program(
         expected = programs.gtk_picture(program, wait_for_event("paused")["frame"], 0)
         capture_until("hiccups", lambda path: programs.same_picture(expected, path))
         for index, seconds in enumerate(programs.STALLS[scenario], 1):
-            key("b")
+            key("p")
             wait_for_event("playing", index + 1)
-            time.sleep(programs.fixture.BURST_SECONDS / 2)
+            time.sleep(programs.STALL_DRAWING_SECONDS)
             podman_exec(client, ["kill", "-STOP", str(client_pid)])
             stopped = time.monotonic_ns()
+            time.sleep(programs.STALL_DRAWING_SECONDS)
+            podman_exec(server, ["kill", "-USR1", program_pid])
             frame = wait_for_event("paused", index + 1)["frame"]
             time.sleep(max(0.0, seconds - (time.monotonic_ns() - stopped) / 10 ** 9))
             state = podman_exec(client, ["ps", "-o", "state=", "-p", str(client_pid)], announce=False).stdout.strip()
