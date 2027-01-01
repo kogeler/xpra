@@ -108,8 +108,8 @@ WINDOW_RESIZES = ((820, 620), (420, 360))
 THIN_LINES = 10
 # the client shows the still picture of `odd`, then the encoding is changed to video, then the program draws again:
 ODD_PHASES = ("still", "stream", "step")
-# the one which has the first video frame of the window: VP9 is used for a still picture too, H.264 is not
-FIRST_VIDEO_PHASE = {"program-odd-h264": "step", "program-odd-vp9": "stream"}
+# the one which has the first video frame of the window: VP9 and WebP are used for a still picture too, H.264 is not
+FIRST_VIDEO_PHASE = {"program-odd-h264": "step", "program-odd-vp9": "stream", "program-odd-webp": "stream"}
 # a whole frame of VP9 is lossy, also at the edges:
 EDGE_TOLERANCE = 32
 # for how many seconds the client is stopped while `burst` draws, each time:
@@ -127,7 +127,9 @@ WEBSOCKET_ATTACHED = b"Attached to websocket server at ws://"
 GAME_UPDATES = 2
 CLIENT_DRAW_RE = re.compile(rb"process_draw: +(?P<bytes>[0-9]+) .* for window +(?P<wid>[0-9]+), ")
 VIDEO_DRAW = b"using   h264 encoding"
-VIDEO_DRAW_RE = re.compile(rb"process_draw: [^\n]* for window +(?P<wid>[0-9]+), [^\n]*using +(?:h264|vp9) encoding")
+# only the encoder of a stream counts the pictures of WebP:
+VIDEO_DRAW_RE = re.compile(rb"process_draw: [^\n]* for window +(?P<wid>[0-9]+), [^\n]*using +(?:(?:h264|vp9) encoding"
+                           rb"|webp encoding [^\n]*'frame': [0-9])")
 # an update in the shared memory, and the acknowledgement which the client sends when it has painted it:
 MMAP_DRAW_RE = re.compile(rb"process_draw: [^\n]* for window +(?P<wid>[0-9]+), sequence +(?P<sequence>[0-9]+), [^\n]* using +mmap encoding"
                           rb"[^\n]*'chunks': \((?P<chunks>(?:\([0-9]+, [0-9]+\)(?:, |,)?)+)\)")

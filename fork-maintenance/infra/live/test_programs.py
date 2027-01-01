@@ -203,12 +203,12 @@ class ProgramVerdictTest(unittest.TestCase):
         self.assertEqual(self.failed("program-video"), {"video_used"})
 
     def test_odd(self) -> None:
-        def log(*frames: int, encoding: str = "h264") -> None:
+        def log(*frames: int, encoding: str = "h264", options: str = "{'frame': 0}") -> None:
             """ so many video frames in each phase, and a picture in between """
             text, ends = b"", []
             for count in frames:
                 text += b"process_draw: 9 <class 'bytes'> for window   3, using   webp encoding\n"
-                text += f"process_draw: 9 <class 'bytes'> for window   3, using {encoding:>6} encoding\n".encode() * count
+                text += f"process_draw: 9 <class 'bytes'> for window   3, using {encoding:>6} encoding with options={options}\n".encode() * count
                 ends.append(len(text))
             self.write("client.stdout", text)
             self.write(programs.PHASES_ARTIFACT, json.dumps(ends))
@@ -216,7 +216,8 @@ class ProgramVerdictTest(unittest.TestCase):
         self.events({"event": "ready", "mode": "odd"}, {"event": "step", "frame": 1}, {"event": "exit"})
         still, step = (programs.gtk_picture("odd", frame, 0) for frame in (0, 1))
         for name, encoding, frames, wrong in (("program-odd-h264", "h264", (0, 0, 1), (0, 1, 1)),
-                                              ("program-odd-vp9", "vp9", (0, 1, 1), (0, 0, 1))):
+                                              ("program-odd-vp9", "vp9", (0, 1, 1), (0, 0, 1)),
+                                              ("program-odd-webp", "webp", (0, 1, 1), (0, 0, 1))):
             with self.subTest(name=name):
                 for phase, image in zip(programs.ODD_PHASES, (still, still, step)):
                     self.picture(phase, image)
