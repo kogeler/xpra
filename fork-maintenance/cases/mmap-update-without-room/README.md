@@ -3,6 +3,8 @@
 Code: the `Fork-Case: mmap-update-without-room` commit on `develop`
 (`make -C fork-maintenance case-show CASE=mmap-update-without-room`).
 
+Second review passed: 2027-01-01, on the upstream base `fca5591657`.
+
 ## Boundary
 
 When the mmap area has no room for an update, `WindowSource.mmap_encode()` tries again for about 35 ms and then gives up. The update was dropped, and nobody sent this
@@ -59,7 +61,8 @@ When the client does not answer for 7.5 seconds the server gives the update up, 
 ## Regression design and clean control
 
 `test_update_without_room_in_the_mmap_area` of `unit.server.window.compress_test` uses the real `make_data_packet()` with an area which refuses every write, once for an update which
-can fit later and once for one which never can. The main loop and the area are replaced. Without the case nothing is scheduled for the first.
+can fit later and once for one which never can. The main loop, the area and `damage()` are
+replaced. Without the case the window is not damaged for the first.
 
 ## Durable live or package boundary
 
