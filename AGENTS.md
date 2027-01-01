@@ -166,6 +166,8 @@ spelling do not gate local case work or this refresh.
   delivered its report.
 - The reports are then discussed, and stage 2 is carried out, strictly one case after
   the other in the main thread.
+- A case which has passed gets the line `Second review passed` in its README from the
+  main thread; a later change of its code or tests removes it.
 
 **STRICT: settle every unmerged branch first.** Before a rebase onto upstream, and before
 the validation of a release, list all branches and worktrees which are not in `develop`.
