@@ -133,6 +133,10 @@ EXPLAINED = (
         "the transport selects this encoder on purpose, so that nothing else can encode",
     ),
     Explained(
+        r"Warning: only one video encoder is enabled: vpx$", r"program-odd-vp9/server\.stderr",
+        "the scenario is about an encoder which accepts odd sizes",
+    ),
+    Explained(
         r"Warning: OpenGL-accelerate is missing", r".*/client\.stdout",
         "an optional accelerator, which the package does not depend on",
     ),
