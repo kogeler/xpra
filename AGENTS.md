@@ -177,6 +177,12 @@ deleted. Do not guess, and do not start before every branch has an answer. Merge
 belongs in, then run one complete acceptance on everything together
 ([steps](fork-maintenance/docs/runbooks/worktrees.md#settle-the-unmerged-branches-first)).
 
+**STRICT: no release before everything is in and accepted.** A release exists only after all of this, in this order:
+every planned change is made and every started case review is finished; then the complete local acceptance has
+passed on that final state, and the complete CI of the same commit is green. Until then an agent neither offers
+nor plans a release, and does not name one as the date of a fix. The operator starts it
+([conditions](fork-maintenance/docs/runbooks/validation.md#when-a-release-is-possible)).
+
 Ordinary investigation, case work, and testing use the upstream base already
 embedded in the current branch. They never fetch, compare live master refs, or
 require a rebase. Do not switch the branch of a checkout which another agent uses. Run:

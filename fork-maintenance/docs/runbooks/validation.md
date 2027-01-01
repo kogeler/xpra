@@ -324,6 +324,22 @@ narrative report; that report can be completed alongside the next run. Assign
 one lifecycle owner so parallel reviewers never collect/remove or start the
 same jobs independently. A failed or unexplained result still stops escalation.
 
+## When a release is possible
+
+Only when all of this holds for one and the same commit of `develop`:
+
+1. **Everything planned is in.** No task, fix or case review which was started is open, every unmerged branch has the
+   operator's answer, and no known defect is left.
+2. **The complete local acceptance has passed** on that final state, as the next section describes. The checks of single
+   cases and the live runs of a review are no part of it, however many there were.
+3. **The complete CI of this commit is green**, for both architectures.
+
+A change after that, also a small one, makes it open again: what the change touches is accepted once more, by the rules
+below, and the CI has to be green for the new commit. Work in an own branch is accepted there, and a release still needs it in `develop`.
+
+The operator starts the release. Before the three conditions hold, an agent does not offer, plan or announce one, does not ask about it, and
+does not give it as the time when a fix reaches the users; it says what is still open. When they hold, it says so at once.
+
 ## Final acceptance phase
 
 Before the acceptance of a release, the operator has decided about
@@ -369,8 +385,7 @@ This is the acceptance on this computer, with the amd64 executables. Those for
 arm64 cannot run here: the CI of `develop` accepts them. It runs the scenarios, the
 [throttled ones](standalone.md#throttled-checks) and
 [every live gate which needs no GPU](live-tests.md#the-gates-which-need-no-gpu)
-on servers of GitHub, for both architectures. A release is started only from a commit
-for which all of it is green. It replaces no step of this list.
+on servers of GitHub, for both architectures. It replaces no step of this list.
 
 This list specifies coverage; the binding local order is the
 [entry gate above](#required-order-and-entry-gate), not the numbering here.
