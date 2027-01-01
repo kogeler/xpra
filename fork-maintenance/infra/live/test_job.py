@@ -5646,6 +5646,21 @@ class LiveRunnerCleanupTest(unittest.TestCase):
             )
         )
 
+        # the server has cancelled a frame after its edge was sent, and another one replaces it:
+        edge = {
+            "encoding": "rgb24", "h": 1, "options": {"flush": 1, "rgb_format": "RGBX", "window-size": [1536, 1095]},
+            "payload_bytes": 49, "relative_info": "screen-updates/1/280961710/0.info", "sequence": 2, "w": 1536, "x": 0, "y": 1094,
+        }
+        replaced = {**updates, "encodings": ["h264", "rgb24", "webp"],
+                    "updates": [first_webp, edge, {**h264, "sequence": 3}]}
+        self.assertTrue(live_run.primary_h264_frame_ready("zed", "adaptive-alpha", replaced))
+        self.assertIsNone(live_run.adaptive_h264_production_updates(replaced))
+        for wrong in (
+            {**replaced, "updates": [first_webp, {**h264, "relative_info": "screen-updates/1/280961708/0.info"}, {**edge, "sequence": 3}]},
+            {**replaced, "updates": [first_webp, {**edge, "y": 0}, {**h264, "sequence": 3}]},
+        ):
+            self.assertFalse(live_run.primary_h264_frame_ready("zed", "adaptive-alpha", wrong))
+
         stable_packets: list[dict[str, object]] = []
         for sequence, group, frame in ((4, 280967000, 0), (6, 280967051, 1)):
             stable_packets.extend(
