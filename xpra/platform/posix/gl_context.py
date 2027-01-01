@@ -206,6 +206,13 @@ class GLXContext:
             fb_attrs = get_fbconfig_attributes(self.xdisplay, fbc[i])
             log(f"[{i:2}] {fb_attrs}")
         fbconfig = fbc[0]
+        if alpha:
+            # the first match usually has a 24-bit visual, which X11 always shows as opaque:
+            for i in range(fbcount.value):
+                xvinfo = GLX.glXGetVisualFromFBConfig(self.xdisplay, fbc[i])
+                if xvinfo and xvinfo.contents.depth == 32:
+                    fbconfig = fbc[i]
+                    break
         log(f"using {fbconfig=}")
         # the X11 visual for this framebuffer config:
         if xvinfo := GLX.glXGetVisualFromFBConfig(self.xdisplay, fbconfig):
