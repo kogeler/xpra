@@ -24,15 +24,16 @@ from typing import Any
 
 import live_config
 from profiles import (
+    ACCEPTANCE_POLICIES,
     ALPHA_SCENARIOS,
     APPLICATIONS,
+    CLIENT_POLICIES,
     DEFAULT_NETWORK_PROFILE,
-    H264_ACCEPTANCE_POLICIES,
-    H264_CLIENT_POLICIES,
     LIFECYCLES,
     NETWORK_PROFILES,
     NO_RENDER_NODE,
     ProfileError,
+    gpu_client,
     validate_profile,
 )
 
@@ -657,8 +658,8 @@ def load_record(run: str, *, require_current: bool = True) -> dict[str, Any]:
     if record.get("lifecycle") not in LIFECYCLES:
         raise JobError("live-job ownership record has an invalid lifecycle")
     policy = record.get("h264_client_policy")
-    if policy not in {*H264_CLIENT_POLICIES, *RETIRED_RECORD_POLICIES}:
-        raise JobError("live-job ownership record has an invalid H.264 client policy")
+    if policy not in {*CLIENT_POLICIES, *RETIRED_RECORD_POLICIES}:
+        raise JobError("live-job ownership record has an invalid client policy")
     if record.get("alpha_scenarios") not in ALPHA_SCENARIOS:
         raise JobError("live-job ownership record has invalid alpha scenarios")
     if record.get("network_profile") not in NETWORK_PROFILES:
@@ -1322,7 +1323,7 @@ def _start_locked(args: argparse.Namespace, run: str, reserved: tuple[int, ...] 
         raise JobError(str(error)) from error
     render_node = str(args.render_node or runner.DEFAULT_RENDER_NODE)
     try:
-        runner.require_render_node(runner.render_node_argument(render_node), args.encoding)
+        runner.require_render_node(runner.render_node_argument(render_node), args.encoding, args.h264_client_policy)
         selected = runner.resolve_patch_selection(args.selection, None)
         runner.validate_live_profile_selection(
             application=args.application,
@@ -2386,6 +2387,7 @@ def evidence_tree_validation(payload: dict[str, Any], report: Path) -> bool:
                 alpha_scenarios=payload["invocation"]["alpha_scenarios"],
                 lifecycle=payload["lifecycle_profile"],
                 application=payload["application"], encoding=payload["encoding"],
+                policy=payload["h264_client_policy"],
             )]
         except (KeyError, TypeError, ValueError):
             return False
@@ -2476,7 +2478,7 @@ def evidence_tree_validation(payload: dict[str, Any], report: Path) -> bool:
         if not peer_process_artifact_evidence_matches(lifecycle, scenario_root, runner, aborted_server=aborted_server):
             return False
         desktop = embedded.get("desktop_teardown")
-        desktop_roles = {"sway"} if payload.get("encoding") == "h264" else {"picom", "openbox", "xvfb"}
+        desktop_roles = {"sway"} if gpu_client(str(payload.get("encoding")), str(payload.get("h264_client_policy"))) else {"picom", "openbox", "xvfb"}
         if (not isinstance(desktop, dict) or set(desktop) != desktop_roles
                 or not all(process_reaping_artifacts_match(desktop[role], scenario_root, role, runner, reap_direct=False)
                            for role in desktop_roles)):
@@ -3141,7 +3143,7 @@ def parser() -> argparse.ArgumentParser:
     start_parser.add_argument("--encoding", choices=("rgb", "h264"), required=True)
     start_parser.add_argument(
         "--h264-client-policy",
-        choices=H264_ACCEPTANCE_POLICIES,
+        choices=ACCEPTANCE_POLICIES,
         default="strict",
     )
     start_parser.add_argument(

@@ -21,6 +21,7 @@ list = [
   "live-x11-clipboard",
   "live-wayland-subsurface",
   "live-wayland-programs",
+  "live-wayland-programs-opengl",
   "full",
   "full-cython",
   "full-no-compat",

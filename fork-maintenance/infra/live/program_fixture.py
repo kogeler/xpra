@@ -4,7 +4,7 @@
 
 `animation`, `states`, `movie`, `large`, `player`, `editor` and `typing` are GTK3 windows, `game` and `game-fullscreen` are
 pygame (SDL2) programs. `frames` is a GTK3 window with the title bar of GTK, which opens more windows of its own,
-see `FrameWindows`. They are driven by real keys and record what they have drawn or received, never what the client
+see `FrameWindows`. `windows` opens three GTK3 windows, one of them transparent, and a menu. They are driven by real keys and record what they have drawn or received, never what the client
 should show.
 """
 
@@ -23,7 +23,7 @@ from time import monotonic_ns
 TITLE = "Xpra Live Program"
 PID_ARTIFACT = Path("/artifacts/program.pid")
 EVENTS_ARTIFACT = Path("/artifacts/program.jsonl")
-PROGRAMS = ("animation", "states", "movie", "large", "player", "editor", "typing", "game", "game-fullscreen", "frames")
+PROGRAMS = ("animation", "states", "movie", "large", "player", "editor", "typing", "game", "game-fullscreen", "frames", "windows")
 SIZE = (320, 240)
 GAME_SIZE = (640, 480)
 # a maximized window on a 4K screen:
@@ -43,6 +43,16 @@ WINDOW_ACTIONS = ("maximize", "unmaximize", "fullscreen", "unfullscreen")
 FRAME_WINDOWS = ("undecided", "server", "client", "late")
 FRAME_TITLE = "Frame "
 FRAME_MODES = {"client": 1, "server": 2}
+# the windows of `windows`, and the size of each item of its menu:
+WINDOW_SIZES = {"main": GAME_SIZE, "second": SIZE, "glass": (300, 200)}
+WINDOW_TITLES = {"main": TITLE, "second": "Second", "glass": "Glass"}
+MENU_ITEM_SIZE = (200, 40)
+MENU_ITEMS = 3
+# the counter of `main`, above its lower edge:
+MAIN_BOX = (20, 100, 200, 60)
+# `glass` is completely transparent, half transparent and opaque, in columns of this width:
+GLASS_COLUMN = 100
+GLASS_COLOUR = (255, 0, 0, 128)
 # `large_text`, 29 characters each:
 PASTE_LINES = 80_000
 
@@ -84,6 +94,30 @@ def noise(paint, seed: int, width: int, height: int) -> None:
     for _ in range(200):
         colour = tuple(generator.randrange(256) for _ in range(3))
         paint(colour, generator.randrange(width - 24), generator.randrange(height - 18), 24, 18)
+
+
+def paint_window(paint, name: str, count: int, width: int, height: int) -> None:
+    """The picture of one window of `windows` after this many updates; `paint` replaces what is below it."""
+    if name == "glass":
+        paint(GLASS_COLOUR, GLASS_COLUMN, 0, GLASS_COLUMN, height)
+        left = 2 * GLASS_COLUMN
+        paint((255, 255, 255), left, 0, width - left, height)
+        noise(lambda colour, x, y, w, h: paint(colour, left + x, y, w, h), 5, width - left, height)
+        return
+    paint((255, 255, 255), 0, 0, width, height)
+    if name == "main":
+        x, above, w, h = MAIN_BOX
+        noise(paint, 1, width, height - 2 * above)
+        paint(BOX_COLOURS[count % 2], x, height - above, w, h)
+    else:
+        noise(paint, 100 + count, width, height)
+
+
+def paint_menu(paint) -> None:
+    width, height = MENU_ITEM_SIZE
+    for item in range(MENU_ITEMS):
+        paint((255, 255, 255), 0, item * height, width, height)
+        noise(lambda colour, x, y, w, h, top=item * height: paint(colour, x, top + y, w, h), 200 + item, width, height)
 
 
 def editor_program(mode: str, events: Events) -> int:
@@ -454,6 +488,103 @@ def frames_program(mode: str, events: Events) -> int:
     return 0
 
 
+def windows_program(mode: str, events: Events) -> int:
+    """Several windows at once, one which shows what is behind it, and a menu: a click on the box of `main` changes the opaque ones."""
+    import gi
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("Gtk", "3.0")
+    import cairo
+    from gi.repository import Gdk, GLib, Gtk
+
+    # a menu of nothing but its items, whatever the theme is:
+    provider = Gtk.CssProvider()
+    provider.load_from_data(
+        b"menu, menuitem { margin: 0; padding: 0; border: none; border-radius: 0; box-shadow: none; min-height: 0; min-width: 0; }")
+    Gtk.StyleContext.add_provider_for_screen(
+        Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    state = {"count": 0}
+    windows: dict[str, Gtk.Window] = {}
+
+    def painter(context, top: int = 0):
+        # replace the pixels, also by transparent ones:
+        context.set_operator(cairo.Operator.SOURCE)
+
+        def paint(colour, x, y, w, h) -> None:
+            context.set_source_rgba(*(value / 255 for value in (*colour, 255)[:4]))
+            context.rectangle(x, y - top, w, h)
+            context.fill()
+        return paint
+
+    def draw(area, context, name: str) -> None:
+        paint_window(painter(context), name, state["count"], area.get_allocated_width(), area.get_allocated_height())
+
+    for name, size in WINDOW_SIZES.items():
+        window = windows[name] = Gtk.Window(title=WINDOW_TITLES[name])
+        window.set_decorated(False)
+        window.set_default_size(*size)
+        if name == "glass":
+            window.set_visual(window.get_screen().get_rgba_visual())
+            window.set_app_paintable(True)
+        area = Gtk.DrawingArea()
+        area.connect("draw", draw, name)
+        window.add(area)
+    main_window = windows["main"]
+
+    menu = Gtk.Menu()
+    menu.attach_to_widget(main_window)
+    menu.set_reserve_toggle_size(False)
+    for index in range(MENU_ITEMS):
+        item = Gtk.MenuItem()
+        content = Gtk.DrawingArea()
+        content.set_size_request(*MENU_ITEM_SIZE)
+        content.connect("draw", lambda _area, context, top: paint_menu(painter(context, top)), index * MENU_ITEM_SIZE[1])
+        item.add(content)
+        item.connect("activate", lambda _item, number: events.record("chosen", item=number), index)
+        menu.append(item)
+    menu.show_all()
+
+    def button_pressed(_window, event) -> bool:
+        x, above, w, h = MAIN_BOX
+        top = main_window.get_allocated_height() - above
+        if not (x <= event.x < x + w and top <= event.y < top + h):
+            menu.popup_at_pointer(event)
+            events.record("menu")
+            return True
+        state["count"] += 1
+        main_window.get_child().queue_draw_area(x, top, w, h)
+        windows["second"].queue_draw()
+        events.record("count", count=state["count"])
+        return True
+
+    def key_pressed(_window, event) -> bool:
+        if event.keyval == Gdk.KEY_Escape:
+            events.record("exit")
+            Gtk.main_quit()
+        return True
+
+    sizes: list[list[int]] = []
+
+    def resized(_area, allocation) -> None:
+        size = [allocation.width, allocation.height]
+        if sizes[-1:] != [size]:
+            sizes.append(size)
+            events.record("size", size=size)
+
+    def ready() -> None:
+        events.record("ready", mode=mode, size=list(GAME_SIZE))
+        main_window.get_child().connect("size-allocate", resized)
+
+    main_window.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+    main_window.connect("button-press-event", button_pressed)
+    main_window.connect("key-press-event", key_pressed)
+    for window in windows.values():
+        window.connect("destroy", Gtk.main_quit)
+        window.show_all()
+    GLib.idle_add(ready)
+    Gtk.main()
+    return 0
+
+
 def pygame_program(mode: str, events: Events) -> int:
     os.environ["SDL_VIDEODRIVER"] = "wayland"
     os.environ["SDL_AUDIODRIVER"] = "dummy"
@@ -507,6 +638,8 @@ def main() -> int:
             return editor_program(mode, events)
         if mode == "frames":
             return frames_program(mode, events)
+        if mode == "windows":
+            return windows_program(mode, events)
         return (pygame_program if mode.startswith("game") else gtk_program)(mode, events)
     finally:
         events.stream.close()

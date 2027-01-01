@@ -89,7 +89,7 @@ promotion = "allowed"          # or "forbidden", then with reason = "<why>"
 list = ["unit.<module>_test", "focused", "full", "full-cython", "full-no-compat"]
 
 [evidence]
-required_gates = ["live-rgb", "live-h264", ...]   # the ten live gates
+required_gates = ["live-rgb", "live-h264", ...]   # the eleven live gates
 ```
 
 `promotion` says whether the case may be offered to upstream at all. It is

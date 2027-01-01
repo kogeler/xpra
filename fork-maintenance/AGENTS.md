@@ -373,12 +373,12 @@ render-node descriptor, AMD Mesa/Radeon mapping, non-software renderer metadata,
 and changing nonuniform forwarded frames. The Vulkan and OpenGL primary gates
 are independent positive proofs.
 
-The exact complete-stack live suite has ten profiles: Zed RGB, adaptive-alpha
+The exact complete-stack live suite has eleven profiles: Zed RGB, adaptive-alpha
 Zed H.264, RGB detach, RGB transport loss, keymap input, Vulkan hardware,
-OpenGL hardware, X11 clipboard, Wayland subsurface composition and ordinary
-Wayland programs. Each one runs in both directions, `live-X` with the server on
+OpenGL hardware, X11 clipboard, Wayland subsurface composition, ordinary
+Wayland programs and Wayland windows which the client paints with OpenGL. Each one runs in both directions, `live-X` with the server on
 Ubuntu 26.04 and the client on Debian 13, and `live-debian-server-X` the other way
-round, with the same checks: twenty members. Every live
+round, with the same checks: twenty-two members. Every live
 test MUST run the entire current `stacks/develop` on both endpoints.
 Developing or running case-only, partial-stack or clean-endpoint live tests
 is forbidden. For every case validation follow the live loop of

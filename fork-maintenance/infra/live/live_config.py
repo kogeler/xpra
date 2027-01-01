@@ -52,13 +52,15 @@ ROLE_COMMANDS = {
     "client": frozenset({"detach", "version"}),
 }
 TRANSPORT_POLICIES = {
-    "rgb": frozenset({"strict"}),
+    "rgb": frozenset({"strict", "strict-opengl"}),
     "h264": frozenset(
         {"strict", "adaptive-alpha", "fallback-auto", "fallback-h264"}
     ),
 }
 CLIPBOARD_POLICIES = ("both", "to-server", "off")
-# program scenario -> its transport: the strict `rgb` one or a `programs` block
+# the transports of program scenarios which are policies of `rgb`; any other one is a `programs` block:
+RGB_PROGRAM_TRANSPORTS = {"rgb": "strict", "rgb-opengl": "strict-opengl"}
+# program scenario -> its transport
 PROGRAM_SCENARIOS = {
     "program-minimized": "rgb",
     "program-fullscreen": "rgb",
@@ -70,8 +72,9 @@ PROGRAM_SCENARIOS = {
     "program-layouts": "shared",
     "program-frames": "shared",
     "program-large": "uncompressed",
+    "program-windows": "rgb-opengl",
 }
-PROGRAM_TRANSPORTS = frozenset(PROGRAM_SCENARIOS.values()) - {"rgb"}
+PROGRAM_TRANSPORTS = frozenset(PROGRAM_SCENARIOS.values()) - set(RGB_PROGRAM_TRANSPORTS)
 PROFILE_OPTION_PREFIXES = (
     "--auto-refresh-delay=",
     "--bandwidth-limit=",
@@ -448,6 +451,12 @@ def clipboard_options(
         ) from error
 
 
+def program_scenarios(policy: str) -> tuple[str, ...]:
+    """The scenarios of this policy of `rgb`; those with a transport of their own belong to `strict`."""
+    return tuple(name for name, transport in PROGRAM_SCENARIOS.items()
+                 if RGB_PROGRAM_TRANSPORTS.get(transport, "strict") == policy)
+
+
 def program_options(
     role: str,
     scenario: str,
@@ -455,8 +464,8 @@ def program_options(
 ) -> tuple[str, ...]:
     """Return the encoding options of one program scenario."""
     transport = PROGRAM_SCENARIOS.get(scenario)
-    if transport == "rgb":
-        return transport_options(role, "rgb", "strict", path)
+    if transport in RGB_PROGRAM_TRANSPORTS:
+        return transport_options(role, "rgb", RGB_PROGRAM_TRANSPORTS[transport], path)
     try:
         return load_live_cli(path)[role]["programs"][transport]
     except KeyError as error:

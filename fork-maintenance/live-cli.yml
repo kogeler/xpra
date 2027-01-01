@@ -87,6 +87,8 @@ server:
       policies:
         strict:
           - "--encodings=rgb"
+        strict-opengl:
+          - "--encodings=rgb"
     h264:
       common:
         - "--video=yes"
@@ -174,11 +176,15 @@ client:
   transports:
     rgb:
       common:
-        - "--opengl=no"
         - "--video-decoders=none"
         - "--csc-modules=none"
       policies:
         strict:
+          - "--opengl=no"
+          - "--encodings=rgb"
+        # Only after the public OpenGL check of the client has passed:
+        strict-opengl:
+          - "--opengl=force:native"
           - "--encodings=rgb"
     h264:
       common:
