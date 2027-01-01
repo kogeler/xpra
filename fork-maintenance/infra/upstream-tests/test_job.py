@@ -999,6 +999,8 @@ class BackgroundContainerTest(unittest.TestCase):
                 options = job.test_runtime_options(args, "5" * 64)
                 self.assertEqual(options.count("--log-driver"), 1)
                 self.assertEqual(options[options.index("--log-driver") + 1], "k8s-file")
+                # every checkout uses this volume at the same time, so no start may walk over its files:
+                self.assertEqual(options[options.index("--volume") + 1], f"{job.CCACHE_VOLUME}:/home/ubuntu/.cache/ccache")
 
     def test_log_config_accepts_only_unlimited_file_logging(self) -> None:
         for size in (-1, "-1", "-1B"):
