@@ -1611,6 +1611,9 @@ class WindowSource(WindowIconSource):
         self.base_auto_refresh_delay = int(delay)
 
     def reconfigure(self, force_reload=False) -> None:
+        if self.is_cancelled():
+            # a property can change before the constructor is done, `init_encoders` comes after it
+            return
         self.update_quality()
         self.update_speed()
         self.update_encoding_options(force_reload)

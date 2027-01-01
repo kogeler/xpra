@@ -61,6 +61,28 @@ class CompressTest(unittest.TestCase):
             get_property=lambda name: {"frame-has-alpha": frame_has_alpha}[name],
         )
 
+    def test_content_types_found_while_the_source_is_created(self):
+        # the content-types are guessed in another thread
+        handlers = {}
+        properties = {"content-types": (), "depth": 24}
+
+        def get(name, default=None):
+            if name == "quality" and not properties["content-types"]:
+                properties["content-types"] = ("text", )
+                handlers["notify::content-types"](window)
+            return properties.get(name, default)
+
+        window = SimpleNamespace(
+            is_OR=lambda: False, is_tray=lambda: False, is_shadow=lambda: False, has_alpha=lambda: False,
+            get_dynamic_property_names=lambda: ("content-types", ), get_internal_property_names=lambda: (),
+            get=get, get_property=properties.get, connect=handlers.__setitem__,
+        )
+        source = WindowSource(
+            64, 64, None, None, None, None, SimpleNamespace(congestion_value=0), 1, window, None, 0, False, 0,
+            None, None, ("rgb24", ), "auto", ("rgb24", ), ("rgb24", ), (), typedict(), typedict(), ("RGB", ),
+            typedict(), None, 0, 0)
+        self.assertEqual(source.content_types, ("text", ))
+
     @patch.object(compress, "monotonic", return_value=100)
     def test_coverage_change_recalculates_with_no_damage(self, _monotonic):
         source = self.make_source()
