@@ -354,7 +354,8 @@ Only these case commits exist, in this stack order:
 18. `partial-write-copies`;
 19. `libva-mesa-quality-level`;
 20. `client-packet-size-limit`;
-21. `opengl-window-transparency`.
+21. `opengl-window-transparency`;
+22. `window-source-early-changes`.
 
 ## Stack contract
 
