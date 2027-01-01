@@ -724,6 +724,8 @@ requests are sent before the client can answer the first one.
   has been stopped, and then gets a signal to pause, so nothing but the server can bring the last picture;
 - at last for 12 seconds, longer than the server waits before it gives up an update (7.5 seconds).
 
+In `program-mmap` `server_gave_up_an_update` requires that the server really gave one up: without this the last stop shows nothing about the refresh which follows.
+
 After each of them the window in front must have exactly the last picture, and at the end the other two as well. A picture which does not come ends the scenario, because a
 window which has frozen would only repeat it.
 
