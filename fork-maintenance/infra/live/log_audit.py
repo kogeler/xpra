@@ -137,6 +137,10 @@ EXPLAINED = (
         "the scenarios are about encoders which accept odd sizes",
     ),
     Explained(
+        r"Warning: only a few encodings are enabled: webp, rgb$", r"program-odd-webp/(server|client)\.stderr",
+        "the scenario leaves WebP alone in the place of the video encoder",
+    ),
+    Explained(
         r"Warning: OpenGL-accelerate is missing", r".*/client\.stdout",
         "an optional accelerator, which the package does not depend on",
     ),
