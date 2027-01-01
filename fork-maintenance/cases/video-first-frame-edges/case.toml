@@ -11,6 +11,9 @@ promotion = "allowed"
 [tests]
 list = [
   "unit.server.window.video_compress_test",
+  "unit.server.window.video_encoder_timeout_test",
+  "unit.server.window.refresh_source_test",
+  "focused",
   "full",
   "full-cython",
   "full-no-compat",
@@ -18,6 +21,6 @@ list = [
 
 [evidence]
 required_gates = [
-  "live-wayland-h264-hardware",
-  "live-wayland-opengl-h264-hardware",
+  "live-wayland-programs",
+  "live-h264",
 ]
