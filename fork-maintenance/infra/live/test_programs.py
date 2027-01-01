@@ -374,6 +374,63 @@ class ProgramVerdictTest(unittest.TestCase):
         self.picture("0", programs.Image.new("RGB", picture.size, "white"))
         self.assertEqual(self.failed("program-large"), {"first_picture_exact"})
 
+    @patch.object(fixture, "BURST_SIZE", (64, 48))
+    def test_burst(self) -> None:
+        line = (b"2026-12-22 10:00:00,000 process_draw:       0    bytes for window %3i, sequence %8i, 3840x2160 at    0,0   "
+                b" using   mmap encoding with options=typedict({'rgb_format': 'BGRX', 'chunks': (%s), 'flush': 0})\n")
+        ack = b"2026-12-22 10:00:00,000 sending ack: ('window-ack', %i, 3840, 2160, %i, 10437, \"''\")\n"
+
+        def log(*, late: bool = False, more: bytes = b"") -> None:
+            # the update of the second window wraps around the end, into the memory of the first one:
+            draws = (line % (3, 1, b"(8, 100),"), line % (4, 1, b"(108, 100), (8, 50)"))
+            painted = (ack % (3, 1), ack % (4, 1))
+            order = (*draws, *painted) if late else (draws[0], painted[0], draws[1], painted[1])
+            self.write("client.stdout", b"".join(order) + more)
+
+        picture = programs.gtk_picture("burst", 7, 0)
+        other = programs.gtk_picture("burst", 6, 0)
+        for name, seconds in programs.STALLS.items():
+            stalls = [{"state": "T", "stopped_ns": [1000 * index, 1000 * index + 500]} for index in range(1, len(seconds) + 1)]
+            steps = ["hiccups", *(f"stall{index}" for index in range(1, len(seconds) + 1)), "behind0", "behind1"]
+            paused = [{"event": "paused", "frame": 7, "monotonic_ns": 1000 * index + 250} for index in range(len(seconds) + 1)]
+            end = {"event": "exit", "monotonic_ns": 10 ** 6}
+
+            def events(last: int = len(paused)) -> None:
+                self.events({"event": "ready", "mode": "burst"}, *paused[:last], end)
+            for step in steps:
+                self.picture(step, picture)
+            events()
+            self.write(programs.STALLS_ARTIFACT, json.dumps(stalls))
+            if name == "program-mmap":
+                log()
+            else:
+                self.write("client.stdout", DRAW % WID)
+            with self.subTest(name=name):
+                self.assertEqual(self.failed(name), set())
+                for step, check in (("hiccups", "last_pictures_exact"), (steps[-3], "last_pictures_exact"), ("behind1", "other_windows_exact")):
+                    self.picture(step, other)
+                    self.assertEqual(self.failed(name), {check})
+                    self.picture(step, picture)
+                # a client which was not stopped, or not while the program drew its last picture:
+                for wrong in ({"state": "S"}, {"stopped_ns": [1, 2]}):
+                    self.write(programs.STALLS_ARTIFACT, json.dumps([*stalls[:-1], {**stalls[-1], **wrong}]))
+                    self.assertEqual(self.failed(name), {"client_stopped_while_drawing"})
+                # the scenario ends with the first picture which never arrives:
+                self.write(programs.STALLS_ARTIFACT, json.dumps(stalls[:-1]))
+                events(len(paused) - 1)
+                self.assertEqual(self.failed(name), {"client_stopped_while_drawing", "last_pictures_exact"})
+                self.write(programs.STALLS_ARTIFACT, json.dumps(stalls))
+                events()
+                if name == "program-mmap":
+                    log(late=True)
+                    self.assertEqual(programs.evaluate(name, self.root, WID)["overwritten"], [[[4, 1], [3, 1]]])
+                    self.assertEqual(self.failed(name), {"unread_pictures_kept"})
+                    log(more=DRAW % WID)
+                    self.assertEqual(self.failed(name), {"shared_memory_used"})
+                else:
+                    log()
+                    self.assertEqual(self.failed(name), {"shared_memory_not_used"})
+
     def test_windows(self) -> None:
         backing = "2026-12-22 10:00:00,000 GLDrawingArea({0}, (64, 64)).{1}\n"
 
@@ -513,7 +570,10 @@ class ProgramVerdictTest(unittest.TestCase):
             self.assertTrue(any(pattern.fullmatch(f"{programs.capture_name(step)}.xwd")
                                 for pattern in live_run.CLIENT_ARTIFACT_PATTERNS))
         # two clients would write the same files, and the second one would lose the update:
-        self.assertEqual([name for name in programs.SCENARIOS if not programs.saves_updates(name)], ["program-layouts", "program-frames"])
+        self.assertEqual([name for name in programs.SCENARIOS if programs.has_second_client(name)], ["program-layouts", "program-frames"])
+        # and the files would slow down the programs which have to fill the shared memory:
+        self.assertEqual([name for name in programs.SCENARIOS if not programs.saves_updates(name)],
+                         ["program-layouts", "program-frames", "program-stalled", "program-mmap"])
         self.assertTrue(programs.saves_updates("default-alpha"))
         for suffix in ("stdout", "stderr", "pid", "exit"):
             self.assertTrue(any(pattern.fullmatch(f"{programs.SECOND_CLIENT}.{suffix}")

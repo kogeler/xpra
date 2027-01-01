@@ -446,6 +446,7 @@ SWAY_DISPLAYS: dict[str, str] = {}
 SECOND_DISPLAY = ":1"
 CLIENT_SCREEN = "1600x1200"
 LARGE_CLIENT_SCREEN = "3840x2160"
+LARGE_SCREEN_SCENARIOS = ("program-large", *programs.STALLS)
 # the interpreter of the build ignores the variables of Python itself:
 XPRA_DIAGNOSTICS = ("XPRA_FAULTHANDLER=1", "XPRA_STANDALONE_WARNINGS=always::ResourceWarning")
 LIVE_CONTAINER_UID = 1001
@@ -830,6 +831,11 @@ def live_user_options() -> list[str]:
         "--user",
         f"{LIVE_CONTAINER_UID}:{LIVE_CONTAINER_GID}",
     ]
+
+
+def client_shared_memory_options(server: str) -> tuple[str, ...]:
+    """A client on the computer of the server, as far as `/dev/shm` goes."""
+    return (f"--userns=container:{server}", f"--ipc=container:{server}", "--user", f"{LIVE_CONTAINER_UID}:{LIVE_CONTAINER_GID}")
 
 
 def persistent_server_options() -> list[str]:
@@ -8083,6 +8089,7 @@ def inspect_logs(directory: Path) -> dict[str, Any]:
         "paint_errors": paint_error_lines[-20:],
         "rgb_encode_errors": rgb_error_lines[-20:],
         "rgb_encodes": server_log.count("rgb_encode using"),
+        "mmap_windows": len(re.findall(r"encoding_totals for [^\n]*'mmap': \[[1-9]", server_log)),
         "rgbx_to_bgrx_conversions": server_log.count("argb_swap: rgbx_to_bgrx"),
         "rgbx_window_properties": property_lines,
         "server_initial_data_errors": initial_data_error_lines[-20:],
@@ -14225,6 +14232,7 @@ def exercise_program(
     directory: Path,
     scenario: str,
     client_command: list[str],
+    client_pid: int,
     compositor: dict[str, Any],
 ) -> dict[str, Any]:
     """Drive one ordinary program with real input and capture what the client shows of it."""
@@ -14248,7 +14256,7 @@ def exercise_program(
         wait_for(f"program event {name} {count}", recorded)
         return found[count - 1]
 
-    def capture_until(step: str, matches: Callable[[Path], bool], window: str = window_id) -> None:
+    def capture_until(step: str, matches: Callable[[Path], bool], window: str = window_id) -> bool:
         """Keep the last capture as evidence, also when it never shows the expected picture."""
         stem = programs.capture_name(step)
 
@@ -14261,6 +14269,8 @@ def exercise_program(
         except LabFailure as error:
             # the verdict on the last capture is `programs.evaluate`, the other scenarios still run:
             print(f"KEPT: {error}", flush=True)
+            return False
+        return True
 
     def observe(seconds: float) -> dict[str, list[int]]:
         start = container_artifact_size(client, "client.stdout"), time.monotonic_ns()
@@ -14383,6 +14393,39 @@ def exercise_program(
             wait_for_event("line", line)
         expected = programs.gtk_picture(program, frame, programs.THIN_LINES)
         capture_until("lines", lambda path: programs.same_lower_part(expected, path))
+    elif program == "burst":
+        stalls: list[dict[str, Any]] = []
+        key("p")
+        wait_for_event("playing")
+        stopped, continued = programs.HICCUP_SECONDS
+        podman_exec(client, ["bash", "-c", (
+            f"for _ in {{1..{programs.HICCUPS}}}; do kill -STOP {client_pid}; sleep {stopped}; "
+            f"kill -CONT {client_pid}; sleep {continued}; done"
+        )])
+        key("p")
+        expected = programs.gtk_picture(program, wait_for_event("paused")["frame"], 0)
+        capture_until("hiccups", lambda path: programs.same_picture(expected, path))
+        for index, seconds in enumerate(programs.STALLS[scenario], 1):
+            key("b")
+            wait_for_event("playing", index + 1)
+            time.sleep(programs.fixture.BURST_SECONDS / 2)
+            podman_exec(client, ["kill", "-STOP", str(client_pid)])
+            stopped = time.monotonic_ns()
+            frame = wait_for_event("paused", index + 1)["frame"]
+            time.sleep(max(0.0, seconds - (time.monotonic_ns() - stopped) / 10 ** 9))
+            state = podman_exec(client, ["ps", "-o", "state=", "-p", str(client_pid)], announce=False).stdout.strip()
+            stalls.append({"state": state, "stopped_ns": [stopped, time.monotonic_ns()]})
+            podman_exec(client, ["kill", "-CONT", str(client_pid)])
+            expected = programs.gtk_picture(program, frame, 0)
+            if not capture_until(f"stall{index}", lambda path, image=expected: programs.same_picture(image, path)):
+                # a window which has frozen would only repeat this:
+                break
+        for index in range(programs.fixture.OTHER_WINDOWS):
+            behind = find_window(client, (f"{programs.fixture.BEHIND_TITLE}{index}".lower(), ))
+            if behind is None:
+                raise LabFailure(f"window {index} behind the program is missing")
+            capture_until(f"behind{index}", lambda path, image=expected: programs.same_picture(image, path), behind[0])
+        (directory / programs.STALLS_ARTIFACT).write_text(json.dumps(stalls, indent=2) + "\n", encoding="utf-8")
     elif program == "large":
         expected = programs.gtk_picture(program, 0, 0)
         capture_until("0", lambda path: programs.same_picture(expected, path))
@@ -15934,7 +15977,7 @@ def classify_boundaries(
         # each scenario has a transport of its own, only its pictures decide:
         startup_checks: dict[str, bool] | None = None
         encoding_checks = {"positive_saved_payload": positive_payloads} if saved_updates else {
-            "server_encoded_updates": log_evidence["rgb_encodes"] > 0,
+            "server_encoded_updates": log_evidence["rgb_encodes"] + log_evidence["mmap_windows"] > 0,
         }
         transport_checks = {"client_acknowledged_updates": log_evidence["client_successful_paints"] > 0}
         paint_checks = {
@@ -16440,6 +16483,7 @@ def run_scenario(
     lease_pid = 0
     lease_snapshot: dict | None = None
     decoder_loss = scenario.name == "decoder-loss"
+    shared_memory = scenario.name == "program-mmap"
     ssh_transport: dict | None = None
     desktop_snapshots: dict = {}
     desktop_teardown: dict | None = None
@@ -16459,6 +16503,7 @@ def run_scenario(
             "--network-alias",
             "xpra-server",
             *(persistent_server_options() if persistent else live_user_options()),
+            *(("--ipc=shareable", ) if shared_memory else ()),
             "--shm-size",
             "1g",
             "--env",
@@ -16489,9 +16534,7 @@ def run_scenario(
             client,
             "--network",
             network,
-            *live_user_options(),
-            "--shm-size",
-            "1g",
+            *(client_shared_memory_options(server) if shared_memory else (*live_user_options(), "--shm-size", "1g")),
             "--env",
             "XDG_RUNTIME_DIR=/tmp/client-runtime",
         ]
@@ -16585,7 +16628,7 @@ def run_scenario(
             directory,
             hardware=client_on_gpu,
             render_node=args.render_node,
-            screen=LARGE_CLIENT_SCREEN if scenario.name == "program-large" else CLIENT_SCREEN,
+            screen=LARGE_CLIENT_SCREEN if scenario.name in LARGE_SCREEN_SCENARIOS else CLIENT_SCREEN,
         )
         if client_on_gpu and args.application == "programs":
             float_windows(client, compositor["sway_socket"])
@@ -16791,6 +16834,8 @@ def run_scenario(
         client_environment = [f"DISPLAY={CLIENT_DISPLAY}", *XPRA_DIAGNOSTICS]
         if scenario.disable_alpha:
             client_environment.append("XPRA_ALPHA=0")
+        if shared_memory:
+            client_environment.append(f"XPRA_MMAP_MIN_SIZE={programs.MMAP_SIZE}")
         if client_on_gpu:
             client_environment.extend(["GDK_BACKEND=x11", "PYOPENGL_PLATFORM=x11"])
         if args.encoding == "h264":
@@ -17201,6 +17246,7 @@ def run_scenario(
                 directory,
                 scenario.name,
                 client_command,
+                client_pid,
                 compositor,
             )
         elif args.application == "subsurface":

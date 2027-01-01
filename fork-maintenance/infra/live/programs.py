@@ -25,6 +25,7 @@ PICTURES_ARTIFACT = "program-pictures.json"
 STATES_ARTIFACT = "program-states.json"
 TYPED_ARTIFACT = "program-typed.json"
 FRAMES_ARTIFACT = "program-frames.json"
+STALLS_ARTIFACT = "program-stalls.json"
 # the logs of the second client of `typing` and `frames`:
 SECOND_CLIENT = "client.second"
 MAX_EVENTS_BYTES = 256 * 1024
@@ -104,12 +105,23 @@ MENU_PLACE, MENU_CHOICE = (200, 150), 1
 # the user makes `main` larger and smaller:
 WINDOW_RESIZES = ((820, 620), (420, 360))
 THIN_LINES = 10
+# for how many seconds the client is stopped while `burst` draws, each time:
+# the last one is longer than the server waits before it gives up an update which is late.
+STALLS = {"program-stalled": (4, 12), "program-mmap": (*(4, ) * 10, 12)}
+# before that, `burst` keeps drawing while the client stops and continues this often, for so many seconds each:
+HICCUPS, HICCUP_SECONDS = 30, (0.3, 0.1)
+# the shared memory of `program-mmap`, which holds 8 pictures of `burst`:
+MMAP_SIZE = 256 * 1024 * 1024
 # what a client accepts until it knows the size of the screens: an update of `large` has to be larger
 INITIAL_PACKET_LIMIT = 16 * 1024 * 1024
 WEBSOCKET_ATTACHED = b"Attached to websocket server at ws://"
 GAME_UPDATES = 2
 CLIENT_DRAW_RE = re.compile(rb"process_draw: +(?P<bytes>[0-9]+) .* for window +(?P<wid>[0-9]+), ")
 VIDEO_DRAW = b"using   h264 encoding"
+# an update in the shared memory, and the acknowledgement which the client sends when it has painted it:
+MMAP_DRAW_RE = re.compile(rb"process_draw: [^\n]* for window +(?P<wid>[0-9]+), sequence +(?P<sequence>[0-9]+), [^\n]* using +mmap encoding"
+                          rb"[^\n]*'chunks': \((?P<chunks>(?:\([0-9]+, [0-9]+\)(?:, |,)?)+)\)")
+DRAW_ACK_RE = re.compile(rb"sending ack: \('window-ack', (?P<wid>[0-9]+), [0-9]+, [0-9]+, (?P<sequence>[0-9]+), ")
 WINDOW_FRAME_RE = re.compile(rb"get_client_window_class\(.*'decorations': (?P<framed>True|False).*'title': '"
                              + fixture.FRAME_TITLE.encode() + rb"(?P<name>[a-z]+)'")
 WINDOW_CREATED = b" make_new_window("
@@ -164,6 +176,13 @@ SCENARIOS = {
     "program-large": ProgramScenario("large", (
         *COMMON_CHECKS, "websocket_used", "large_update_received", "first_picture_exact",
     )),
+    "program-stalled": ProgramScenario("burst", (
+        *COMMON_CHECKS, "client_stopped_while_drawing", "last_pictures_exact", "other_windows_exact", "shared_memory_not_used",
+    )),
+    "program-mmap": ProgramScenario("burst", (
+        *COMMON_CHECKS, "client_stopped_while_drawing", "last_pictures_exact", "other_windows_exact", "shared_memory_used",
+        "unread_pictures_kept",
+    )),
     "program-windows": ProgramScenario("windows", (
         *COMMON_CHECKS, "every_window_painted_with_opengl", "first_pictures_exact", "transparency_exact",
         "each_update_exact", "menu_exact", "menu_item_chosen", "nothing_left_of_the_menu",
@@ -183,7 +202,12 @@ def check_names(name: str, *, gpu: bool = True) -> tuple[str, ...]:
 
 def saves_updates(name: str) -> bool:
     """Whether the server of this scenario writes its updates to files, which it can only do for a single client."""
-    return PROGRAM_SCENARIOS.get(name) != "shared"
+    # the files would slow down `burst`, whose updates have to fill the shared memory
+    return not has_second_client(name) and name not in STALLS
+
+
+def has_second_client(name: str) -> bool:
+    return PROGRAM_SCENARIOS.get(name) == "shared"
 
 
 def load_events(path: Path) -> list[dict[str, Any]]:
@@ -203,8 +227,8 @@ def load_events(path: Path) -> list[dict[str, Any]]:
 
 
 def gtk_picture(program: str, frame: int, lines: int) -> Image.Image:
-    """The picture which `animation`, `movie`, `large` or `player` draws for this frame."""
-    size = {"animation": fixture.SIZE, "large": fixture.LARGE_SIZE}.get(program, fixture.GAME_SIZE)
+    """The picture which `animation`, `movie`, `large`, `burst` or `player` draws for this frame."""
+    size = {"animation": fixture.SIZE, "large": fixture.LARGE_SIZE, "burst": fixture.BURST_SIZE}.get(program, fixture.GAME_SIZE)
     image = Image.new("RGB", size, (255, 255, 255))
 
     def paint(colour, x: int, y: int, w: int, h: int) -> None:
@@ -404,6 +428,22 @@ def client_draws(log: bytes, bounds: Any, wid: int) -> int:
     return sum(int(match["wid"]) == wid for match in CLIENT_DRAW_RE.finditer(log[bounds[0]:bounds[1]]))
 
 
+def overwritten_pictures(log: bytes) -> list[list[list[int]]]:
+    """The updates (window, sequence) which use memory of an earlier one that the client has not painted yet, with that one."""
+    unread: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    found = []
+    for line in log.splitlines():
+        if match := DRAW_ACK_RE.search(line):
+            unread.pop((int(match["wid"]), int(match["sequence"])), None)
+        elif match := MMAP_DRAW_RE.search(line):
+            update = (int(match["wid"]), int(match["sequence"]))
+            chunks = [(int(start), int(start) + int(size)) for start, size in re.findall(rb"([0-9]+), ([0-9]+)", match["chunks"])]
+            found += [[list(update), list(earlier)] for earlier, others in unread.items()
+                      if any(start < other_end and other < end for start, end in chunks for other, other_end in others)]
+            unread[update] = chunks
+    return found
+
+
 def evaluate(name: str, directory: Path, wid: int, *, gpu: bool = True) -> dict[str, Any]:
     """Recompute the whole verdict of one scenario from its artifacts."""
     scenario = SCENARIOS[name]
@@ -480,6 +520,33 @@ def evaluate(name: str, directory: Path, wid: int, *, gpu: bool = True) -> dict[
             "first_picture_exact": same_picture(gtk_picture("large", 0, 0), picture("0")),
         })
         evidence["update_bytes"] = sizes
+    elif scenario.program == "burst":
+        stalls = json.loads((directory / STALLS_ARTIFACT).read_text(encoding="utf-8"))
+        paused = [event for event in events if event["event"] == "paused"]
+        exact = [same_picture(gtk_picture("burst", event["frame"], 0), picture(f"stall{index}" if index else "hiccups"))
+                 for index, event in enumerate(paused)]
+        seconds = STALLS[name]
+        mmap_draws = sum(1 for _ in MMAP_DRAW_RE.finditer(client_log))
+        checks.update({
+            # the last change has to happen while the client does not read anything:
+            "client_stopped_while_drawing": len(stalls) == len(paused[1:]) == len(seconds) and all(
+                stall["state"] == "T" and stall["stopped_ns"][0] < event["monotonic_ns"] < stall["stopped_ns"][1]
+                for stall, event in zip(stalls, paused[1:])),
+            "last_pictures_exact": len(exact) == 1 + len(seconds) and all(exact),
+            "other_windows_exact": bool(paused) and all(
+                same_picture(gtk_picture("burst", paused[-1]["frame"], 0), picture(f"behind{index}"))
+                for index in range(fixture.OTHER_WINDOWS)),
+        })
+        if PROGRAM_SCENARIOS[name] == "mmap":
+            overwritten = overwritten_pictures(client_log)
+            checks.update({
+                "shared_memory_used": mmap_draws == sum(1 for _ in CLIENT_DRAW_RE.finditer(client_log)) > 0,
+                "unread_pictures_kept": not overwritten,
+            })
+            evidence["overwritten"] = overwritten
+        else:
+            checks["shared_memory_not_used"] = mmap_draws == 0
+        evidence["stalls"] = [{"frame": event["frame"], "exact": same} for event, same in zip(paused, exact)]
     elif scenario.program == "windows":
         drawn = {int(match["wid"]) for match in CLIENT_DRAW_RE.finditer(client_log)}
         painted, presented = ({int(match["wid"]) for match in pattern.finditer(client_log)}
