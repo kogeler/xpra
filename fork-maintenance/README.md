@@ -50,7 +50,12 @@ The active case commits, in stack order, are:
 19. `libva-mesa-quality-level`;
 20. `client-packet-size-limit`;
 21. `opengl-window-transparency`;
-22. `window-source-early-changes`.
+22. `window-source-early-changes`;
+23. `mmap-full-area`;
+24. `mmap-update-without-room`;
+25. `mmap-full-refresh`;
+26. `mmap-read-order`;
+27. `refused-draw-ack`.
 
 The quarantine duty case is currently active: it skips one test of the upstream module
 `unit.server.subsystem.clipboard_test` in the compiled leg (see
