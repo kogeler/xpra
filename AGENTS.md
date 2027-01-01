@@ -581,7 +581,7 @@ refresh, preserve upstream workflow edits through those renames, relocate any ne
 workflow, and run `make -C fork-maintenance ci-layout-check`.
 
 The executable `develop.yml` test workflow is a deliberately thin GitHub
-wrapper: it triggers only for pushes to `develop`, grants read-only contents
+wrapper: it triggers for pushes to any branch and for nothing else, grants read-only contents
 permission, pins every action to a reviewed full commit SHA with its release
 version in a comment, selects `ubuntu-26.04`, uses a six-hour job timeout, and
 declares only the fixed `full`, `full-cython`, and `full-no-compat` matrix.
@@ -634,7 +634,7 @@ before push.
 
 Hosted develop test CI does not chase live refs. It uses the checkout's
 cached `origin/master` only to locate the merge base already embedded in the
-pushed `develop`, then freezes that commit and the case commit diffs above it.
+pushed branch, then freezes that commit and the case commit diffs above it.
 A later `origin/master` advance must not change the tested source. The develop test automation never fetches, syncs,
 switches, merges, or rebases after `actions/checkout`; choosing whether to
 refresh and rebase the source base belongs solely to the operator.

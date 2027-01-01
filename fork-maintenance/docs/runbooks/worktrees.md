@@ -22,8 +22,8 @@ at the same time. The other documents only link here.
 - A branch reaches `develop` only as
   [described below](#bring-a-branch-into-develop). The operator orders the last
   step, and every push.
-- GitHub CI runs for `develop` only. An own branch is published only when the
-  operator asks for it; its proof is the local acceptance.
+- GitHub CI runs for every branch which is pushed. An own branch is published only when
+  the operator asks for it. A green CI does not replace the local acceptance.
 - An upstream refresh runs only on `develop` in the main checkout, while no other
   checkout runs a test: it moves the shared `master`. Afterwards every branch is
   rebased onto the new `develop`; until then `patch-start-check` refuses it.
@@ -32,7 +32,7 @@ at the same time. The other documents only link here.
   others.
 
 These commands belong to `develop` itself and refuse another branch: `repo-sync`,
-`develop-rebase`, the CI targets, `ci-master-sync` and the standalone release.
+`develop-rebase`, `ci-master-sync` and the standalone release.
 `STACK=develop` is the name of the queue with all cases, not a branch: it is the
 same in every branch.
 

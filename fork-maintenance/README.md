@@ -481,7 +481,7 @@ its use.
 
 ## Develop CI
 
-A push to `develop` runs the complete patched upstream unit-test matrix on three
+A push to any branch runs the complete patched upstream unit-test matrix on three
 parallel GitHub-hosted Ubuntu 26.04 runners. Every matrix job uses the same local
 entry point with its fixed `XPRA_CI_TARGET`:
 

@@ -874,7 +874,7 @@ starting.
 
 The develop test workflow:
 
-- triggers only on a push to `develop`;
+- triggers only on a push to a branch, to any one, and refuses `master`;
 - uses the GitHub-hosted `ubuntu-26.04` runner, a six-hour timeout, and read-only
   contents permission;
 - pins each external action to a reviewed full commit SHA and records the

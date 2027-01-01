@@ -684,7 +684,7 @@ def fork_workflow_semantics() -> tuple[str, ...]:
         "on:",
         "  push:",
         "    branches:",
-        "      - develop",
+        '      - "**"',
         "permissions:",
         "  contents: read",
         "jobs:",
@@ -927,14 +927,12 @@ def validate_ci_checkout(repo: Path) -> None:
     if os.environ.get("GITHUB_ACTIONS") != "true":
         verify_repo(repo, ("origin",))
         return
+    branch = require_work_branch(repo)
     expected_environment = {
         "GITHUB_EVENT_NAME": "push",
-        "GITHUB_REF": f"refs/heads/{INTEGRATION_BRANCH}",
+        "GITHUB_REF": f"refs/heads/{branch}",
         "GITHUB_REPOSITORY": f"{FORK_OWNER}/xpra",
-        "GITHUB_WORKFLOW_REF": (
-            f"{FORK_REPOSITORY}/{ACTIVE_FORK_WORKFLOW}@"
-            f"refs/heads/{INTEGRATION_BRANCH}"
-        ),
+        "GITHUB_WORKFLOW_REF": f"{FORK_REPOSITORY}/{ACTIVE_FORK_WORKFLOW}@refs/heads/{branch}",
     }
     for name, expected in expected_environment.items():
         actual = os.environ.get(name, "")
@@ -943,8 +941,6 @@ def validate_ci_checkout(repo: Path) -> None:
     expected_sha = os.environ.get("GITHUB_SHA", "")
     if not GIT_SHA_RE.fullmatch(expected_sha) or rev_parse(repo, "HEAD") != expected_sha:
         fail("CI checkout does not match GITHUB_SHA")
-    if current_branch(repo) != INTEGRATION_BRANCH:
-        fail(f"CI checkout must be on {INTEGRATION_BRANCH}")
 
     verify_repo(repo, ("origin",))
     require_clean(repo)
@@ -992,7 +988,7 @@ def ci_standalone_prepare(repo: Path) -> CheckoutSourceState:
 
 
 def ci_test_prepare(repo: Path) -> CheckoutSourceState:
-    """For the tests of the executables, which belong to the CI of develop and need no token."""
+    """For the tests of the executables, which belong to the CI of a branch and need no token."""
     if os.environ.get("GITHUB_ACTIONS") != "true":
         fail("this test may run only in GitHub Actions")
     if "GH_TOKEN" in os.environ:
@@ -1200,7 +1196,7 @@ def embedded_develop_state(
 
 
 def ci_start_check(repo: Path) -> IsolatedState:
-    """Locate the source boundary already embedded in pushed ``develop``."""
+    """Locate the source boundary already embedded in the pushed branch."""
     return embedded_develop_state(repo, "CI checkout", source_ref="refs/remotes/origin/master")
 
 
@@ -3937,7 +3933,7 @@ def build_parser() -> argparse.ArgumentParser:
         "ci-standalone-prepare",
         help="validate the checkout of the manual release and locate its source boundary",
     )
-    commands.add_parser("ci-test-prepare", help="the same for a test of the executables in the CI of develop")
+    commands.add_parser("ci-test-prepare", help="the same for a test of the executables in the CI of a branch")
     commands.add_parser("develop-check", help="validate every invariant of the commits of the current branch")
     commands.add_parser("land-check", help="verify that develop can be fast-forwarded to the current branch")
     commands.add_parser("case-list", help="list every case with its commit")
