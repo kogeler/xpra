@@ -14420,8 +14420,10 @@ def exercise_program(
             if phase == "stream":
                 control("encoding", "stream")
             elif phase == "step":
-                # the server does not use H.264 for a window which has to be exact:
-                control("quality", "80")
+                # the server does not use H.264 for a window which has to be exact,
+                # but a WebP with losses blurs the colour of an edge:
+                if scenario != "program-odd-webp":
+                    control("quality", "80")
                 key("s")
                 wait_for_event("step")
             expected = programs.gtk_picture(program, int(phase == "step"), 0)

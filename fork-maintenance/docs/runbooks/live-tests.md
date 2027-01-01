@@ -647,7 +647,7 @@ the whole verdict from the retained artifacts.
 | `program-gpu` | The same game in a window, with the encodings which `--minimal` selects: rgb, png and jpeg. | The window's GPU buffer ([without a GPU](#the-gates-which-need-no-gpu) its memory buffer) reaches the client exactly, before and after each update. | upstream |
 | `program-attach` | The client attaches, with its default video decoders, to a window which is already playing. The program then pauses. | The window was there before the codecs were loaded, video was used and no frame was rejected, the client shows at least a third of the frames which the program draws, and the last picture is exact. | `early-window-video-decoders` |
 | `program-video` | A player shows video, pauses, then draws ten lines which are one pixel wide. | Video was used, and every line is on the client. | upstream |
-| `program-odd-h264`, `program-odd-vp9` | A window of 641x481 shows a still picture, the user changes the encoding to `stream` and the quality to 80, and a key changes the whole picture, also its last column and row. | The first video frame is sent alone, and the client shows the right last column and row before and after it. | `video-first-frame-edges` |
+| `program-odd-h264`, `program-odd-vp9`, `program-odd-webp` | A window of 641x481 shows a still picture, the user changes the encoding to `stream` and the quality to 80 (not with WebP, which stays exact), and a key changes the whole picture, also its last column and row. | The first video frame is sent alone, and the client shows the right last column and row before and after it. | `video-first-frame-edges` |
 | `program-paste` | `xclip` copies 2.3 MB of text on the client, Ctrl+V pastes it into a text editor. | The editor receives the whole text. | upstream |
 | `program-layouts` | A user with the layouts `us,ru` types into a text editor. A second client with `de,fr` attaches to the same session, both type. | Every key gives the letter which it has in the layout of its own client, also the first client's after the second one has attached. | upstream |
 | `program-frames` | A program opens five windows, each of which settles in another way who draws its frame, and changes its mind about one of them. The user clicks into a framed window, a second client with the option `--readonly` attaches, then the user closes windows with Alt+F4. | On both clients a window has a title bar exactly when the program relies on Xpra for it. The picture in the frame is exact and the clicks arrive in place. A request to close reaches the program, a window which refuses it stays, and the second client cannot close anything. | `wayland-window-frame`; upstream for the requests to close |
@@ -677,10 +677,11 @@ the 30 seconds which the client waits for its codecs on a hosted runner. The che
 `window_before_codecs` requires that order, because the scenario proves nothing
 without it. A picture is captured until it matches,
 within the ordinary deadline of a wait; it is never compared with a tolerance.
-Only the video area of `program-video` is not compared, because it is lossy. `program-odd-h264` and
-`program-odd-vp9` compare the last column and row, with a small tolerance, because a whole frame of VP9 is lossy there too. H.264 needs even
-sizes and gets these edges as pictures, VP9 accepts odd ones. `one_first_video_frame` requires that the first video frame is the one which the scenario is about, and that
-no second one could repair it. For that, `video-vp9` is `video` with VP9 by libvpx.
+Only the video area of `program-video` is not compared, because it is lossy. `program-odd-h264`,
+`program-odd-vp9` and `program-odd-webp` compare the last column and row, with a small tolerance, because a whole frame of VP9 is lossy there too. H.264 needs even
+sizes and gets these edges as pictures, VP9 and WebP accept odd ones. `one_first_video_frame` requires that the first video frame is the one which the scenario is about, and that
+no second one could repair it. For that, `video-vp9` is `video` with VP9 by libvpx, and `video-webp` has WebP in the
+place of the video encoder: it encodes the picture which it is given, where the others encode the size of their pipeline.
 The moving picture of `program-attach` is captured as fast as possible for five
 seconds, and the number of its changes is compared with the number of frames
 which the program has drawn meanwhile. A picture which never
