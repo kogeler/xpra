@@ -205,7 +205,10 @@ case: the cases are not independent, which is resolved in the design, not by
 a merge.
 
 Only when the operator explicitly starts a new upstream-refresh and
-adaptation cycle does `develop` move to a new base. Follow the canonical
+adaptation cycle does `develop` move to a new base. When the operator has explicitly asked
+for a branch before it, the cycle runs in that branch, and `develop` takes it over only after
+the complete local acceptance and a green CI of the branch
+([steps](fork-maintenance/docs/runbooks/worktrees.md#refresh-in-an-own-branch)). Follow the canonical
 autonomous full-queue procedure in
 [`fork-maintenance/docs/runbooks/upstream-refresh.md`](fork-maintenance/docs/runbooks/upstream-refresh.md).
 

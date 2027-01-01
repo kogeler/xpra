@@ -131,7 +131,9 @@ merge commits above it. A moving master ref does not alter that boundary.
 
 Only an operator-selected upstream-refresh cycle rebases `develop` onto
 existing local `master` (`develop-rebase`, in the checkout), followed by
-case-by-case review and validation against the new source. Merging `master`,
+case-by-case review and validation against the new source. It runs in an own branch when the
+operator has explicitly asked for one before it
+([steps](docs/runbooks/worktrees.md#refresh-in-an-own-branch)). Merging `master`,
 `upstream/master`, or an equivalent upstream ref into `develop` is forbidden.
 The runbook requires a clean `develop` (`develop-rebase` refuses any
 uncommitted change) and an existing local `master`. The agent
@@ -177,8 +179,10 @@ not change any of them.
 An own branch has the same commits as `develop`: control commits and one commit
 per case, without merge commits. Checks, tests and case operations use the
 current branch and never move another one. `land-check` proves that a branch can
-become `develop` with a fast-forward: it stands on top of `develop`, its history
-is valid and its checkout is clean.
+become `develop` without the loss of a commit: it stands on top of `develop`, or its
+reflog shows that it had the present tip of `develop` before it rewrote that history;
+its own history is valid and its checkout is clean. It names the cases of `develop` which
+the branch has not.
 
 Podman objects belong to the checkout which created them: each container, network
 and image has the label `io.xpra.fork-maintenance.workspace`, and a stand reads and
@@ -1784,7 +1788,7 @@ and in-memory merges (`git merge-tree`) are part of authorized case work and
 change no ref.
 
 The automation may create a case directory (`case-new`), squash pending
-fixups (`develop-squash`), drop a case commit (`case-drop`), rebase `develop`
+fixups (`develop-squash`), drop a case commit (`case-drop`), rebase the current branch
 onto local `master` (`develop-rebase`), freeze case diffs into runner
 payloads, remove a digest-confirmed finalized artifact cycle, apply the
 permanent structural artifact-disposal policy or close a session to its

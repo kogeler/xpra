@@ -134,7 +134,7 @@ class MasterSyncTest(unittest.TestCase):
             patch.object(contrib, "current_branch", return_value="master"),
             patch.object(contrib, "require_clean") as require_clean,
             patch.object(contrib, "sync_repo") as sync,
-            self.assertRaisesRegex(contrib.ContribError, "requires the develop branch"),
+            self.assertRaisesRegex(contrib.ContribError, "refusing to work on master"),
         ):
             contrib.repo_sync(repo)
         require_clean.assert_not_called()
@@ -3440,7 +3440,8 @@ class OwnBranchTest(CaseCommitTest):
 
     def test_master_and_a_detached_head_are_refused(self) -> None:
         checks = (contrib.isolated_start_check, contrib.patch_start_check, contrib.stack_check, contrib.develop_check,
-                  contrib.develop_squash, lambda repo: contrib.case_drop(repo, "one"), contrib.land_check)
+                  contrib.develop_squash, lambda repo: contrib.case_drop(repo, "one"), contrib.land_check,
+                  contrib.repo_sync, contrib.develop_rebase)
         for arguments, message in ((("master",), "refusing to work on master"), (("--detach", "own-work"), "detached HEAD")):
             command("git", "switch", "-q", *arguments, cwd=self.repo)
             for check in checks:
@@ -3453,16 +3454,45 @@ class OwnBranchTest(CaseCommitTest):
         with self.assertRaisesRegex(contrib.ContribError, "own-work is not rebased .* refreshed develop"):
             contrib.patch_start_check(self.repo)
 
-    def test_only_develop_is_refreshed(self) -> None:
-        for check in (contrib.repo_sync, contrib.develop_rebase):
-            with self.subTest(check=check), self.assertRaisesRegex(contrib.ContribError, "develop"):
-                check(self.repo)
+    def advance_master(self) -> str:
+        command("git", "switch", "-q", "--detach", self.base, cwd=self.repo)
+        self.write({"upstream.txt": "new\n"})
+        base = self.commit("upstream")
+        command("git", "update-ref", "refs/heads/master", base, cwd=self.repo)
+        command("git", "switch", "-q", "own-work", cwd=self.repo)
+        return base
+
+    def test_a_refreshed_branch_replaces_the_develop_it_was_made_from(self) -> None:
+        self.add_case("one", self.edit("xpra/a.py", "line 5\n", "line five\n"))
+        base = self.advance_master()
+        self.assertEqual(contrib.develop_rebase(self.repo), base)
+        self.assertEqual(contrib.patch_start_check(self.repo), base)
+        result = contrib.land_check(self.repo)
+        self.assertEqual((result["base"], result["history"], result["removed_cases"]), (base, "rewritten", []))
+        # a commit which develop got meanwhile would be lost
+        later = command("git", "commit-tree", "-p", self.develop, "-m", "later", f"{self.develop}^{{tree}}", cwd=self.main)
+        command("git", "update-ref", "refs/heads/develop", later, cwd=self.main)
+        with self.assertRaisesRegex(contrib.ContribError, "was not made from it"):
+            contrib.land_check(self.repo)
+        command("git", "update-ref", "refs/heads/develop", self.develop, cwd=self.main)
+
+    def test_a_case_which_the_branch_has_retired_is_named(self) -> None:
+        self.add_case("one", self.edit("xpra/a.py", "line 5\n", "line five\n"))
+        self.add_case("two", {"xpra/b.py": "two\n"})
+        command("git", "merge", "-q", "--ff-only", "own-work", cwd=self.main)
+        self.develop = command("git", "rev-parse", "develop", cwd=self.main)
+        contrib.case_drop(self.repo, "one")
+        command("git", "rm", "-q", "-r", "fork-maintenance/cases/one", cwd=self.repo)
+        self.commit("retire one")
+        result = contrib.land_check(self.repo)
+        self.assertEqual((result["history"], result["removed_cases"]), ("rewritten", ["one"]))
 
     def test_a_finished_branch_can_land(self) -> None:
         with self.assertRaisesRegex(contrib.ContribError, "has no commit"):
             contrib.land_check(self.repo)
         self.add_case("one", self.edit("xpra/a.py", "line 5\n", "line five\n"))
-        self.assertEqual(contrib.land_check(self.repo)["develop"], self.develop)
+        result = contrib.land_check(self.repo)
+        self.assertEqual((result["develop"], result["history"]), (self.develop, "fast-forward"))
         (self.repo / "fork-maintenance" / "note.txt").write_text("not committed\n", encoding="utf-8")
         with self.assertRaisesRegex(contrib.ContribError, "local changes"):
             contrib.land_check(self.repo)

@@ -347,9 +347,8 @@ def sync_repo(repo: Path) -> str:
 
 
 def repo_sync(repo: Path) -> str:
-    """Enter the public refresh fetch boundary only from clean develop."""
-    if current_branch(repo) != INTEGRATION_BRANCH:
-        fail(f"repo-sync requires the {INTEGRATION_BRANCH} branch")
+    """Enter the public refresh fetch boundary only from a clean branch with fork commits."""
+    require_work_branch(repo)
     require_clean(repo)
     return sync_repo(repo)
 
@@ -397,7 +396,8 @@ def require_rebased_branch(repo: Path, base: str) -> str:
         fail(
             f"{branch} is not rebased onto local {BASE_BRANCH} {base}; "
             + ("run develop-rebase before patch work" if branch == INTEGRATION_BRANCH
-               else f"rebase it onto the refreshed {INTEGRATION_BRANCH} before patch work")
+               else f"rebase it onto the refreshed {INTEGRATION_BRANCH} before patch work, "
+                    "or run develop-rebase when the operator has ordered the refresh in this branch")
         )
     merges = tuple(
         git(
@@ -3801,10 +3801,10 @@ def backfill_missing_objects(repo: Path, *revisions: str, source: str = UPSTREAM
 
 
 def develop_rebase(repo: Path) -> str:
+    """Rebase the current branch: develop, or an own one in which the operator has ordered the refresh."""
     verify_repo(repo, ())
     require_clean(repo)
-    if current_branch(repo) != INTEGRATION_BRANCH:
-        fail(f"current branch must be {INTEGRATION_BRANCH}")
+    branch = require_work_branch(repo)
     base = require_local_master(repo)
     backfill_missing_objects(repo, f"refs/heads/{BASE_BRANCH}", "HEAD")
     # Replayed fork commits are never signed: the operator's signing key is
@@ -3820,7 +3820,7 @@ def develop_rebase(repo: Path) -> str:
         )
         suffix = f"\n{detail}" if detail else ""
         fail(
-            "develop rebase stopped; resolve the conflict inside the case commit being "
+            f"the rebase of {branch} stopped; resolve the conflict inside the case commit being "
             "replayed, stage it, and run git -c commit.gpgsign=false rebase --continue "
             "(read runbooks with git show ORIG_HEAD:<path>), or git rebase --abort"
             f"{suffix}"
@@ -3864,8 +3864,12 @@ def develop_check(repo: Path) -> dict[str, Any]:
     }
 
 
+def case_slugs(repo: Path, base: str, tip: str) -> list[str]:
+    return git(repo, "log", "--reverse", "--format=%(trailers:key=Fork-Case,valueonly,separator=)", f"{base}..{tip}").stdout.split()
+
+
 def land_check(repo: Path) -> dict[str, Any]:
-    """The current branch can become develop with a fast-forward, and is a valid develop then."""
+    """The current branch can become develop without the loss of a commit, and is a valid develop then."""
     verify_repo(repo, ())
     require_clean(repo)
     branch = require_work_branch(repo)
@@ -3874,12 +3878,23 @@ def land_check(repo: Path) -> dict[str, Any]:
     develop, head = rev_parse(repo, f"refs/heads/{INTEGRATION_BRANCH}"), rev_parse(repo, "HEAD")
     if develop == head:
         fail(f"{branch} has no commit which {INTEGRATION_BRANCH} does not have")
-    if not is_ancestor(repo, develop, head):
-        fail(f"{branch} is not on top of {INTEGRATION_BRANCH} {develop}; rebase it and repeat its acceptance")
+    rewritten = not is_ancestor(repo, develop, head)
+    # a refresh or a changed case rewrites commits of develop: the branch must have had all of them before
+    if rewritten and develop not in git(repo, "log", "--walk-reflogs", "--format=%H", f"refs/heads/{branch}").stdout.split():
+        fail(f"{branch} is not on top of {INTEGRATION_BRANCH} {develop} and was not made from it; "
+             "rebase it and repeat its acceptance")
     result = develop_check(repo)
     if rev_parse(repo, f"refs/heads/{INTEGRATION_BRANCH}") != develop:
         fail(f"{INTEGRATION_BRANCH} moved during land-check; rebase {branch} again")
-    return {"branch": branch, "develop": develop, **result}
+    old_base = git(repo, "merge-base", f"refs/heads/{BASE_BRANCH}", develop).stdout.strip()
+    kept = set(case_slugs(repo, result["base"], head))
+    return {
+        "branch": branch,
+        "develop": develop,
+        "history": "rewritten" if rewritten else "fast-forward",
+        "removed_cases": [slug for slug in case_slugs(repo, old_base, develop) if slug not in kept],
+        **result,
+    }
 
 
 def print_resolution(resolution: dict[str, Any]) -> None:
@@ -3935,7 +3950,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands.add_parser("ci-test-prepare", help="the same for a test of the executables in the CI of a branch")
     commands.add_parser("develop-check", help="validate every invariant of the commits of the current branch")
-    commands.add_parser("land-check", help="verify that develop can be fast-forwarded to the current branch")
+    commands.add_parser("land-check", help="verify that the current branch can become develop")
     commands.add_parser("case-list", help="list every case with its commit")
     for name, text in (
         ("case-new", "create a case directory with a manifest template and README skeleton"),
