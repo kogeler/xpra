@@ -48,7 +48,8 @@ The active case commits, in stack order, are:
 17. `video-first-frame-edges`;
 18. `partial-write-copies`;
 19. `libva-mesa-quality-level`;
-20. `client-packet-size-limit`.
+20. `client-packet-size-limit`;
+21. `opengl-window-transparency`.
 
 The quarantine duty case is currently active: it skips one test of the upstream module
 `unit.server.subsystem.clipboard_test` in the compiled leg (see

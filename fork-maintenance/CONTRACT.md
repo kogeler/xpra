@@ -353,7 +353,8 @@ Only these case commits exist, in this stack order:
 17. `video-first-frame-edges`;
 18. `partial-write-copies`;
 19. `libva-mesa-quality-level`;
-20. `client-packet-size-limit`.
+20. `client-packet-size-limit`;
+21. `opengl-window-transparency`.
 
 ## Stack contract
 
@@ -1501,13 +1502,20 @@ The positive `live-wayland-programs` gate is another required full-stack
 profile, using `STACK=develop` and no `CASE`. It fixes `APPLICATION=programs`,
 `LIFECYCLE=application-exit`, `ENCODING=rgb`, strict H.264 policy and the default
 alpha scenario. Its scenarios are exactly those of `PROGRAM_SCENARIOS`
-(`infra/live/live_config.py`), each with one program of
+(`infra/live/live_config.py`) without the transport `rgb-opengl`, each with one program of
 `infra/live/program_fixture.py` and the strict RGB transport or its own block of
 `live-cli.yml`. The verdict of `infra/live/programs.py` is recomputed from the
 retained events, logs and captures at collection; a scenario without every
 check of its declared set, or whose program did not reach the state it is meant
 to exercise (a scaled surface, a GPU buffer, a video frame, a running
 application while minimized), fails.
+
+The positive `live-wayland-programs-opengl` gate is the same application with
+`H264_CLIENT_POLICY=strict-opengl`: the exact `rgb` transport, painted by the client
+with native OpenGL on the GPU. Its scenarios are those of `PROGRAM_SCENARIOS` with the
+transport `rgb-opengl`. Each picture must be byte-exact, every window must be painted and
+presented by its OpenGL backing and none by Cairo, and the renderer must be the GPU.
+It needs the render node on both endpoints, so it is not one of `WITHOUT_GPU_GATES`.
 
 ## Runtime storage contract
 
