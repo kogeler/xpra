@@ -3,6 +3,8 @@
 Code: the `Fork-Case: video-first-frame-edges` commit on `develop`
 (`make -C fork-maintenance case-show CASE=video-first-frame-edges`).
 
+Second review passed: 2027-01-01, on the upstream base `fca5591657`.
+
 ## Boundary
 
 Most video encoders need an even width and height. For a window of an odd size, the server encodes the even part as video,
