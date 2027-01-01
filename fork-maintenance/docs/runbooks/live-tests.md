@@ -1329,7 +1329,9 @@ The same `cancel_damage` may also come while the first frame is still being
 encoded, so that nothing of the earlier stream is sent. Such an encoder is left
 out only if the server log marks each of its frames `cancelled after encoding`
 and one server context of that size has exactly this number of frames. It is
-reported as a cancelled context.
+reported as a cancelled context. The server may close it only after the next
+encoder has been created: each frame belongs to the encoder created last, and an
+encoder whose frame numbers contradict that is not left out.
 
 The Vulkan profile runs `vkcube` through native Wayland and requires its live
 process to hold the selected render node, map RADV, and produce changing
