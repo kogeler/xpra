@@ -730,7 +730,8 @@ window which has frozen would only repeat it.
 Both use the strict RGB transport. In `program-mmap` the two containers share their `/dev/shm`, and `--mmap` names the same file on both sides. The area has 256 MB
 (`XPRA_MMAP_MIN_SIZE`; the default is 2 GB), which is eight pictures: the size has to divide the area well, because an exact fit is the difficult case. `shared_memory_used`
 requires that every update went through it. `unread_pictures_kept` reads the log of the client: no update may use memory of an earlier one which the client has
-not acknowledged yet. One window is not enough for this, because its server does not write twice while the client paints. The server does not save its updates here, the files would slow it down too much to fill the area.
+not acknowledged yet. `wrapped_while_unread` requires that the run could show this: at least one update wrapped around the end of the area while an earlier one waited to
+be painted. One window is not enough for this, because its server does not write twice while the client paints. The server does not save its updates here, the files would slow it down too much to fill the area.
 
 ## Windows which the client paints with OpenGL
 
