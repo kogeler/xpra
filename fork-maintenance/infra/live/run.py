@@ -13936,14 +13936,21 @@ def finalize_wayland_subsurface_evidence(
     return finalized
 
 
-def wait_for_program(server: str, directory: Path, description: str, reached: Callable[[dict[str, Any]], bool]) -> None:
+def read_program_events(server: str) -> list[dict[str, Any]]:
+    """What the running program has recorded until now.
+
+    It appends at any moment, so this is no artifact yet: `pull_container_artifacts` refuses a file which changes.
+    """
+    if not container_artifact_exists(server, programs.EVENTS_ARTIFACT):
+        return []
+    text = podman_exec(server, ["cat", f"/artifacts/{programs.EVENTS_ARTIFACT}"], announce=False).stdout
+    complete = text[:text.rfind("\n") + 1]
+    return programs.parse_events(complete.encode("utf-8")) if complete else []
+
+
+def wait_for_program(server: str, description: str, reached: Callable[[dict[str, Any]], bool]) -> None:
     """Let the program get this far before the client attaches."""
-    def recorded() -> bool:
-        if not container_artifact_exists(server, programs.EVENTS_ARTIFACT):
-            return False
-        pull_container_artifacts(server, directory, (programs.EVENTS_ARTIFACT,))
-        return any(map(reached, programs.load_events(directory / programs.EVENTS_ARTIFACT)))
-    wait_for(description, recorded)
+    wait_for(description, lambda: any(map(reached, read_program_events(server))))
 
 
 def attach_second_client(
@@ -14183,9 +14190,7 @@ def exercise_typing(
         }, display)
 
     def typed() -> str:
-        pull_container_artifacts(server, directory, (programs.EVENTS_ARTIFACT,))
-        return programs.typed_text(
-            programs.load_events(directory / programs.EVENTS_ARTIFACT), time.monotonic_ns())
+        return programs.typed_text(read_program_events(server), time.monotonic_ns())
 
     def attach_second_user() -> tuple[str, str]:
         # the user of this client has chosen the layouts before attaching, the other one does it later:
@@ -14244,8 +14249,7 @@ def exercise_program(
                              "windowactivate", "--sync", window_id, *command])
 
     def events() -> list[dict[str, Any]]:
-        pull_container_artifacts(server, directory, (programs.EVENTS_ARTIFACT,))
-        return programs.load_events(directory / programs.EVENTS_ARTIFACT)
+        return read_program_events(server)
 
     def wait_for_event(name: str, count: int = 1) -> dict[str, Any]:
         found: list[dict[str, Any]] = []
@@ -16757,11 +16761,11 @@ def run_scenario(
                 args.application,
             )
         if scenario.name == "program-attach":
-            wait_for_program(server, directory, "playing program",
+            wait_for_program(server, "playing program",
                              lambda event: event["event"] == "frames" and event["frame"] > 0)
         elif scenario.name == "program-fullscreen":
             # SDL does not ask for fullscreen if the screen changes its size while it creates the window:
-            wait_for_program(server, directory, "fullscreen program", lambda event: event["event"] == "ready")
+            wait_for_program(server, "fullscreen program", lambda event: event["event"] == "ready")
 
         client_encoding_options = program_cli_options("client", scenario.name) if args.application == "programs" else (
             transport_encoding_options(
