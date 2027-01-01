@@ -8504,25 +8504,36 @@ def cancelled_h264_encoders(log: str) -> list[dict[str, Any]]:
 
     `cancel_damage` may come while the first frame of a stream is still being encoded.
     That frame is never sent, and a new encoder starts from a key frame.
-    Encoders which overlap in the log are not returned.
+    The server may close the old encoder only after it has created the new one. One thread encodes, so every
+    frame belongs to the encoder created last, and its number has to show that.
     """
     result: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
-    overlap = False
+    consecutive = True
+    unclosed = 0
+
+    def finish() -> None:
+        if current and consecutive and current["frames"] and current["frames"] == current["cancelled"]:
+            result.append(current)
+
     for line in log.splitlines():
         if match := re.search(r"libva H\.264 encoder create: \d+x\d+ surface=(\d+)x(\d+) ", line):
-            overlap = current is not None
+            finish()
             current = {"surface_size": (int(match[1]), int(match[2])), "frames": 0, "cancelled": 0}
+            consecutive = True
+            unclosed += 1
+        elif "libva encoder close context " in line:
+            unclosed = max(0, unclosed - 1)
+            if not unclosed:
+                finish()
+                current = None
         elif current is None:
             continue
-        elif re.search(r"libva encoded \d+x\d+ frame \d+ as ", line):
+        elif match := re.search(r"libva encoded \d+x\d+ frame (\d+) as ", line):
             current["frames"] += 1
+            consecutive = consecutive and int(match[1]) == current["frames"]
         elif re.search(r"make_data_packet: no data for window \d+ with sequence=\d+: cancelled after encoding$", line):
             current["cancelled"] += 1
-        elif "libva encoder close context " in line:
-            if not overlap and current["frames"] and current["frames"] == current["cancelled"]:
-                result.append(current)
-            current = None
     return result
 
 

@@ -12055,9 +12055,20 @@ class H264EvidenceTest(unittest.TestCase):
         encoders = live_run.cancelled_h264_encoders("\n".join((
             create, frame, cancelled, close, create, frame, frame, cancelled, close, create, frame, close)))
         self.assertEqual(encoders, [{"surface_size": (1600, 1184), "frames": 1, "cancelled": 1}])
+        # the old encoder may be closed only after the new one has been created, and has encoded:
+        for log in (
+            (create, frame, cancelled, create, close, frame, close),
+            (create, frame, cancelled, create, frame, close, close, create, frame, close),
+            (create, frame, create, frame, cancelled, close, close),
+        ):
+            self.assertEqual(live_run.cancelled_h264_encoders("\n".join(log)), encoders)
+        second = frame.replace("frame 1 as IDR", "frame 2 as P")
         for log in (
             (create, close), (create, cancelled, close), (create, frame, cancelled),
             (create, create, frame, cancelled, close),
+            # a frame which the old encoder has made after the new one was created:
+            (create, frame, create, second, cancelled, close, close),
+            (create, frame, create, frame, close, close),
         ):
             self.assertEqual(live_run.cancelled_h264_encoders("\n".join(log)), [])
 
