@@ -24,15 +24,18 @@ at the same time. The other documents only link here.
   step, and every push.
 - GitHub CI runs for every branch which is pushed. An own branch is published only when
   the operator asks for it. A green CI does not replace the local acceptance.
-- An upstream refresh runs only on `develop` in the main checkout, while no other
-  checkout runs a test: it moves the shared `master`. Afterwards every branch is
-  rebased onto the new `develop`; until then `patch-start-check` refuses it.
+- An upstream refresh runs on `develop`, or in an own branch when the operator has
+  explicitly asked for a branch before it
+  ([steps](#refresh-in-an-own-branch)). It runs while no other checkout runs a test: it
+  moves the shared `master`. Afterwards every other branch is rebased onto the
+  refreshed one; until then `patch-start-check` refuses it.
 - When its branch is merged, the agent removes its containers and images with
   `workspace-clean`, then its worktree and its branch. It never touches those of
   others.
 
-These commands belong to `develop` itself and refuse another branch: `repo-sync`,
-`develop-rebase`, `ci-master-sync` and the standalone release.
+These commands belong to `develop` itself and refuse another branch: `ci-master-sync`
+and the standalone release. `develop-rebase` rebases the current branch, whatever its
+name is.
 `STACK=develop` is the name of the queue with all cases, not a branch: it is the
 same in every branch.
 
@@ -141,9 +144,32 @@ the task. Clean before you delete the worktree.
 know any more. It leaves a checkout alone which still has a running container, and
 names it.
 
+## Refresh in an own branch
+
+Only when the operator has explicitly asked for a branch before the refresh. Then
+`develop` stays as it is, usable and published, until the new base is accepted.
+
+1. [Settle](#settle-the-unmerged-branches-first) the other branches, then make the branch
+   from the tip of `develop`, in the main checkout or in a worktree of its own.
+2. Do the whole [refresh](upstream-refresh.md) there. Where it says `develop`, the
+   branch is meant.
+3. Commit nothing to `develop` meanwhile. Its new commits would be missing in the branch,
+   and `land-check` refuses it then.
+4. Accept the branch: the complete local [acceptance](validation.md#final-acceptance-phase),
+   and a complete green CI of the branch on GitHub, both for its final commit. The push of
+   the branch needs the order of the operator, like every push.
+
+   ```bash
+   gh run list --repo kogeler/xpra --workflow develop.yml --commit "$(git rev-parse <branch>)"
+   ```
+5. [Bring](#bring-a-branch-into-develop) it into `develop`. The commit is the same, so
+   neither acceptance is repeated.
+
 ## Bring a branch into develop
 
-1. Rebase it, also when the history of `develop` was rewritten:
+1. Rebase it when `develop` has got other commits since, also when its history was
+   rewritten. A branch which has itself rewritten commits of an unchanged `develop`, by a
+   refresh or by a change of a case, is not rebased:
 
    ```bash
    git -c commit.gpgsign=false rebase --onto develop <old-base> <branch>
@@ -152,15 +178,25 @@ names it.
 2. Repeat the acceptance which the change needs
    ([validation](validation.md)). Results of the code before the rebase do not count.
    Before a refresh or a release this is the one acceptance of the whole `develop`,
-   after step 4.
-3. `make -C fork-maintenance land-check` requires the branch on top of `develop`, a
-   valid history without merge commits, and a clean checkout.
+   after step 4. A branch with a refresh brings its own
+   ([steps](#refresh-in-an-own-branch)).
+3. `make -C fork-maintenance land-check` requires a valid history without merge
+   commits, a clean checkout, and that no commit of `develop` is lost. It prints how the
+   branch gets there as `history`:
+   - `fast-forward`: the branch stands on top of `develop`;
+   - `rewritten`: the branch had every commit of the present `develop` before it rewrote
+     them, which its reflog proves. `removed_cases` names the cases which it does not have
+     any more. Each of them must have been retired on purpose.
 4. On the order of the operator, in the main checkout, which has to be clean and on
-   `develop`:
+   `develop`, by that answer:
 
    ```bash
-   git merge --ff-only <branch>
+   git merge --ff-only <branch>      # fast-forward
+   git reset --keep <branch>         # rewritten; note the old tip of develop first
    ```
+
+   After `rewritten`, a published `develop` needs a push with
+   [an exact lease](publish-develop.md#explicit-publication).
 
 5. `workspace-clean`, then close the session, then:
 

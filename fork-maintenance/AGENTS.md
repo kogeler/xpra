@@ -101,7 +101,8 @@ base, refuses dirty product paths while allowing dirt in the control paths,
 and changes no ref or file.
 
 An operator-selected upstream adaptation cycle authorizes local
-`develop-rebase` onto existing local `master` in the checkout, followed by
+`develop-rebase` onto existing local `master` in the checkout, on `develop` or in the
+[branch](docs/runbooks/worktrees.md#refresh-in-an-own-branch) which the operator has ordered for it, followed by
 read-only `patch-start-check`, and the case-commit rewrites its adaptation
 needs. Fetch, master updates, remote configuration, branch switches, control
 commits and publication require separate explicit operator instructions. Local

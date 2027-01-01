@@ -135,7 +135,7 @@ help:
 		'make -C fork-maintenance master-update' \
 		'    Separate operator Git request: fast-forward local master to fetched origin/master' \
 		'make -C fork-maintenance develop-rebase' \
-		'    Explicit upstream refresh: backfill objects, rebase clean develop unsigned onto local master' \
+		'    Explicit upstream refresh: backfill objects, rebase the clean current branch unsigned onto local master' \
 		'make -C fork-maintenance objects-backfill' \
 		'    Complete partial-clone objects of local master and HEAD from public upstream HTTPS' \
 		'make -C fork-maintenance patch-start-check' \
@@ -176,7 +176,7 @@ help:
 		'make -C fork-maintenance develop-check' \
 		'    Verify every case-commit invariant, each case, the whole stack and the ignore boundary' \
 		'make -C fork-maintenance land-check' \
-		'    Verify that develop can be fast-forwarded to the current branch' \
+		'    Verify that the current branch can become develop' \
 		'make -C fork-maintenance ci-layout-check' \
 		'    Verify byte-identical disabled upstream workflows and all thin fork workflows' \
 		'make -C fork-maintenance ci-master-sync' \

@@ -71,7 +71,9 @@ This is the canonical autonomous end-to-end runbook for an operator-selected
 upstream refresh. The operator prepares local `master` and chooses when to
 move the complete queue to that local boundary. Remote state and transport
 are not prerequisites. The invocation above authorizes the rebase of local
-`develop` onto existing local `master` in the `develop` checkout, including
+`develop` onto existing local `master` in the `develop` checkout, or of an own branch when
+the operator has explicitly asked for one before the refresh
+([rules](worktrees.md#refresh-in-an-own-branch)), including
 conflict resolution inside the replayed commits, continuation or abort, and
 the case-commit rewrites defined below.
 
@@ -201,7 +203,7 @@ always in scope and is reassessed through `test-quarantine.md`.
 First ask the operator about [every unmerged branch](worktrees.md#settle-the-unmerged-branches-first),
 and merge what belongs into `develop`. No rebase starts before that.
 
-Start on `develop` with no merge, rebase, cherry-pick, or revert in progress.
+Start on `develop`, or on the branch which the operator has ordered for this refresh, with no merge, rebase, cherry-pick, or revert in progress.
 Before touching a ref, inspect every staged, unstaged, and untracked non-ignored
 path. Do not stash, reset, clean, or discard existing work. Reject unresolved
 conflicts, secrets, generated artifacts, an uncommitted product-path change,
@@ -215,7 +217,7 @@ Review the current state without changing it:
 (
 set -eu
 
-test "$(git branch --show-current)" = develop
+test "$(git branch --show-current)" = develop  # or the ordered branch
 for marker in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do
   test ! -e "$(git rev-parse --git-path "$marker")"
 done
@@ -596,12 +598,13 @@ pending fixup commit, active transaction, or unreviewed runtime owner.
 
 ## Rebase develop onto local master
 
-Stay on clean local `develop` in its checkout and use the recorded existing
+Stay on clean local `develop` in its checkout, or on the [branch](worktrees.md#refresh-in-an-own-branch)
+which the operator has ordered, and use the recorded existing
 local `master`. Neither remote URLs nor cached/live remote equality are
 admission gates. The public target performs no master update or branch switch
 and creates no branch: it rebases the checkout itself. No other
 [worktree](worktrees.md) may run a test meanwhile, because the refresh moves the
-shared `master`; its branch is rebased onto the new `develop` afterwards. In a partial
+shared `master`; its branch is rebased onto the refreshed one afterwards. In a partial
 clone it first backfills missing objects credential-free as described in
 [Purpose](#purpose), then rebases without signing:
 
