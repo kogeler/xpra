@@ -155,6 +155,18 @@ EXPLAINED = (
         "the answer to each of these frames",
     ),
     Explained(
+        r"Warning: long timer waiting time,", r"program-(stalled|mmap)/client\.stdout",
+        "the scenario stops the client for several seconds",
+    ),
+    Explained(
+        r"Warning: delayed region timeout", r"program-(stalled|mmap)/server\.stderr",
+        "the client is stopped for longer than the server waits for its answers",
+    ),
+    Explained(
+        r"Warning: mmap area is full!", r"program-mmap/server\.stderr",
+        "the scenario is about this: the client is stopped while the programs draw",
+    ),
+    Explained(
         r"<frozen importlib\._bootstrap>:\d+: RuntimeWarning: Your system is avx2 capable but pygame",
         r"program-(fullscreen|gpu)/server\.stderr",
         "the game's own output, about the pygame build of the distribution",

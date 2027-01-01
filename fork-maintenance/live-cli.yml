@@ -73,6 +73,12 @@ server:
       - "--video-encoders=none"
       - "--csc-modules=none"
       - "--encodings=rgb"
+    # the strict rgb transport for a client on the same computer, which creates this file:
+    mmap:
+      - "--mmap=/dev/shm/xpra-mmap"
+      - "--video-encoders=none"
+      - "--csc-modules=none"
+      - "--encodings=rgb"
   commands:
     version:
       - "--version"
@@ -164,6 +170,12 @@ client:
       - "--encodings=rgb"
     uncompressed:
       - "--compressors=none"
+      - "--opengl=no"
+      - "--video-decoders=none"
+      - "--csc-modules=none"
+      - "--encodings=rgb"
+    mmap:
+      - "--mmap=/dev/shm/xpra-mmap"
       - "--opengl=no"
       - "--video-decoders=none"
       - "--csc-modules=none"

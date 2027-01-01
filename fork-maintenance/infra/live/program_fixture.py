@@ -4,7 +4,8 @@
 
 `animation`, `states`, `movie`, `large`, `player`, `editor` and `typing` are GTK3 windows, `game` and `game-fullscreen` are
 pygame (SDL2) programs. `frames` is a GTK3 window with the title bar of GTK, which opens more windows of its own,
-see `FrameWindows`. `windows` opens three GTK3 windows, one of them transparent, and a menu. They are driven by real keys and record what they have drawn or received, never what the client
+see `FrameWindows`. `burst` has three windows of a whole 4K screen, which change completely with every frame.
+`windows` opens three GTK3 windows, one of them transparent, and a menu. They are driven by real keys and record what they have drawn or received, never what the client
 should show.
 """
 
@@ -23,11 +24,18 @@ from time import monotonic_ns
 TITLE = "Xpra Live Program"
 PID_ARTIFACT = Path("/artifacts/program.pid")
 EVENTS_ARTIFACT = Path("/artifacts/program.jsonl")
-PROGRAMS = ("animation", "states", "movie", "large", "player", "editor", "typing", "game", "game-fullscreen", "frames", "windows")
+PROGRAMS = ("animation", "states", "movie", "large", "player", "editor", "typing", "game", "game-fullscreen", "frames", "windows",
+            "burst")
 SIZE = (320, 240)
 GAME_SIZE = (640, 480)
 # a maximized window on a 4K screen:
 LARGE_SIZE = (3790, 2084)
+# a fullscreen one, whose pictures all have the same size:
+BURST_SIZE = (3840, 2160)
+BURST_SECONDS = 2
+# and how many windows of the same program are behind it, which show the same:
+OTHER_WINDOWS = 2
+BEHIND_TITLE = "Behind "
 VIDEO_HEIGHT = 360
 # the thin lines of `player`: one pixel wide, `LINE_STEP` apart
 LINE_X, LINE_Y, LINE_STEP, LINE_HEIGHT = 21, 400, 20, 50
@@ -178,9 +186,9 @@ def gtk_program(mode: str, events: Events) -> int:
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gdk, GLib, Gtk
 
-    width, height = SIZE if mode in ("animation", "states") else LARGE_SIZE if mode == "large" else GAME_SIZE
+    width, height = {"animation": SIZE, "states": SIZE, "large": LARGE_SIZE, "burst": BURST_SIZE}.get(mode, GAME_SIZE)
     video_height = VIDEO_HEIGHT if mode == "player" else height
-    state = {"frame": 0, "playing": mode not in ("large", "player"), "lines": 0}
+    state = {"frame": 0, "playing": mode not in ("large", "player", "burst"), "lines": 0}
     window = Gtk.Window(title=TITLE)
     window.set_decorated(False)
     window.set_default_size(width, height)
@@ -201,6 +209,8 @@ def gtk_program(mode: str, events: Events) -> int:
         if state["playing"]:
             state["frame"] += 1
             area.queue_draw_area(0, 0, width, video_height)
+            for other in others:
+                other.queue_draw()
         return True
 
     def report() -> bool:
@@ -208,6 +218,7 @@ def gtk_program(mode: str, events: Events) -> int:
             events.record("frames", frame=state["frame"])
         return True
 
+    others: list[Gtk.DrawingArea] = []
     told: dict[str, object] = {}
 
     def window_state() -> str:
@@ -239,6 +250,11 @@ def gtk_program(mode: str, events: Events) -> int:
             window.iconify()
             window.iconify()
 
+    def toggle() -> bool:
+        state["playing"] = not state["playing"]
+        events.record("playing" if state["playing"] else "paused", frame=state["frame"])
+        return False
+
     def key_pressed(_window, event) -> bool:
         name = Gdk.keyval_name(event.keyval)
         if name == "Escape":
@@ -247,8 +263,11 @@ def gtk_program(mode: str, events: Events) -> int:
         elif mode == "states":
             change_state(name)
         elif name == "p":
-            state["playing"] = not state["playing"]
-            events.record("playing" if state["playing"] else "paused", frame=state["frame"])
+            toggle()
+        elif name == "b":
+            # the user cannot end it: the client is stopped meanwhile
+            toggle()
+            GLib.timeout_add(1000 * BURST_SECONDS, toggle)
         elif name == "l":
             area.queue_draw_area(LINE_X + LINE_STEP * state["lines"], LINE_Y, 1, LINE_HEIGHT)
             state["lines"] += 1
@@ -265,6 +284,15 @@ def gtk_program(mode: str, events: Events) -> int:
             window.connect_after("window-state-event", record_state)
             window.connect_after("size-allocate", record_state)
 
+    for index in range(OTHER_WINDOWS if mode == "burst" else 0):
+        other = Gtk.DrawingArea()
+        other.connect("draw", draw)
+        others.append(other)
+        behind = Gtk.Window(title=f"{BEHIND_TITLE}{index}")
+        behind.set_decorated(False)
+        behind.set_default_size(width, height)
+        behind.add(other)
+        behind.show_all()
     window.connect("key-press-event", key_pressed)
     window.connect("destroy", Gtk.main_quit)
     if mode == "states":

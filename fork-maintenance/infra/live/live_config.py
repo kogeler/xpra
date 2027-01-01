@@ -72,6 +72,8 @@ PROGRAM_SCENARIOS = {
     "program-layouts": "shared",
     "program-frames": "shared",
     "program-large": "uncompressed",
+    "program-stalled": "rgb",
+    "program-mmap": "mmap",
     "program-windows": "rgb-opengl",
 }
 PROGRAM_TRANSPORTS = frozenset(PROGRAM_SCENARIOS.values()) - set(RGB_PROGRAM_TRANSPORTS)

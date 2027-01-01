@@ -651,13 +651,15 @@ the whole verdict from the retained artifacts.
 | `program-layouts` | A user with the layouts `us,ru` types into a text editor. A second client with `de,fr` attaches to the same session, both type. | Every key gives the letter which it has in the layout of its own client, also the first client's after the second one has attached. | upstream |
 | `program-frames` | A program opens five windows, each of which settles in another way who draws its frame, and changes its mind about one of them. The user clicks into a framed window, a second client with the option `--readonly` attaches, then the user closes windows with Alt+F4. | On both clients a window has a title bar exactly when the program relies on Xpra for it. The picture in the frame is exact and the clicks arrive in place. A request to close reaches the program, a window which refuses it stays, and the second client cannot close anything. | `wayland-window-frame`; upstream for the requests to close |
 | `program-large` | A client with a screen of 3840x2160 attaches over WebSocket to a window of 3790x2084. | The first update is larger than the 16 MB which a client accepts at first, and the picture is exact. | `client-packet-size-limit` |
+| `program-stalled` | Three windows of 3840x2160 change completely with every frame, and the client is [stopped for a while](#a-client-which-stops-for-a-while). | The last picture of every window is exact. | upstream |
+| `program-mmap` | The same with shared memory, and more often. | The same, and no update is written over one which the client has not painted yet. | `mmap-full-area`, `mmap-update-without-room`, `mmap-full-refresh`, `mmap-read-order` |
 
 The client of `program-fullscreen` attaches when the game has its window. The
 server then takes the size of the client's screen, and SDL 2.32 does not ask for
 fullscreen when this happens while it creates the window; the game ends up in a
 corner of the screen. This is a defect of SDL, which any compositor would show.
 
-`program-minimized`, `program-fullscreen`, `program-states` and `program-paste`
+`program-minimized`, `program-fullscreen`, `program-states`, `program-stalled` and `program-paste`
 use the strict RGB transport. The others take their encodings from the `programs` block of
 [`live-cli.yml`](../../live-cli.yml): `pictures` is what `--minimal` selects
 without an `--encodings` option, and `video` is software x264 and OpenH264 with
@@ -692,7 +694,7 @@ Zed draws its frame itself, which is its default, in `live-rgb`. Its window then
 shadow around it: the server has to take the window without the shadow, and the pointer arrives with this offset. Xpra does not
 use H.264 for a window with alpha, so in `live-h264` Zed leaves the frame to Xpra (`start_zed.sh server`) and is opaque.
 
-`program-large` is the only scenario over WebSocket and the only one with a client screen larger than 1600x1200. The server has
+`program-large` is the only scenario over WebSocket. It has a client screen of 3840x2160, like the two of the [next section](#a-client-which-stops-for-a-while). The server has
 `--html=off`, which also refuses WebSocket on its TCP port, so it gets a port of its own with `--bind-ws`, and `--http-hosts` names its host. Its client has the block `uncompressed`, so the
 picture has 31.6 MB whatever it shows; with lz4 every client would accept it. A client which refuses it exits, so the run then ends with "Xpra client exited before the application window".
 
@@ -711,6 +713,24 @@ previous one has left. The user's actions go through the client's window
 manager, with the messages which a title bar or a task bar sends. The step `d`
 forces what a slow network does to a double click on a minimize button: both
 requests are sent before the client can answer the first one.
+
+### A client which stops for a while
+
+`program-stalled` and `program-mmap` run the program `burst`: three windows of 3840x2160 behind each other, whose pictures all have the same 33 MB. The process of the client gets
+`SIGSTOP` and `SIGCONT`, like on a computer which is busy or was paused:
+
+- 30 times for 0.3 seconds, while the program keeps drawing;
+- then again and again for four seconds, once in `program-stalled` and ten times in `program-mmap`. Each time the program draws for two seconds, and ends while the client is
+  stopped, so nothing but the server can bring the last picture;
+- at last for 12 seconds, longer than the server waits before it gives up an update (7.5 seconds).
+
+After each of them the window in front must have exactly the last picture, and at the end the other two as well. A picture which does not come ends the scenario, because a
+window which has frozen would only repeat it.
+
+Both use the strict RGB transport. In `program-mmap` the two containers share their `/dev/shm`, and `--mmap` names the same file on both sides. The area has 256 MB
+(`XPRA_MMAP_MIN_SIZE`; the default is 2 GB), which is eight pictures: the size has to divide the area well, because an exact fit is the difficult case. `shared_memory_used`
+requires that every update went through it. `unread_pictures_kept` reads the log of the client: no update may use memory of an earlier one which the client has
+not acknowledged yet. One window is not enough for this, because its server does not write twice while the client paints. The server does not save its updates here, the files would slow it down too much to fill the area.
 
 ## Windows which the client paints with OpenGL
 
