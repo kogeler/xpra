@@ -33,8 +33,7 @@ other windows have at least one refresh encoding, and nothing changes for them. 
 
 ## Case-commit and integration ownership
 
-One method and its test. `mmap-update-without-room` keeps an update alive until this timeout; `refused-draw-ack` lets the server know about an update which was not painted. Both use
-this refresh, and none depends on it.
+One method and its test. `mmap-update-without-room` keeps an update alive until this timeout. Neither depends on the other.
 
 ## Commit scope and non-goals
 
