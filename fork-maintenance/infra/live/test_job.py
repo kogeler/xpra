@@ -6285,11 +6285,12 @@ class LiveTransportProfileTest(unittest.TestCase):
                         options,
                     )
             for scenario, transport in live_run.live_config.PROGRAM_SCENARIOS.items():
+                policy = live_run.live_config.RGB_PROGRAM_TRANSPORTS.get(transport)
                 with self.subTest(role=role, scenario=scenario):
                     self.assertEqual(
                         live_run.program_cli_options(role, scenario),
-                        list(blocks["programs"][transport]) if transport != "rgb"
-                        else live_run.transport_encoding_options("rgb", "strict", client=role == "client"),
+                        live_run.transport_encoding_options("rgb", policy, client=role == "client") if policy
+                        else list(blocks["programs"][transport]),
                     )
             for command, options in blocks["commands"].items():
                 with self.subTest(role=role, command=command):
@@ -6759,7 +6760,7 @@ class LiveTransportProfileTest(unittest.TestCase):
         for application in live_run.APPLICATIONS:
             for lifecycle in live_run.LIFECYCLES:
                 for encoding in ("rgb", "h264"):
-                    for policy in live_run.H264_CLIENT_POLICIES:
+                    for policy in live_run.CLIENT_POLICIES:
                         for alpha_scenarios in live_run.ALPHA_SCENARIOS:
                             values = (
                                 application,
@@ -6812,6 +6813,7 @@ class LiveTransportProfileTest(unittest.TestCase):
             ("clipboard", "application-exit", "rgb", "strict", "default"),
             ("subsurface", "application-exit", "rgb", "strict", "default"),
             ("programs", "application-exit", "rgb", "strict", "default"),
+            ("programs", "application-exit", "rgb", "strict-opengl", "default"),
         })
         profiles_module = sys.modules["profiles"]
         self.assertEqual(
@@ -6827,7 +6829,7 @@ class LiveTransportProfileTest(unittest.TestCase):
         for application in live_run.APPLICATIONS:
             for lifecycle in live_run.LIFECYCLES:
                 for encoding in ("rgb", "h264"):
-                    for policy in live_run.H264_CLIENT_POLICIES:
+                    for policy in live_run.CLIENT_POLICIES:
                         for alpha_scenarios in live_run.ALPHA_SCENARIOS:
                             values = (
                                 application,
@@ -6990,6 +6992,13 @@ class LiveTransportProfileTest(unittest.TestCase):
                 "LIFECYCLE=application-exit",
                 "ENCODING=h264",
                 "H264_CLIENT_POLICY=adaptive-alpha",
+                "ALPHA_SCENARIOS=default",
+            ),
+            "live-wayland-programs-opengl": (
+                "APPLICATION=programs",
+                "LIFECYCLE=application-exit",
+                "ENCODING=rgb",
+                "H264_CLIENT_POLICY=strict-opengl",
                 "ALPHA_SCENARIOS=default",
             ),
             "live-wayland-keyboard": (
@@ -10261,6 +10270,8 @@ class LiveTransportProfileTest(unittest.TestCase):
         live_run.require_render_node(None, "rgb")
         with self.assertRaisesRegex(live_run.LabFailure, "H.264"):
             live_run.require_render_node(None, "h264")
+        with self.assertRaisesRegex(live_run.LabFailure, "need a render node"):
+            live_run.require_render_node(None, "rgb", "strict-opengl")
         with tempfile.TemporaryDirectory() as raw:
             for path in (Path(raw) / "renderD128", Path(raw)):
                 with self.subTest(path=path), self.assertRaisesRegex(live_run.LabFailure, "unavailable"):

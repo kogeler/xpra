@@ -191,7 +191,7 @@ workflow. Reproduce a build or a check with the named `standalone-start` and
 
 Live tests run on GitHub only through `ci-live-test`. Its
 matrix must hold exactly `WITHOUT_GPU_GATES` of `infra/live/profiles.py`: every
-gate which can run without a GPU, on both architectures. `ci-layout-check` compares them. The H.264 gates stay local: a hosted
+gate which can run without a GPU, on both architectures. `ci-layout-check` compares them. The gates whose client uses the GPU stay local: a hosted
 runner has no render node, no GPU and no hardware encoder.
 
 They do not replace the complete live suite with a GPU, which every case change

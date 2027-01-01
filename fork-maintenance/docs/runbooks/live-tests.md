@@ -222,6 +222,7 @@ shows at once whether it belongs to one of them:
 | `live-wayland-keyboard` | `live-debian-server-wayland-keyboard` |
 | `live-wayland-opengl-h264-hardware` (target `live-xpra-opengl-hardware`) | `live-debian-server-wayland-opengl-h264-hardware` |
 | `live-wayland-programs` | `live-debian-server-wayland-programs` |
+| `live-wayland-programs-opengl` | `live-debian-server-wayland-programs-opengl` |
 | `live-h264` | `live-debian-server-h264` |
 | `live-rgb` | `live-debian-server-rgb` |
 
@@ -370,7 +371,7 @@ qualifies.
 
 ### The gates which need no GPU
 
-Only H.264 needs one. Every other gate also runs on a computer without a GPU,
+Only H.264 and the client of `live-wayland-programs-opengl` need one. Every other gate also runs on a computer without a GPU,
 and that is how the CI tests the executables on servers of GitHub:
 
 ```bash
@@ -379,7 +380,7 @@ make -C fork-maintenance live-without-gpu STACK=develop RUN=<fresh-prefix> GATE=
 ```
 
 `WITHOUT_GPU_GATES` in `infra/live/profiles.py` is the only list of them: both
-directions of every profile whose encoding is not H.264, fourteen gates.
+directions of every profile whose client does not use the GPU, fourteen gates.
 [`CPUS=4`](worktrees.md#fewer-processors) gives them as many processors as a hosted
 runner has.
 
@@ -392,8 +393,8 @@ the complete suite. Three things differ, and only in such a run:
 - `WITHOUT_RENDER_NODE` of `infra/live/log_audit.py` explains what the server
   and its libraries say about the missing render node.
 
-A missing render node without `RENDER_NODE=none` stays an error, and the H.264
-gates refuse to start with it. On this computer the target only prepares a
+A missing render node without `RENDER_NODE=none` stays an error, and the gates
+which need the GPU refuse to start with it. On this computer the target only prepares a
 release: it is never acceptance, `live-all` refuses `RENDER_NODE=none` and
 `live-suite-check` refuses such members.
 
@@ -710,6 +711,36 @@ previous one has left. The user's actions go through the client's window
 manager, with the messages which a title bar or a task bar sends. The step `d`
 forces what a slow network does to a double click on a minimize button: both
 requests are sent before the client can answer the first one.
+
+## Windows which the client paints with OpenGL
+
+The policy `strict-opengl` of `rgb` sends the same exact pixels as `strict`, and only the
+client differs: `--opengl=force:native` instead of `--opengl=no`. For a window of 3790x2084
+it needed 101% of a processor instead of 160%, and Xorg 14% instead of 32%. Elsewindow
+uses it where the OpenGL of the client works, so its `transports.rgb` blocks must stay
+equal to ours.
+
+```bash
+make -C fork-maintenance live-wayland-programs-opengl \
+  STACK=develop RUN=wayland-programs-opengl-01
+make -C fork-maintenance live-wait RUN=wayland-programs-opengl-01
+make -C fork-maintenance live-remove RUN=wayland-programs-opengl-01
+```
+
+The client runs on the desktop of the H.264 profiles, headless Sway with Xwayland on the
+GPU, where its windows float without frames. The only scenario, `program-windows`, drives the
+program `windows`, which has three windows and a menu. It keeps `opengl-window-transparency` fixed:
+
+- `main` and `second` are opaque and change at the same click, `main` only in the box which is clicked;
+- `glass` is completely transparent, half transparent and opaque in three columns. Its window
+  must hold exactly these pixels with their alpha, and the screen must show `main` behind the first column;
+- a click opens the menu. Its picture is exact in its window and on the screen, a click on its second
+  item chooses that item, and nothing of it is left afterwards;
+- the user makes `main` larger and smaller, and the other two windows still have their pictures.
+
+`every_window_painted_with_opengl` reads the log of the client: all four windows which received
+pixels were painted and presented by their OpenGL backing, and none by Cairo. The renderer must be the GPU, not
+a software driver. Every comparison is exact, like in the other scenarios.
 
 ## RGB control
 

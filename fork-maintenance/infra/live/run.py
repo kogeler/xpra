@@ -48,19 +48,21 @@ import shutdown_fixture  # noqa: E402 - preserve post-bootstrap import order
 import programs  # noqa: E402 - preserve post-bootstrap import order
 from PIL import Image, ImageChops, ImageStat  # noqa: E402 - preserve post-bootstrap import order
 from profiles import (  # noqa: E402 - preserve post-bootstrap import order
+    ACCEPTANCE_POLICIES,
     ALPHA_SCENARIOS,
     APPLICATIONS,
+    CLIENT_POLICIES,
     CLIPBOARD_POLICIES,
     DEFAULT_NETWORK_PROFILE,
     DETACH_CHURN_CYCLES,
     H264_ACCEPTANCE_POLICIES,
-    H264_CLIENT_POLICIES,
     H264_FALLBACK_POLICIES,
     LIFECYCLES,
     NETWORK_PROFILES,
     LIVE_SELECTION,
     NO_RENDER_NODE,
     ProfileError,
+    gpu_client,
     scenario_specs,
     validate_profile,
     validate_profile_selection,
@@ -757,10 +759,10 @@ def transport_encoding_options(
     client: bool,
 ) -> list[str]:
     """Return the exact Xpra encoding arguments for one tracked live profile."""
-    if h264_client_policy not in H264_CLIENT_POLICIES:
-        raise LabFailure(f"unsupported H.264 client policy: {h264_client_policy}")
+    if h264_client_policy not in CLIENT_POLICIES:
+        raise LabFailure(f"unsupported client policy: {h264_client_policy}")
     if encoding == "rgb":
-        if h264_client_policy != "strict":
+        if h264_client_policy not in live_config.TRANSPORT_POLICIES["rgb"]:
             raise LabFailure("non-strict H.264 policies require the H.264 live profile")
     elif encoding != "h264":
         raise LabFailure(f"unsupported live encoding: {encoding}")
@@ -5438,10 +5440,12 @@ def render_node_options(render_node: Path | None) -> list[str]:
     return ["--device", f"{render_node}:{render_node}", "--group-add", "keep-groups"]
 
 
-def require_render_node(render_node: Path | None, encoding: str) -> None:
+def require_render_node(render_node: Path | None, encoding: str, policy: str = "strict") -> None:
     if render_node is None:
         if encoding == "h264":
             raise LabFailure("the H.264 profiles encode and decode on the GPU, they need a render node")
+        if gpu_client(encoding, policy):
+            raise LabFailure(f"the client of the {policy} profiles paints on the GPU, they need a render node")
         return
     if not render_node.is_char_device():
         raise LabFailure(f"render node is unavailable: {render_node}")
@@ -13983,6 +13987,126 @@ def exercise_frames(
         processes.stop()
 
 
+def float_windows(client: str, sway_socket: str) -> None:
+    """Let the windows have the size which they ask for, like on any desktop; Sway would tile them."""
+    sway = ["env", "XDG_RUNTIME_DIR=/tmp/client-runtime", "swaymsg", "-s", sway_socket]
+    podman_exec(client, [*sway, "default_floating_border none"])
+    podman_exec(client, [*sway, 'for_window [shell="xwayland"] floating enable'])
+
+
+def client_windows(client: str) -> dict[str, tuple[str, tuple[int, int]]]:
+    """The title and the size of every visible window; a menu has no title."""
+    listing = podman_exec(client, ["bash", "-c", r"""
+export DISPLAY="$1"
+xwininfo -root -children | grep -oE '^ +0x[0-9a-f]+ .*' | while read -r window rest; do
+    if xwininfo -id "$window" 2>/dev/null | grep -q 'Map State: IsViewable'; then printf '%s %s\n' "$window" "$rest"; fi
+done
+""", "client-windows", CLIENT_DISPLAY], announce=False).stdout
+    windows = {}
+    for match in re.finditer(r'^(0x[0-9a-f]+) (?:"(.*)"|\(has no name\)): .*?\s([0-9]+)x([0-9]+)\+', listing, re.MULTILINE):
+        windows[match[1]] = (match[2] or "", (int(match[3]), int(match[4])))
+    return windows
+
+
+def exercise_windows(
+    client: str,
+    window_id: str,
+    directory: Path,
+    compositor: dict[str, Any],
+    wait_for_event: Callable[..., dict[str, Any]],
+    capture_until: Callable[..., None],
+) -> None:
+    """Arrange, change and resize several windows, and choose from a menu, on a desktop which composites on the GPU."""
+    fixture = programs.fixture
+    sway = ["env", "XDG_RUNTIME_DIR=/tmp/client-runtime", "swaymsg", "-s", compositor["sway_socket"]]
+    windows: dict[str, str] = {}
+    menu: list[str] = []
+
+    def all_windows_shown() -> bool:
+        for window, (title, _size) in client_windows(client).items():
+            for name, expected in fixture.WINDOW_TITLES.items():
+                # the client adds the name of the server to the title:
+                if title == expected or title.startswith(f"{expected} "):
+                    windows[name] = window
+        return set(windows) == set(fixture.WINDOW_TITLES)
+
+    def manage(name: str, *command: str) -> None:
+        podman_exec(client, [*sway, f"[id={int(windows[name], 16)}] {' '.join(command)}"])
+
+    def point(x: int, y: int, *, click: bool = False) -> None:
+        for action in (f"set {x}.5 {y}.5", *(("press button1", "release button1") if click else ())):
+            podman_exec(client, [*sway, "seat", "seat0", "cursor", *action.split()])
+
+    def away() -> None:
+        # the headless desktop draws its cursor into the picture:
+        point(1550, 1150)
+
+    def exact(step: str, name: str, expected: Image.Image) -> None:
+        if name == "glass":
+            capture_until(step, lambda path: programs.same_transparent_picture(expected, path), windows[name], "rgba")
+        else:
+            capture_until(step, lambda path: programs.same_picture(expected, path), windows[name])
+
+    def exact_on_screen(step: str, window: str, expected: Image.Image) -> None:
+        def capture(stem: str) -> None:
+            geometry = window_geometry(client, window)
+            capture_grim(client, directory, f"root-{stem}", compositor["wayland_display"])
+            left, top = geometry["x"], geometry["y"]
+            with Image.open(directory / f"root-{stem}.rgb.png") as screen:
+                screen.crop((left, top, left + geometry["width"], top + geometry["height"])).save(
+                    directory / f"{stem}.rgb.png", format="PNG")
+        capture_until(step, lambda path: programs.same_picture(expected, path), capture=capture)
+
+    def menu_shown() -> bool:
+        size = programs.menu_picture().size
+        menu[:] = [window for window, (_title, there) in client_windows(client).items()
+                   if window not in windows.values() and there == size]
+        return bool(menu)
+
+    wait_for("the windows of the program", all_windows_shown)
+    if int(windows["main"], 16) != int(window_id):
+        raise LabFailure("the main window of the program is not the one which was found first")
+
+    def move(name: str, place: tuple[int, int]) -> None:
+        manage(name, "move absolute position", *map(str, place))
+
+    for name, place in programs.WINDOW_PLACES.items():
+        move(name, place)
+    away()
+    for name in windows:
+        exact(f"{name}0", name, programs.window_picture(name))
+    move("glass", programs.GLASS_OVER_MAIN)
+    manage("glass", "focus")
+    exact_on_screen("glassscreen", windows["glass"], programs.glass_on_screen())
+    move("glass", programs.WINDOW_PLACES["glass"])
+    manage("main", "focus")
+    left, top = programs.WINDOW_PLACES["main"]
+    box_x, above, box_width, box_height = fixture.MAIN_BOX
+    point(left + box_x + box_width // 2, top + fixture.WINDOW_SIZES["main"][1] - above + box_height // 2, click=True)
+    wait_for_event("count")
+    away()
+    for name in ("main", "second"):
+        exact(f"{name}1", name, programs.window_picture(name, 1))
+    point(left + programs.MENU_PLACE[0], top + programs.MENU_PLACE[1], click=True)
+    wait_for("the menu", menu_shown)
+    capture_until("menu", lambda path: programs.same_picture(programs.menu_picture(), path), menu[0])
+    away()
+    exact_on_screen("menuscreen", menu[0], programs.menu_picture())
+    there = window_geometry(client, menu[0])
+    width, height = fixture.MENU_ITEM_SIZE
+    point(there["x"] + width // 2, there["y"] + programs.MENU_CHOICE * height + height // 2, click=True)
+    wait_for_event("chosen")
+    wait_for("the end of the menu", lambda: not menu_shown())
+    away()
+    manage("main", "focus")
+    exact_on_screen("mainscreen", windows["main"], programs.window_picture("main", 1))
+    for index, size in enumerate(programs.WINDOW_RESIZES):
+        manage("main", "resize set", *map(str, size))
+        exact(f"size{index}", "main", programs.window_picture("main", 1, size))
+    exact("second2", "second", programs.window_picture("second", 1))
+    exact("glass2", "glass", programs.window_picture("glass"))
+
+
 def exercise_typing(
     server: str,
     client: str,
@@ -14050,6 +14174,7 @@ def exercise_program(
     directory: Path,
     scenario: str,
     client_command: list[str],
+    compositor: dict[str, Any],
 ) -> dict[str, Any]:
     """Drive one ordinary program with real input and capture what the client shows of it."""
     program = programs.SCENARIOS[scenario].program
@@ -14072,14 +14197,18 @@ def exercise_program(
         wait_for(f"program event {name} {count}", recorded)
         return found[count - 1]
 
-    def capture_until(step: str, matches: Callable[[Path], bool], window: str = window_id) -> None:
+    def capture_until(step: str, matches: Callable[[Path], bool], window: str = window_id, kind: str = "rgb",
+                      capture: Callable[[str], None] | None = None) -> None:
         """Keep the last capture as evidence, also when it never shows the expected picture."""
         stem = programs.capture_name(step)
 
         def shown() -> bool:
-            capture_xwd(client, directory, f"{stem}.xwd", window_id=window, announce=False)
-            convert_xwd(directory, stem)
-            return matches(directory / f"{stem}.rgb.png")
+            if capture:
+                capture(stem)
+            else:
+                capture_xwd(client, directory, f"{stem}.xwd", window_id=window, announce=False)
+                convert_xwd(directory, stem)
+            return matches(directory / f"{stem}.{kind}.png")
         try:
             wait_for(f"client picture {step} of {program}", shown)
         except LabFailure as error:
@@ -14181,6 +14310,8 @@ def exercise_program(
         exercise_typing(server, client, window_id, directory, client_command)
     elif program == "frames":
         exercise_frames(client, directory, client_command, key, events, capture_until)
+    elif program == "windows":
+        exercise_windows(client, window_id, directory, compositor, wait_for_event, capture_until)
     elif program == "movie":
         start = time.monotonic_ns()
         captures = podman_exec(client, ["bash", "-c", (
@@ -15769,6 +15900,20 @@ def classify_boundaries(
         encoding_boundary = "window_encoder"
         paint_boundary = "cairo_paint"
         presentation_boundary = "gtk_presentation"
+        if gpu_client(args.encoding, args.h264_client_policy):
+            renderer = log_evidence["opengl_renderer"]
+            paint_checks.update({
+                "opengl_painted_rgb": log_evidence["opengl_rgb_paints"] > 0,
+                "cairo_not_used": log_evidence["cairo_paints"] == 0,
+            })
+            presentation_checks = {
+                "opengl_presented": log_evidence["opengl_presentations"] > 0,
+                # the driver of the GPU, its name alone can also be the one of a processor:
+                "hardware_opengl_renderer": "radeonsi" in renderer,
+                "hardware_desktop_renderer": bool(codec_hardware.get("client_desktop", {}).get("hardware_renderer")),
+            }
+            paint_boundary = "opengl_rgb_paint"
+            presentation_boundary = "opengl_presentation"
         client_presented = log_evidence["client_successful_paints"] > 0
     elif args.encoding == "rgb":
         startup_checks = None
@@ -16302,7 +16447,9 @@ def run_scenario(
             "--env",
             "XDG_RUNTIME_DIR=/tmp/client-runtime",
         ]
-        if args.encoding == "h264":
+        # the client needs the GPU for H.264 and for OpenGL:
+        client_on_gpu = gpu_client(args.encoding, args.h264_client_policy)
+        if client_on_gpu:
             client_run.extend(render_node_options(args.render_node))
         client_run.append(client_image_id)
         containers.append(client)
@@ -16388,11 +16535,13 @@ def run_scenario(
         compositor = start_client_desktop(
             client,
             directory,
-            hardware=args.encoding == "h264",
+            hardware=client_on_gpu,
             render_node=args.render_node,
             screen=LARGE_CLIENT_SCREEN if scenario.name == "program-large" else CLIENT_SCREEN,
         )
-        desktop_snapshots = capture_desktop_processes(client, directory, hardware=args.encoding == "h264")
+        if client_on_gpu and args.application == "programs":
+            float_windows(client, compositor["sway_socket"])
+        desktop_snapshots = capture_desktop_processes(client, directory, hardware=client_on_gpu)
         if args.application == "clipboard":
             start_x11_clipboard_owner(client)
             run_x11_clipboard_consumer(client, "one", "initial")
@@ -16594,11 +16743,11 @@ def run_scenario(
         client_environment = [f"DISPLAY={CLIENT_DISPLAY}", *XPRA_DIAGNOSTICS]
         if scenario.disable_alpha:
             client_environment.append("XPRA_ALPHA=0")
+        if client_on_gpu:
+            client_environment.extend(["GDK_BACKEND=x11", "PYOPENGL_PLATFORM=x11"])
         if args.encoding == "h264":
             client_environment.extend(
                 [
-                    "GDK_BACKEND=x11",
-                    "PYOPENGL_PLATFORM=x11",
                     f"LIBVA_DRIVER_NAME={args.libva_driver}",
                     f"XPRA_LIBVA_DEVICE={args.render_node}",
                     "LIBVA_TRACE=/artifacts/client-va",
@@ -16721,7 +16870,7 @@ def run_scenario(
         )
         if len(background_rgb) != 3:
             raise LabFailure("invalid reference background colour")
-        if args.encoding == "h264":
+        if client_on_gpu:
             root_after = capture_grim(
                 client,
                 directory,
@@ -16835,7 +16984,7 @@ def run_scenario(
         if application_identity is not None:
             application_activity["process_identity"] = application_identity
         client_graphics: dict[str, Any] = {}
-        if args.encoding == "h264":
+        if client_on_gpu:
             client_graphics = process_gpu_evidence(client, client_pid)
 
         if args.application == "zed":
@@ -17004,6 +17153,7 @@ def run_scenario(
                 directory,
                 scenario.name,
                 client_command,
+                compositor,
             )
         elif args.application == "subsurface":
             interaction = exercise_wayland_subsurface(
@@ -17505,9 +17655,10 @@ def run_scenario(
                 server_info=(directory / "server-info-recovery.txt").read_text(encoding="utf-8"),
                 packets=updates["updates"], window_id=xpra_wid, client_pid=client_pid,
             )
-        if args.encoding == "h264":
+        if client_on_gpu:
             hardware["client_desktop"] = compositor
             hardware["client_graphics_process"] = client_graphics
+        if args.encoding == "h264":
             hardware["server_vaapi_h264"] = bool(
                 server_vainfo and "VAProfileH264" in server_vainfo.stdout
             )
@@ -17792,9 +17943,9 @@ def main() -> int:
     )
     parser.add_argument(
         "--h264-client-policy",
-        choices=H264_ACCEPTANCE_POLICIES,
+        choices=ACCEPTANCE_POLICIES,
         default="strict",
-        help="reviewed H.264 acceptance policy",
+        help="reviewed acceptance policy of the transport encoding",
     )
     parser.add_argument(
         "--selection",
@@ -17837,7 +17988,7 @@ def main() -> int:
         "--render-node",
         type=render_node_argument,
         default=DEFAULT_RENDER_NODE,
-        help=f"DRM render node passed to the server and, for H.264, the client; {NO_RENDER_NODE!r} runs without a GPU",
+        help=f"DRM render node passed to the server and, for H.264 and OpenGL, the client; {NO_RENDER_NODE!r} runs without a GPU",
     )
     parser.add_argument(
         "--libva-driver",
@@ -17913,7 +18064,7 @@ def main() -> int:
 
     if shutil.which("podman") is None:
         raise LabFailure("podman is not available")
-    require_render_node(args.render_node, args.encoding)
+    require_render_node(args.render_node, args.encoding, args.h264_client_policy)
     if args.application == "zed" and args.bound_inputs is None:
         zed_binary = args.zed_directory / "libexec" / "zed-editor"
         if not zed_binary.is_file() or not os.access(zed_binary, os.X_OK):
@@ -18132,7 +18283,7 @@ def main() -> int:
             for name, disable_alpha in scenario_specs(
                 alpha_scenarios=args.alpha_scenarios,
                 lifecycle=args.lifecycle,
-                application=args.application, encoding=args.encoding,
+                application=args.application, encoding=args.encoding, policy=args.h264_client_policy,
             )
         ]
     aggregate: dict[str, Any] = {

@@ -94,6 +94,15 @@ FRAME_CLICKS = ((20, 30), (250, 200))
 # whose window the user closes, and how often the program is asked then: the first two are refused.
 # The second client is not allowed to close anything.
 FRAME_CLOSES = (("first", "client", 1), ("first", "client", 2), ("first", "server", 1), ("second", "late", 0), ("first", "late", 1))
+# where the windows of `windows` are on the screen, side by side also when `main` is larger:
+# `xwd` finds nothing where another window covers the one which it reads.
+WINDOW_PLACES = {"main": (100, 100), "second": (100, 800), "glass": (1000, 150)}
+# there `main` is behind the transparent column of `glass`, and nothing behind the other ones:
+GLASS_OVER_MAIN = (640, 150)
+# where the user opens the menu, in `main`, and which item is chosen:
+MENU_PLACE, MENU_CHOICE = (200, 150), 1
+# the user makes `main` larger and smaller:
+WINDOW_RESIZES = ((820, 620), (420, 360))
 THIN_LINES = 10
 # what a client accepts until it knows the size of the screens: an update of `large` has to be larger
 INITIAL_PACKET_LIMIT = 16 * 1024 * 1024
@@ -106,6 +115,10 @@ WINDOW_FRAME_RE = re.compile(rb"get_client_window_class\(.*'decorations': (?P<fr
 WINDOW_CREATED = b" make_new_window("
 # the decode thread installs its filter once it has loaded every codec:
 CODECS_LOADED = b" seccomp installed=True"
+# what the OpenGL backing of a window logs when it takes pixels, and when it has shown them:
+OPENGL_PAINT_RE = re.compile(rb"GLDrawingArea\((?P<wid>[0-9]+), [^\n]*?\)\.do_paint_rgb\(rgb")
+OPENGL_PRESENT_RE = re.compile(rb"GLDrawingArea\((?P<wid>[0-9]+), [^\n]*?\)\.do_present_fbo\(\) done")
+CAIRO_PAINT = b"cairo._do_paint_rgb"
 COMMIT_RE = re.compile(r"commit wid (?P<wid>[0-9]+) mapped=True, size=\((?P<width>[0-9]+), (?P<height>[0-9]+)\)")
 # flat areas of `game`, away from every edge, relative to its picture:
 GAME_POINTS = ((600, 100), (450, 200), (100, 450), (300, 400), (440, 400), (500, 420))
@@ -150,6 +163,11 @@ SCENARIOS = {
     )),
     "program-large": ProgramScenario("large", (
         *COMMON_CHECKS, "websocket_used", "large_update_received", "first_picture_exact",
+    )),
+    "program-windows": ProgramScenario("windows", (
+        *COMMON_CHECKS, "every_window_painted_with_opengl", "first_pictures_exact", "transparent_picture_exact",
+        "window_behind_shown", "each_update_exact", "menu_exact", "menu_item_chosen", "nothing_left_of_the_menu",
+        "each_size_exact", "other_windows_unchanged",
     )),
 }
 # on a computer without a GPU the program draws into ordinary memory, and everything else stays the same:
@@ -207,6 +225,43 @@ def game_picture(count: int) -> Image.Image:
     if count:
         paint(fixture.BOX_COLOURS[count % 2], *fixture.BOX)
     return image
+
+
+def rgba_picture(size: tuple[int, int], draw) -> Image.Image:
+    """A picture with alpha as Wayland and X11 hold it: the colours are multiplied by it."""
+    image = Image.new("RGBA", size, (0, 0, 0, 0))
+
+    def paint(colour, x: int, y: int, w: int, h: int) -> None:
+        *rgb, alpha = (*colour, 255)[:4]
+        image.paste((*(round(value * alpha / 255) for value in rgb), alpha), (x, y, x + w, y + h))
+    draw(paint)
+    return image
+
+
+def window_picture(name: str, count: int = 0, size: tuple[int, int] | None = None) -> Image.Image:
+    """The picture of this window of `windows` after this many updates."""
+    size = size or fixture.WINDOW_SIZES[name]
+    image = rgba_picture(size, lambda paint: fixture.paint_window(paint, name, count, *size))
+    return image if name == "glass" else image.convert("RGB")
+
+
+def menu_picture() -> Image.Image:
+    width, height = fixture.MENU_ITEM_SIZE
+    return rgba_picture((width, height * fixture.MENU_ITEMS), fixture.paint_menu).convert("RGB")
+
+
+def glass_on_screen() -> Image.Image:
+    """`main` behind the transparent column of `glass`, and the black desktop behind the other ones."""
+    glass = window_picture("glass")
+    image = glass.convert("RGB")
+    left, top = (there - here for there, here in zip(GLASS_OVER_MAIN, WINDOW_PLACES["main"]))
+    image.paste(window_picture("main").crop((left, top, left + fixture.GLASS_COLUMN, top + glass.height)), (0, 0))
+    return image
+
+
+def same_transparent_picture(expected: Image.Image, capture: Path) -> bool:
+    with Image.open(capture) as image:
+        return image.mode == "RGBA" and image.size == expected.size and image.tobytes() == expected.tobytes()
 
 
 def same_picture(expected: Image.Image, capture: Path) -> bool:
@@ -426,6 +481,36 @@ def evaluate(name: str, directory: Path, wid: int, *, gpu: bool = True) -> dict[
             "first_picture_exact": same_picture(gtk_picture("large", 0, 0), picture("0")),
         })
         evidence["update_bytes"] = sizes
+    elif scenario.program == "windows":
+        drawn = {int(match["wid"]) for match in CLIENT_DRAW_RE.finditer(client_log)}
+        painted, presented = ({int(match["wid"]) for match in pattern.finditer(client_log)}
+                              for pattern in (OPENGL_PAINT_RE, OPENGL_PRESENT_RE))
+        glass = window_picture("glass")
+        sizes = [event["size"] for event in events if event["event"] == "size"]
+        chosen = [event["item"] for event in events if event["event"] == "chosen"]
+
+        def same(step: str, expected: Image.Image) -> bool:
+            return same_picture(expected, picture(step))
+
+        def same_glass(step: str) -> bool:
+            return same_transparent_picture(glass, directory / f"{capture_name(step)}.rgba.png")
+        checks.update({
+            # the three windows and the menu:
+            "every_window_painted_with_opengl": len(drawn) == len(fixture.WINDOW_SIZES) + 1 and wid in drawn
+            and drawn == painted == presented and CAIRO_PAINT not in client_log,
+            "first_pictures_exact": all(same(f"{name}0", window_picture(name)) for name in ("main", "second")),
+            "transparent_picture_exact": same_glass("glass0"),
+            "window_behind_shown": same("glassscreen", glass_on_screen()),
+            "each_update_exact": all(same(f"{name}1", window_picture(name, 1)) for name in ("main", "second")),
+            "menu_exact": same("menu", menu_picture()) and same("menuscreen", menu_picture()),
+            "menu_item_chosen": chosen == [MENU_CHOICE],
+            "nothing_left_of_the_menu": same("mainscreen", window_picture("main", 1)),
+            "each_size_exact": all(list(size) in sizes and same(f"size{index}", window_picture("main", 1, size))
+                                   for index, size in enumerate(WINDOW_RESIZES)),
+            "other_windows_unchanged": same("second2", window_picture("second", 1)) and same_glass("glass2"),
+        })
+        evidence["windows"] = {"drawn": sorted(drawn), "painted": sorted(painted), "presented": sorted(presented)}
+        evidence["sizes"] = sizes
     elif scenario.program == "game-fullscreen":
         size = surface_size(server_log, wid)
         counts = [event["count"] for event in events if event["event"] == "count"]

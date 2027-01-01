@@ -373,6 +373,73 @@ class ProgramVerdictTest(unittest.TestCase):
         self.picture("0", programs.Image.new("RGB", picture.size, "white"))
         self.assertEqual(self.failed("program-large"), {"first_picture_exact"})
 
+    def test_windows(self) -> None:
+        backing = "2026-12-22 10:00:00,000 GLDrawingArea({0}, (64, 64)).{1}\n"
+
+        def log(wids=(3, 4, 5, 11), without: str = "", more: bytes = b"") -> None:
+            lines = [line for wid in wids for line in (
+                (DRAW % wid).decode(), backing.format(wid, "do_paint_rgb(rgb, BGRX, 9 bytes, x=0)"),
+                backing.format(wid, "do_present_fbo() done"))]
+            self.write("client.stdout", "".join(line for line in lines if not without or without not in line).encode() + more)
+
+        def events(*changed: dict) -> None:
+            self.events({"event": "ready", "mode": "windows"}, {"event": "count", "count": 1}, {"event": "menu"}, *(changed or (
+                {"event": "chosen", "item": programs.MENU_CHOICE},
+                *({"event": "size", "size": list(size)} for size in programs.WINDOW_RESIZES))), {"event": "exit"})
+        log()
+        events()
+        glass, menu = programs.window_picture("glass"), programs.menu_picture()
+        pictures = {
+            **{f"{name}{count}": programs.window_picture(name, count) for name in ("main", "second") for count in (0, 1)},
+            "glassscreen": programs.glass_on_screen(), "menu": menu, "menuscreen": menu,
+            "mainscreen": programs.window_picture("main", 1), "second2": programs.window_picture("second", 1),
+            **{f"size{index}": programs.window_picture("main", 1, size) for index, size in enumerate(programs.WINDOW_RESIZES)},
+        }
+        for step, image in pictures.items():
+            self.picture(step, image)
+
+        def transparent(step: str, image) -> None:
+            image.save(self.root / f"{programs.capture_name(step)}.rgba.png", format="PNG")
+        transparent("glass0", glass)
+        transparent("glass2", glass)
+        self.assertEqual(self.failed("program-windows"), set())
+        # the transparent column and the half transparent one hold the colours multiplied by their alpha:
+        self.assertEqual([glass.getpixel((x, 5)) for x in (5, 105)], [(0, 0, 0, 0), (128, 0, 0, 128)])
+
+        owners = {"main0": "first_pictures_exact", "second0": "first_pictures_exact", "main1": "each_update_exact",
+                  "second1": "each_update_exact", "glassscreen": "window_behind_shown", "menu": "menu_exact",
+                  "menuscreen": "menu_exact", "mainscreen": "nothing_left_of_the_menu", "second2": "other_windows_unchanged",
+                  "size0": "each_size_exact", "size1": "each_size_exact"}
+        self.assertEqual(set(owners), set(pictures))
+        for step, check in owners.items():
+            # one wrong value of one pixel is enough:
+            wrong = pictures[step].copy()
+            red, green, blue = wrong.getpixel((7, 7))
+            wrong.putpixel((7, 7), (red ^ 1, green, blue))
+            self.picture(step, wrong)
+            with self.subTest(step=step):
+                self.assertEqual(self.failed("program-windows"), {check})
+            self.picture(step, pictures[step])
+        for step, check in (("glass0", "transparent_picture_exact"), ("glass2", "other_windows_unchanged")):
+            opaque = glass.copy()
+            opaque.putalpha(255)
+            transparent(step, opaque)
+            with self.subTest(step=step):
+                self.assertEqual(self.failed("program-windows"), {check})
+            transparent(step, glass)
+        # a window without OpenGL, one which is never shown, one which Cairo paints, and a missing one:
+        for arguments in ({"without": "do_paint_rgb"}, {"without": "do_present_fbo"}, {"more": programs.CAIRO_PAINT},
+                          {"wids": (3, 4, 5)}, {"wids": (4, 5, 6, 7)}):
+            log(**arguments)
+            with self.subTest(arguments=arguments):
+                self.assertEqual(self.failed("program-windows"), {"every_window_painted_with_opengl"})
+        log()
+        sizes = [{"event": "size", "size": list(size)} for size in programs.WINDOW_RESIZES]
+        events({"event": "chosen", "item": 0}, *sizes)
+        self.assertEqual(self.failed("program-windows"), {"menu_item_chosen"})
+        events({"event": "chosen", "item": programs.MENU_CHOICE}, sizes[0])
+        self.assertEqual(self.failed("program-windows"), {"each_size_exact"})
+
     def test_invalid_events_are_not_evidence(self) -> None:
         for raw in (b"", b"{}\n", b'{"schema": 1, "seq": 0, "monotonic_ns": 1, "event": "ready"}'):
             self.write(programs.EVENTS_ARTIFACT, raw)
@@ -380,19 +447,18 @@ class ProgramVerdictTest(unittest.TestCase):
                 programs.evaluate("program-paste", self.root, WID)
 
     def test_the_scenarios_are_the_configured_ones(self) -> None:
-        self.assertEqual(
-            tuple(name for name, _alpha in live_run.scenario_specs(
-                alpha_scenarios="default", lifecycle="application-exit", application="programs", encoding="rgb",
-            )),
-            tuple(live_run.live_config.PROGRAM_SCENARIOS),
-        )
+        by_policy = {policy: tuple(name for name, _alpha in live_run.scenario_specs(
+            alpha_scenarios="default", lifecycle="application-exit", application="programs", encoding="rgb", policy=policy,
+        )) for policy in live_run.live_config.TRANSPORT_POLICIES["rgb"]}
+        self.assertEqual(by_policy["strict-opengl"], ("program-windows", ))
+        self.assertEqual((*by_policy["strict"], *by_policy["strict-opengl"]), tuple(live_run.live_config.PROGRAM_SCENARIOS))
         for name, scenario in programs.SCENARIOS.items():
             command, patterns, pid_file = live_run.application_contract("programs", name)
             self.assertTrue(command.endswith(f"/program_fixture.py {scenario.program}"))
             self.assertEqual((patterns, pid_file), ((fixture.TITLE.lower(), ), fixture.PID_ARTIFACT.name))
         for artifact in (fixture.PID_ARTIFACT.name, programs.EVENTS_ARTIFACT):
             self.assertTrue(any(pattern.fullmatch(artifact) for pattern in live_run.SERVER_ARTIFACT_PATTERNS))
-        for step in ("0", "final", "lines", "server"):
+        for step in ("0", "final", "lines", "server", "main0", "menuscreen", "size1"):
             self.assertTrue(any(pattern.fullmatch(f"{programs.capture_name(step)}.xwd")
                                 for pattern in live_run.CLIENT_ARTIFACT_PATTERNS))
         # two clients would write the same files, and the second one would lose the update:

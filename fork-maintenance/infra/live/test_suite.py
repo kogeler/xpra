@@ -68,13 +68,13 @@ class LiveSuiteTest(unittest.TestCase):
             )),
         ):
             result = suite.check("suite-control")
-            self.assertEqual(peer_logs.call_count, 20)
+            self.assertEqual(peer_logs.call_count, 22)
             return result
 
     def test_every_profile_has_exactly_two_directions(self):
         members = suite.members("suite-control")
-        self.assertEqual(len(members), 20)
-        self.assertEqual(len({run for run, _profile in members}), 20)
+        self.assertEqual(len(members), 22)
+        self.assertEqual(len({run for run, _profile in members}), 22)
         self.assertEqual([members[index][1][0] for index in (0, 2)], ["clipboard", "subsurface"])
         # the pairs stay together, the ordinary direction first:
         gates = [suite.gate(run, profile) for run, profile in members]
@@ -156,7 +156,7 @@ class LiveSuiteTest(unittest.TestCase):
     def test_unexplained_diagnostics_of_any_member_cannot_accept_suite(self):
         with self.assertRaisesRegex(suite.job.JobError, "unexplained diagnostics") as caught:
             self.check(self.records(), diagnostics=("default/server.stderr:7: Error: lost",))
-        self.assertEqual(str(caught.exception).count("default/server.stderr:7: Error: lost"), 20)
+        self.assertEqual(str(caught.exception).count("default/server.stderr:7: Error: lost"), 22)
 
     def test_mixed_candidate_context_hardware_and_application_payload_fail(self):
         for field in (
@@ -191,9 +191,9 @@ class LiveSuiteTest(unittest.TestCase):
             ):
                 args = Namespace(run="fresh-suite", network_profile=suite.DEFAULT_NETWORK_PROFILE, render_node=None, zed_directory=None, reserved=(), jobs=1, from_gate=None)
                 self.assertEqual(suite.run_all(args), 0)
-                self.assertEqual(validate.call_count, 20)
-                self.assertEqual(audit.call_count, 20)
-            self.assertEqual(len(commands), 60)
+                self.assertEqual(validate.call_count, 22)
+                self.assertEqual(audit.call_count, 22)
+            self.assertEqual(len(commands), 66)
             for start, wait, remove in zip(commands[::3], commands[1::3], commands[2::3], strict=True):
                 self.assertIn("STACK=develop", start)
                 self.assertIn("CASE=", start)
@@ -310,13 +310,13 @@ class LiveSuiteTest(unittest.TestCase):
             started = [call.args[0] for call in run.call_args_list[::3]]
             self.assertEqual([f"RUN={name}" for name, _profile in members[15:]],
                              [next(value for value in argv if value.startswith("RUN=")) for argv in started])
-            self.assertEqual(validate.call_count, 5)
+            self.assertEqual(validate.call_count, 7)
             check.assert_not_called()
             # it still visits every remaining profile, and then it does not succeed:
             validate.reset_mock()
             audit.return_value = ["default/client.stdout:1: Error: lost"]
             self.assertEqual(suite.run_all(args), 1)
-            self.assertEqual(validate.call_count, 5)
+            self.assertEqual(validate.call_count, 7)
             args.from_gate = "live-unknown"
             with self.assertRaisesRegex(suite.job.JobError, "unknown live suite gate"):
                 suite.run_all(args)
@@ -333,7 +333,8 @@ class LiveSuiteTest(unittest.TestCase):
                             for start in starts}
 
         names = ("rgb", "h264", "xpra-detach", "xpra-transport-loss", "xpra-hardware", "xpra-opengl-hardware",
-                 "wayland-keyboard", "x11-clipboard", "wayland-subsurface", "wayland-programs")
+                 "wayland-keyboard", "x11-clipboard", "wayland-subsurface", "wayland-programs",
+                 "wayland-programs-opengl")
         ordinary, profiles = targets("live-", *names)
         self.assertNotIn("STANDALONE_SERVER_RUN", ordinary)
         self.assertEqual(profiles, set(suite.LIVE_PROFILE_REQUIRED_GATES))
@@ -343,19 +344,19 @@ class LiveSuiteTest(unittest.TestCase):
 
     def test_the_gates_without_a_gpu(self):
         gates = set(suite.WITHOUT_GPU_GATES)
-        # everything but H.264, which is encoded and decoded on the GPU:
+        # everything but H.264, which is encoded and decoded on the GPU, and the client which paints there:
         self.assertEqual(gates, {
             "live-rgb", "live-xpra-detach", "live-xpra-transport-loss", "live-wayland-keyboard", "live-x11-clipboard",
             "live-wayland-subsurface", "live-wayland-programs",
             "live-debian-server-rgb", "live-debian-server-xpra-detach", "live-debian-server-xpra-transport-loss",
             "live-debian-server-wayland-keyboard", "live-debian-server-x11-clipboard",
             "live-debian-server-wayland-subsurface", "live-debian-server-wayland-programs"})
-        self.assertEqual({profile[2] for gate, profile in (
+        self.assertEqual({profile[2:4] for gate, profile in (
             *((gate, profile) for profile, gate in suite.LIVE_PROFILE_REQUIRED_GATES.items()), *suite.EXCHANGED_GATES.items(),
-        ) if gate not in gates}, {"h264"})
+        ) if gate not in gates}, {("h264", "adaptive-alpha"), ("rgb", "strict-opengl")})
         self.assertEqual([run for run, _profile in suite.without_gpu_members("one", "live-rgb")], ["one-live-rgb"])
         self.assertEqual([suite.exchanged(run) for run, _profile in suite.without_gpu_members("all")], [False, True] * 7)
-        for gate in ("live-h264", "live-debian-server-h264", "live-debian-server", "other"):
+        for gate in ("live-h264", "live-debian-server-h264", "live-wayland-programs-opengl", "live-debian-server", "other"):
             with self.subTest(gate=gate), self.assertRaisesRegex(suite.job.JobError, "does not run without a GPU"):
                 suite.without_gpu_members("one", gate)
 

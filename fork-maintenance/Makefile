@@ -94,7 +94,8 @@ CHECKS := check-static check-contrib check-tools check-standalone check-live che
 
 # every live test has a second direction, with the server on Debian 13:
 LIVE_TARGETS := live-rgb live-h264 live-xpra-detach live-xpra-transport-loss live-xpra-hardware \
-	live-xpra-opengl-hardware live-wayland-keyboard live-x11-clipboard live-wayland-subsurface live-wayland-programs
+	live-xpra-opengl-hardware live-wayland-keyboard live-x11-clipboard live-wayland-subsurface live-wayland-programs \
+	live-wayland-programs-opengl
 LIVE_EXCHANGED_TARGETS := $(patsubst live-%,live-debian-server-%,$(LIVE_TARGETS))
 
 .PHONY: help check $(CHECKS) typecheck contributor-tests clean artifact-boundary doctor \
@@ -226,6 +227,8 @@ help:
 		'make -C fork-maintenance live-x11-clipboard STACK=develop RUN=unique-name' \
 		'make -C fork-maintenance live-wayland-subsurface STACK=develop RUN=unique-name' \
 		'make -C fork-maintenance live-wayland-programs STACK=develop RUN=unique-name' \
+		'make -C fork-maintenance live-wayland-programs-opengl STACK=develop RUN=unique-name' \
+		'    Several windows, a menu and transparency with the client painting on the GPU' \
 		'make -C fork-maintenance live-debian-server-wayland-programs STACK=develop RUN=unique-name' \
 		'    live-X has the server on Ubuntu 26.04 and the client on Debian 13, live-debian-server-X the other way round' \
 		'make -C fork-maintenance live-wait RUN=unique-name' \
@@ -645,6 +648,11 @@ live-wayland-programs:
 	@$(MAKE) --no-print-directory live-start \
 		APPLICATION=programs LIFECYCLE=application-exit ENCODING=rgb \
 		H264_CLIENT_POLICY=strict ALPHA_SCENARIOS=default
+
+live-wayland-programs-opengl:
+	@$(MAKE) --no-print-directory live-start \
+		APPLICATION=programs LIFECYCLE=application-exit ENCODING=rgb \
+		H264_CLIENT_POLICY=strict-opengl ALPHA_SCENARIOS=default
 
 standalone-build-check:
 	@[[ "$${XPRA_FORK_BUILD}" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$$ ]] || { \

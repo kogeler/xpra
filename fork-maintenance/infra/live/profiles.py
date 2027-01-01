@@ -9,11 +9,11 @@ from pathlib import Path
 
 from live_config import CLIPBOARD_POLICIES as CONFIGURED_CLIPBOARD_POLICIES
 from live_config import (
-    PROGRAM_SCENARIOS,
     LiveConfigError,
     load_network_profiles,
     network_profile,
     network_profile_names,
+    program_scenarios,
 )
 
 CLIPBOARD_POLICIES = CONFIGURED_CLIPBOARD_POLICIES
@@ -36,6 +36,10 @@ ENCODINGS = ("rgb", "h264")
 H264_ACCEPTANCE_POLICIES = ("strict", "adaptive-alpha")
 H264_FALLBACK_POLICIES = ("fallback-auto", "fallback-h264")
 H264_CLIENT_POLICIES = H264_ACCEPTANCE_POLICIES + H264_FALLBACK_POLICIES
+# the exact `rgb` pixels, painted by the client with OpenGL on the GPU:
+RGB_OPENGL_POLICY = "strict-opengl"
+ACCEPTANCE_POLICIES = (*H264_ACCEPTANCE_POLICIES, RGB_OPENGL_POLICY)
+CLIENT_POLICIES = (*H264_CLIENT_POLICIES, RGB_OPENGL_POLICY)
 ALPHA_SCENARIOS = ("default", "disabled", "both")
 SSH_LIFECYCLE_ITERATIONS = 4
 SHUTDOWN_ORDERS = ("together", "bus-first", "server-first")
@@ -61,6 +65,7 @@ STACK_LIVE_ACCEPTANCE_PROFILES = frozenset(
         ("clipboard", "application-exit", "rgb", "strict", "default"),
         ("subsurface", "application-exit", "rgb", "strict", "default"),
         ("programs", "application-exit", "rgb", "strict", "default"),
+        ("programs", "application-exit", "rgb", RGB_OPENGL_POLICY, "default"),
     }
 )
 LIVE_ACCEPTANCE_PROFILES = STACK_LIVE_ACCEPTANCE_PROFILES
@@ -117,7 +122,19 @@ LIVE_PROFILE_REQUIRED_GATES = {
         "strict",
         "default",
     ): "live-wayland-programs",
+    (
+        "programs",
+        "application-exit",
+        "rgb",
+        RGB_OPENGL_POLICY,
+        "default",
+    ): "live-wayland-programs-opengl",
 }
+
+
+def gpu_client(encoding: str, policy: str) -> bool:
+    """Whether the client paints on the GPU, so that it needs the render node and a desktop which uses it."""
+    return encoding == "h264" or policy == RGB_OPENGL_POLICY
 
 
 def exchanged_gate(gate: str) -> str:
@@ -127,9 +144,9 @@ def exchanged_gate(gate: str) -> str:
 
 # Every test has both directions, so a new profile gets the second one by itself.
 EXCHANGED_GATES = {exchanged_gate(gate): profile for profile, gate in LIVE_PROFILE_REQUIRED_GATES.items()}
-# Everything which can run on a computer without a GPU: that needs only H.264.
+# Everything which can run on a computer without a GPU: whatever does not need one for its client.
 WITHOUT_GPU_GATES = {
-    direction: profile for profile, gate in sorted(LIVE_PROFILE_REQUIRED_GATES.items()) if profile[2] != "h264"
+    direction: profile for profile, gate in sorted(LIVE_PROFILE_REQUIRED_GATES.items()) if not gpu_client(*profile[2:4])
     for direction in (gate, exchanged_gate(gate))
 }
 DEFAULT_NETWORK_PROFILE = load_network_profiles()[0]
@@ -156,8 +173,8 @@ def validate_profile(
         raise ProfileError(f"unsupported live lifecycle: {lifecycle}")
     if encoding not in ENCODINGS:
         raise ProfileError(f"unsupported live encoding: {encoding}")
-    if h264_client_policy not in H264_CLIENT_POLICIES:
-        raise ProfileError(f"unsupported H.264 client policy: {h264_client_policy}")
+    if h264_client_policy not in CLIENT_POLICIES:
+        raise ProfileError(f"unsupported client policy: {h264_client_policy}")
     if alpha_scenarios not in ALPHA_SCENARIOS:
         raise ProfileError(f"unsupported alpha scenarios: {alpha_scenarios}")
     try:
@@ -239,6 +256,7 @@ def selection_admission(
 
 def scenario_specs(
     *, alpha_scenarios: str, lifecycle: str, application: str | None = None, encoding: str | None = None,
+    policy: str = "strict",
 ) -> tuple[tuple[str, bool], ...]:
     """Return stable scenario names and their alpha override."""
     if lifecycle != "application-exit":
@@ -257,7 +275,7 @@ def scenario_specs(
             scenarios += ((SHUTDOWN_ABORT_CONTROL, False),)
         return scenarios
     if application == "programs":
-        return tuple((name, False) for name in PROGRAM_SCENARIOS)
+        return tuple((name, False) for name in program_scenarios(policy))
     scenarios = {
         "default": (("default-alpha", False),),
         "disabled": (("alpha-disabled", True),),
@@ -273,7 +291,7 @@ def main() -> int:
     parser.add_argument("application", choices=APPLICATIONS)
     parser.add_argument("lifecycle", choices=LIFECYCLES)
     parser.add_argument("encoding", choices=ENCODINGS)
-    parser.add_argument("h264_client_policy", choices=H264_ACCEPTANCE_POLICIES)
+    parser.add_argument("h264_client_policy", choices=ACCEPTANCE_POLICIES)
     parser.add_argument("alpha_scenarios", choices=ALPHA_SCENARIOS)
     parser.add_argument(
         "network_profile",
