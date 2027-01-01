@@ -70,6 +70,7 @@ PROGRAM_SCENARIOS = {
     "program-video": "video",
     "program-odd-h264": "video",
     "program-odd-vp9": "video-vp9",
+    "program-odd-webp": "video-webp",
     "program-paste": "rgb",
     "program-layouts": "shared",
     "program-frames": "shared",
