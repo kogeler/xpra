@@ -202,6 +202,41 @@ class ProgramVerdictTest(unittest.TestCase):
         self.write("client.stdout", b"process_draw: 9 <class 'bytes'> for window   3, using   webp encoding\n")
         self.assertEqual(self.failed("program-video"), {"video_used"})
 
+    def test_odd(self) -> None:
+        def log(*frames: int, encoding: str = "h264") -> None:
+            """ so many video frames in each phase, and a picture in between """
+            text, ends = b"", []
+            for count in frames:
+                text += b"process_draw: 9 <class 'bytes'> for window   3, using   webp encoding\n"
+                text += f"process_draw: 9 <class 'bytes'> for window   3, using {encoding:>6} encoding\n".encode() * count
+                ends.append(len(text))
+            self.write("client.stdout", text)
+            self.write(programs.PHASES_ARTIFACT, json.dumps(ends))
+
+        self.events({"event": "ready", "mode": "odd"}, {"event": "step", "frame": 1}, {"event": "exit"})
+        still, step = (programs.gtk_picture("odd", frame, 0) for frame in (0, 1))
+        for name, encoding, frames, wrong in (("program-odd-h264", "h264", (0, 0, 1), (0, 1, 1)),
+                                              ("program-odd-vp9", "vp9", (0, 1, 1), (0, 0, 1))):
+            with self.subTest(name=name):
+                for phase, image in zip(programs.ODD_PHASES, (still, still, step)):
+                    self.picture(phase, image)
+                log(*frames, encoding=encoding)
+                self.assertEqual(self.failed(name), set())
+                # not where the scenario needs it, or followed by another one, or none at all:
+                for other in (wrong, tuple(2 * count for count in frames), (0, 0, 0)):
+                    log(*other, encoding=encoding)
+                    self.assertEqual(self.failed(name), {"one_first_video_frame"})
+                log(*frames, encoding=encoding)
+                # the old edges, and a picture which was stretched by one pixel:
+                self.picture("step", still)
+                self.assertEqual(self.failed(name), {"step_edges_shown"})
+                self.picture("step", step)
+                self.picture("stream", still.crop((0, 0, 640, 480)).resize(still.size))
+                self.assertEqual(self.failed(name), {"stream_edges_shown"})
+                # a lossy one is still right:
+                self.picture("stream", still.point(lambda value: max(0, value - 3)))
+                self.assertEqual(self.failed(name), set())
+
     def test_attach(self) -> None:
         def captured(changes: int, *checksums: str) -> None:
             # each picture is captured more than once:

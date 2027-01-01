@@ -26,9 +26,12 @@ TITLE = "Xpra Live Program"
 PID_ARTIFACT = Path("/artifacts/program.pid")
 EVENTS_ARTIFACT = Path("/artifacts/program.jsonl")
 PROGRAMS = ("animation", "states", "movie", "large", "player", "editor", "typing", "game", "game-fullscreen", "frames", "windows",
-            "burst")
+            "burst", "odd")
 SIZE = (320, 240)
 GAME_SIZE = (640, 480)
+# most video encoders leave out the last column and row of such a window, `odd` changes them with every picture:
+ODD_SIZE = (641, 481)
+EDGE_COLOURS = ((0, 0, 255), (255, 0, 0))
 # a maximized window on a 4K screen:
 LARGE_SIZE = (3790, 2084)
 # a fullscreen one, whose pictures all have the same size:
@@ -102,6 +105,12 @@ def noise(paint, seed: int, width: int, height: int) -> None:
     for _ in range(200):
         colour = tuple(generator.randrange(256) for _ in range(3))
         paint(colour, generator.randrange(width - 24), generator.randrange(height - 18), 24, 18)
+
+
+def paint_edges(paint, frame: int) -> None:
+    width, height = ODD_SIZE
+    for area in ((width - 1, 0, 1, height), (0, height - 1, width, 1)):
+        paint(EDGE_COLOURS[frame % 2], *area)
 
 
 def paint_window(paint, name: str, count: int, width: int, height: int) -> None:
@@ -186,9 +195,10 @@ def gtk_program(mode: str, events: Events) -> int:
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gdk, GLib, Gtk
 
-    width, height = {"animation": SIZE, "states": SIZE, "large": LARGE_SIZE, "burst": BURST_SIZE}.get(mode, GAME_SIZE)
+    width, height = {"animation": SIZE, "states": SIZE, "large": LARGE_SIZE, "burst": BURST_SIZE,
+                     "odd": ODD_SIZE}.get(mode, GAME_SIZE)
     video_height = VIDEO_HEIGHT if mode == "player" else height
-    state = {"frame": 0, "playing": mode not in ("large", "player", "burst"), "lines": 0}
+    state = {"frame": 0, "playing": mode not in ("large", "player", "burst", "odd"), "lines": 0}
     window = Gtk.Window(title=TITLE)
     window.set_decorated(False)
     window.set_default_size(width, height)
@@ -204,6 +214,8 @@ def gtk_program(mode: str, events: Events) -> int:
         noise(paint, state["frame"], width, video_height)
         for i in range(state["lines"]):
             paint((0, 0, 0), LINE_X + LINE_STEP * i, LINE_Y, 1, LINE_HEIGHT)
+        if mode == "odd":
+            paint_edges(paint, state["frame"])
 
     def tick(*_args) -> bool:
         if state["playing"]:
@@ -264,6 +276,10 @@ def gtk_program(mode: str, events: Events) -> int:
             change_state(name)
         elif name == "p":
             toggle()
+        elif name == "s":
+            state["frame"] += 1
+            area.queue_draw()
+            events.record("step", frame=state["frame"])
         elif name == "l":
             area.queue_draw_area(LINE_X + LINE_STEP * state["lines"], LINE_Y, 1, LINE_HEIGHT)
             state["lines"] += 1

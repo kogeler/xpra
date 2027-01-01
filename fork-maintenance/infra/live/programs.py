@@ -26,6 +26,7 @@ STATES_ARTIFACT = "program-states.json"
 TYPED_ARTIFACT = "program-typed.json"
 FRAMES_ARTIFACT = "program-frames.json"
 STALLS_ARTIFACT = "program-stalls.json"
+PHASES_ARTIFACT = "program-phases.json"
 # the logs of the second client of `typing` and `frames`:
 SECOND_CLIENT = "client.second"
 MAX_EVENTS_BYTES = 256 * 1024
@@ -105,6 +106,12 @@ MENU_PLACE, MENU_CHOICE = (200, 150), 1
 # the user makes `main` larger and smaller:
 WINDOW_RESIZES = ((820, 620), (420, 360))
 THIN_LINES = 10
+# the client shows the still picture of `odd`, then the encoding is changed to video, then the program draws again:
+ODD_PHASES = ("still", "stream", "step")
+# the one which has the first video frame of the window: VP9 is used for a still picture too, H.264 is not
+FIRST_VIDEO_PHASE = {"program-odd-h264": "step", "program-odd-vp9": "stream"}
+# a whole frame of VP9 is lossy, also at the edges:
+EDGE_TOLERANCE = 32
 # for how many seconds the client is stopped while `burst` draws, each time:
 # the last one is longer than the server waits before it gives up an update which is late.
 STALLS = {"program-stalled": (4, 12), "program-mmap": (*(4, ) * 10, 12)}
@@ -120,6 +127,7 @@ WEBSOCKET_ATTACHED = b"Attached to websocket server at ws://"
 GAME_UPDATES = 2
 CLIENT_DRAW_RE = re.compile(rb"process_draw: +(?P<bytes>[0-9]+) .* for window +(?P<wid>[0-9]+), ")
 VIDEO_DRAW = b"using   h264 encoding"
+VIDEO_DRAW_RE = re.compile(rb"process_draw: [^\n]* for window +(?P<wid>[0-9]+), [^\n]*using +(?:h264|vp9) encoding")
 # an update in the shared memory, and the acknowledgement which the client sends when it has painted it:
 MMAP_DRAW_RE = re.compile(rb"process_draw: [^\n]* for window +(?P<wid>[0-9]+), sequence +(?P<sequence>[0-9]+), [^\n]* using +mmap encoding"
                           rb"[^\n]*'chunks': \((?P<chunks>(?:\([0-9]+, [0-9]+\)(?:, |,)?)+)\)")
@@ -165,6 +173,9 @@ SCENARIOS = {
     "program-video": ProgramScenario("player", (
         *COMMON_CHECKS, "video_used", "each_thin_line_shown",
     )),
+    **{name: ProgramScenario("odd", (
+        *COMMON_CHECKS, "one_first_video_frame", *(f"{phase}_edges_shown" for phase in ODD_PHASES),
+    )) for name in FIRST_VIDEO_PHASE},
     "program-paste": ProgramScenario("editor", (
         *COMMON_CHECKS, "large_text_pasted_whole",
     )),
@@ -233,8 +244,9 @@ def parse_events(raw: bytes) -> list[dict[str, Any]]:
 
 
 def gtk_picture(program: str, frame: int, lines: int) -> Image.Image:
-    """The picture which `animation`, `movie`, `large`, `burst` or `player` draws for this frame."""
-    size = {"animation": fixture.SIZE, "large": fixture.LARGE_SIZE, "burst": fixture.BURST_SIZE}.get(program, fixture.GAME_SIZE)
+    """The picture which `animation`, `movie`, `large`, `burst`, `odd` or `player` draws for this frame."""
+    size = {"animation": fixture.SIZE, "large": fixture.LARGE_SIZE, "burst": fixture.BURST_SIZE,
+            "odd": fixture.ODD_SIZE}.get(program, fixture.GAME_SIZE)
     image = Image.new("RGB", size, (255, 255, 255))
 
     def paint(colour, x: int, y: int, w: int, h: int) -> None:
@@ -242,6 +254,8 @@ def gtk_picture(program: str, frame: int, lines: int) -> Image.Image:
     fixture.noise(paint, frame, size[0], fixture.VIDEO_HEIGHT if program == "player" else size[1])
     for i in range(lines):
         paint((0, 0, 0), fixture.LINE_X + fixture.LINE_STEP * i, fixture.LINE_Y, 1, fixture.LINE_HEIGHT)
+    if program == "odd":
+        fixture.paint_edges(paint, frame)
     return image
 
 
@@ -305,6 +319,16 @@ def same_lower_part(expected: Image.Image, capture: Path) -> bool:
         observed = image.convert("RGB")
     area = (0, fixture.VIDEO_HEIGHT, *expected.size)
     return observed.size == expected.size and observed.crop(area).tobytes() == expected.crop(area).tobytes()
+
+
+def same_edges(expected: Image.Image, capture: Path) -> bool:
+    """Compare the last column and the last row, the rest can be video."""
+    with Image.open(capture) as image:
+        observed = image.convert("RGB")
+    width, height = expected.size
+    return observed.size == expected.size and all(
+        upper <= EDGE_TOLERANCE for area in ((width - 1, 0, width, height), (0, height - 1, width, height))
+        for _, upper in ImageChops.difference(observed.crop(area), expected.crop(area)).getextrema())
 
 
 def same_scaled_picture(expected: Image.Image, capture: Path) -> bool:
@@ -523,6 +547,19 @@ def evaluate(name: str, directory: Path, wid: int, *, gpu: bool = True) -> dict[
             and same_picture(gtk_picture("movie", paused[0]["frame"], 0), picture("final")),
         })
         evidence["pictures"] = {"drawn": frames, "shown": changes}
+    elif scenario.program == "odd":
+        ends = json.loads((directory / PHASES_ARTIFACT).read_text(encoding="utf-8"))
+        if not isinstance(ends, list) or len(ends) != len(ODD_PHASES) or ends != sorted(ends) or ends[-1] > len(client_log):
+            raise ValueError("program phases are incomplete")
+        frames = {phase: sum(int(match["wid"]) == wid for match in VIDEO_DRAW_RE.finditer(client_log[start:end]))
+                  for phase, start, end in zip(ODD_PHASES, (0, *ends), ends)}
+        first = next((phase for phase, count in frames.items() if count), "")
+        checks.update({
+            # a second frame would repair what the first one has left out:
+            "one_first_video_frame": first == FIRST_VIDEO_PHASE[name] and frames[first] == 1,
+            **{f"{phase}_edges_shown": same_edges(gtk_picture("odd", int(phase == "step"), 0), picture(phase)) for phase in ODD_PHASES},
+        })
+        evidence["video_frames"] = frames
     elif scenario.program == "large":
         sizes = [int(match["bytes"]) for match in CLIENT_DRAW_RE.finditer(client_log) if int(match["wid"]) == wid]
         checks.update({

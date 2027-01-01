@@ -62,6 +62,12 @@ server:
       - "--video-encoders=x264"
       - "--csc-modules=libyuv"
       - "--encodings=h264,webp,rgb"
+    # an encoder which accepts odd sizes:
+    video-vp9:
+      - "--video=yes"
+      - "--video-encoders=vpx"
+      - "--csc-modules=libyuv"
+      - "--encodings=vp9,webp,rgb"
     # the strict rgb transport for more than one client:
     shared:
       - "--sharing=yes"
@@ -159,6 +165,12 @@ client:
       - "--video-decoders=openh264"
       - "--csc-modules=libyuv"
       - "--encodings=h264,webp,rgb"
+    video-vp9:
+      - "--opengl=no"
+      - "--video=yes"
+      - "--video-decoders=vpx"
+      - "--csc-modules=libyuv"
+      - "--encodings=vp9,webp,rgb"
     shared:
       - "--sharing=yes"
       # The default: the client draws the title bars itself. It leaves them to the window manager when the size of the

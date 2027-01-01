@@ -68,6 +68,8 @@ PROGRAM_SCENARIOS = {
     "program-gpu": "pictures",
     "program-attach": "attach",
     "program-video": "video",
+    "program-odd-h264": "video",
+    "program-odd-vp9": "video-vp9",
     "program-paste": "rgb",
     "program-layouts": "shared",
     "program-frames": "shared",
