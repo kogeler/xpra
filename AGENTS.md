@@ -324,7 +324,13 @@ The currently retained active cases, in stack order, are:
 - `video-first-frame-edges`;
 - `partial-write-copies`;
 - `libva-mesa-quality-level`;
-- `client-packet-size-limit`.
+- `client-packet-size-limit`;
+- `opengl-window-transparency`;
+- `window-source-early-changes`;
+- `mmap-full-area`;
+- `mmap-update-without-room`;
+- `mmap-full-refresh`;
+- `mmap-read-order`.
 
 The quarantine duty case is currently active with one upstream module
 (`unit.server.subsystem.clipboard_test`, see its README), and
