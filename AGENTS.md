@@ -149,10 +149,23 @@ spelling do not gate local case work or this refresh.
   case code.
 - **STRICT: work in `develop` in the main checkout.** The agent creates a branch or
   a Git worktree only when the operator explicitly asks for one. An occupied
-  checkout, a long test or a large change is no such request: then ask. A clone is
+  checkout, a long test or a large change is no such request: then ask. The only
+  exception is the temporary worktree of a reviewer, see below. A clone is
   never used. The commits of a branch follow the model of `develop`, tests of
   several checkouts may run at the same time, and the operator orders the merge:
   [branches and worktrees](fork-maintenance/docs/runbooks/worktrees.md) has the rules.
+
+**STRICT: how cases are reviewed.** The order of the work; the
+[runbook](fork-maintenance/docs/runbooks/case-review.md#review-a-case) has the steps.
+
+- The cases, their order and the results are in one temporary file in `local/`.
+- Stage 1, the judgement, runs in parallel, in batches of at most three cases: one new
+  subagent with a clean context on Fable 5.2 with extra high effort for each case.
+- A subagent only reads the main checkout. When it has to change something for a
+  diagnostic run, it does so in an own temporary worktree, and removes that after it has
+  delivered its report.
+- The reports are then discussed, and stage 2 is carried out, strictly one case after
+  the other in the main thread.
 
 **STRICT: settle every unmerged branch first.** Before a rebase onto upstream, and before
 the validation of a release, list all branches and worktrees which are not in `develop`.

@@ -102,7 +102,7 @@ LIVE_EXCHANGED_TARGETS := $(patsubst live-%,live-debian-server-%,$(LIVE_TARGETS)
 	dev-venv dev-venv-check dev-venv-upgrade list repo-status repo-sync master-update develop-rebase objects-backfill \
 	patch-start-check isolated-start-check develop-check land-check ci-layout-check ci-prepare ci-master-sync ci-upstream-tests ci-standalone-test ci-standalone-throttled ci-standalone-build ci-live-test ci-standalone-assemble \
 	ci-standalone-release ci-downloads-finish ci-downloads-clean \
-	case-list case-new case-show case-commit case-check case-promotable case-drop develop-squash stack-check \
+	case-list case-new case-show case-commit case-check case-promotable case-drop case-review-result develop-squash stack-check \
 	case-name-check stack-name-check selector-check optional-selector-check \
 	cycle-name-check cycle-clean-plan cycle-clean \
 	artifacts-clean-plan artifacts-clean artifacts-check artifact-tests \
@@ -148,6 +148,8 @@ help:
 		'    Every case with its Fork-Case commit; show one; print only its SHA' \
 		'make -C fork-maintenance case-new CASE=short-behavior-name' \
 		'    Create a case directory (schema-3 manifest template, README skeleton)' \
+		'make -C fork-maintenance case-review-result CASE=name LIST=file TEXT=file' \
+		'    Put the result of a review into the block of its case; several agents may write at once' \
 		'make -C fork-maintenance develop-squash' \
 		'    Fold pending fixup!/amend!/squash! commits into their case commits' \
 		'make -C fork-maintenance case-drop CASE=name' \
@@ -269,6 +271,7 @@ check-contrib: contributor-tests
 check-tools:
 	@$(PYTHON) tools/test_typecheck.py
 	@$(PYTHON) tools/test_retry.py
+	@$(PYTHON) tools/test_case_review.py
 	@$(PYTHON) tools/test_downloads.py
 	@$(PYTHON) tools/test_artifacts.py
 	@$(PYTHON) tools/test_knowledge.py
@@ -464,6 +467,10 @@ case-list:
 
 case-new case-show case-commit case-check case-promotable case-drop: case-name-check
 	@$(CONTRIB) $@ "$${XPRA_FORK_CASE}"
+
+case-review-result: case-name-check
+	@test -n "$(LIST)" -a -n "$(TEXT)" || { printf 'LIST and TEXT are required\n' >&2; exit 2; }
+	@$(PYTHON) tools/case_review.py "$(LIST)" "$${XPRA_FORK_CASE}" "$(TEXT)"
 
 develop-squash:
 	@$(CONTRIB) develop-squash

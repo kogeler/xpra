@@ -7,8 +7,10 @@ at the same time. The other documents only link here.
 
 - **Work in `develop` in the main checkout.** Create a branch or a worktree only when the
   operator explicitly asks for it. Nothing else is a reason: not a taken checkout, a
-  long test or a large change. Ask the operator then.
-- One checkout has one agent. A worktree which the operator has asked for is in
+  long test or a large change. Ask the operator then. The one standing permission is the
+  temporary worktree of a reviewer ([rule](case-review.md#a-worktree-for-changes)).
+- One checkout has one agent; only reviewers who read may share the main checkout. A
+  worktree which the operator has asked for is in
   `/home/agents/git/worktrees/<name>`.
 - Never clone the repository to work or to test in the clone. A worktree shares
   the refs and the objects, a clone does not, and its results belong to nobody.
@@ -56,7 +58,8 @@ release, and the whole acceptance has to be repeated.
 
 ## Start
 
-Only on an explicit request of the operator:
+Only on an explicit request of the operator, or as a
+[reviewer](case-review.md#a-worktree-for-changes):
 
 ```bash
 git worktree add -b <branch> /home/agents/git/worktrees/<name> develop
