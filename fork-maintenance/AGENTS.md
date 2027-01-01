@@ -76,6 +76,7 @@ binds every change of a case, also a small one made during testing.
 - `artifacts.toml` and `tools/artifacts.py`: permanent artifact storage classes,
   digest-confirmed mid-session housekeeping and session close;
 - `tools/knowledge.py`: distilled session records and their generated registry;
+- `tools/case_review.py`: writes the results of parallel case reviews into one list;
 - `docs/runbooks/`: operator workflows;
 - `CONTRACT.md`: machine and process invariants.
 
@@ -146,7 +147,8 @@ case commits; control-plane results remain uncommitted unless the operator
 requests a control commit.
 
 Work in `develop` in the main checkout. A branch or a worktree is created only when the
-operator explicitly asks for it. Every case operation, check and rewrite acts on the
+operator explicitly asks for it, except for the temporary worktree of a
+[case review](docs/runbooks/case-review.md#a-worktree-for-changes). Every case operation, check and rewrite acts on the
 current branch.
 [Branches and worktrees](docs/runbooks/worktrees.md) has the rules, among them
 those for tests which run at the same time and for the way into `develop`.

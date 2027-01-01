@@ -62,7 +62,8 @@ acceptance use the embedded source commit without a network query and without
 requiring fork/canonical master equality or a new rebase.
 
 Work happens on `develop` in the main checkout. An own branch or a linked Git worktree
-exists only on an explicit request of the operator ([rules](docs/runbooks/worktrees.md)); a
+exists only on an explicit request of the operator ([rules](docs/runbooks/worktrees.md)), or for
+the time of a [case review](docs/runbooks/case-review.md#a-worktree-for-changes); a
 clone is never a place of work. An upstream rebase runs only on `develop` in the main checkout.
 Runners copy their frozen source and case diffs into private
 container payloads; such a copy has no fork remote and is never a source of

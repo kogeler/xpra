@@ -488,13 +488,41 @@ of it.
 A review has two stages, so that they can be done at different times and by
 different agents. The operator's order names the case and starts a stage; an
 order which covers both stages, or several cases, is carried out to its end
-without asking again, one case at a time and in the given order. Stage 2 of a
-case starts when the questions of its stage 1 are answered.
+without asking again. Stage 2 of a case starts when the questions of its stage 1
+are answered.
 
-| Stage | Who does it |
-| --- | --- |
-| 1, judge | a new subagent with a clean context, on Fable 5.2 with extra high effort |
-| 2, implement | as a rule the main thread, the session which talks to the operator |
+| Work | Who does it | Order |
+| --- | --- | --- |
+| Stage 1, judge | a new subagent with a clean context for each case, on Fable 5.2 with extra high effort | in parallel, at most three cases at once; the next batch starts when the reports of this one are complete |
+| Reading the reports, questions to the operator | the main thread, the session which talks to the operator | one case after the other, in the order of the list |
+| Stage 2, implement | the main thread | strictly one case after the other, each one finished before the next starts |
+
+### The list of cases
+
+A review of several cases has one temporary file in the git-ignored `local/` of the
+main checkout, for example `local/xpra-case-review-20270101.md`. The main thread
+writes it before stage 1: the cases in their order, a table with the state of both
+stages, hints where to look, and for every case an empty block for its result:
+
+```markdown
+<!-- stage1:<slug>:begin -->
+<!-- stage1:<slug>:end -->
+```
+
+Several subagents write to this file at the same time, so none of them edits it
+directly. Each one writes its text to a file of its own, and this command puts it into
+the block of its case, under a lock and without touching the other blocks. Give
+absolute paths:
+
+```bash
+make -C fork-maintenance case-review-result CASE=<slug> LIST=<list> TEXT=<text>
+```
+
+The block has the table of parts with verdicts and outcomes, the verdicts on tests and
+live checks, the proposals, the questions, the findings outside the case, what was not
+checked, and the path of the [review record](#the-review-record), which stays the
+complete result. The states in the table are changed by the main thread only. The file
+goes when every case is reviewed and its conclusions are in the session record.
 
 ### Stage 1: judge
 
@@ -514,14 +542,16 @@ repeats its own reasons.
   has already worked on the case. The task names the case, this runbook, the
   path of the record and the limits which the operator has set. It contains no
   verdict or expected result of the main thread; a hint where to look is marked
-  as a hint.
+  as a hint. A reviewer does not use the results of the others.
+- It only reads in the main checkout, and changes something only in
+  [an own worktree](#a-worktree-for-changes).
 - The subagent carries out the steps below, writes the
   [review record](#the-review-record) and returns the results: the outcome of
   each part, the proposals, the questions to the operator, and the path of the
-  record.
-- The main thread checks that the record is complete and that the tree is
-  unchanged, and passes the questions and the recommended result to the
-  operator. It does not change a verdict silently: an objection goes into the
+  record. It also puts them into [the list](#the-list-of-cases).
+- The main thread checks that the record is complete, that the tree is
+  unchanged and that no worktree or branch of the reviewer is left, and passes
+  the questions and the recommended result to the operator. It does not change a verdict silently: an objection goes into the
   record as its own, next to the verdict.
 
 1. **Entry.** Product paths are clean (`isolated-start-check`). Record the
@@ -547,13 +577,34 @@ repeats its own reasons.
    how it is checked. When a part has two really different ways, describe both
    and recommend one; never more than two.
 8. **Plan for stage 2**: the ordered steps and the expected final size.
-9. **Exit.** Every ablation is taken back and no diagnostic change of the
-   harness is left ([diagnostic runs](#diagnostic-runs)). Close the review
-   record.
+9. **Exit.** Close the review record and put the result into the list. Then
+   remove the [worktree](#a-worktree-for-changes) with everything which was
+   changed for a diagnostic run.
 
 When there is nothing to object to, write exactly that. Do not invent problems
 for the sake of a report. A defect found only by reading the code does not
 enter the plan as a fix; the live test which must reproduce it does.
+
+### A worktree for changes
+
+In the main checkout the subagent only reads. For an ablation or another diagnostic
+change it makes an own temporary worktree; this needs no further permission of the
+operator:
+
+```bash
+git worktree add -b review/<slug> /home/agents/git/worktrees/review-<slug> develop
+```
+
+The [rules for worktrees](worktrees.md) hold in it. Nothing of it is pushed or brought
+into `develop`. Its results disappear with it, so the lines, numbers and pictures which
+carry a verdict are copied to the record first. When the record is complete and the
+result is in the list, the subagent runs `workspace-clean` in the worktree and then, in
+the main checkout, removes its own worktree and branch, and no others:
+
+```bash
+git worktree remove /home/agents/git/worktrees/review-<slug>
+git branch -D review/<slug>
+```
 
 ### What the reviewer decides and what is asked
 
@@ -607,8 +658,8 @@ upstream refresh.
   the image does not build and no scenario runs. A case which
   owns no test, no live input and no dependent can be removed with `case-drop`
   instead. For the unit tests, the ablation of a whole case is
-  `PATCH_MODE=tests-only`. An own [worktree](worktrees.md) keeps an ablation away
-  from other work.
+  `PATCH_MODE=tests-only`. In stage 1 of a review the ablation is made in the
+  [worktree of the reviewer](#a-worktree-for-changes), never in the main checkout.
 - A change of the harness which a run needs, for example to force an order of
   events, is uncommitted control work. Name it in the record; at the exit take
   it back, or make it a proposal.
@@ -620,8 +671,8 @@ upstream refresh.
   endpoints. The result is a negative control and accepts nothing.
 - Record for every run: what was removed, the run's name, the result, and the
   verdict it gave.
-- Make no other commit while an ablation is applied. Afterwards return
-  `develop` to the value recorded before it (`git reset --keep <recorded SHA>`,
+- Make no other commit while an ablation is applied. Afterwards return the
+  branch to the value recorded before it (`git reset --keep <recorded SHA>`,
   which keeps uncommitted control work) and compare `git rev-parse HEAD` with
   it. Nothing of an ablation is pushed.
 
@@ -683,7 +734,7 @@ to be carried out. The acceptance of the whole stack is a separate step which
 
 ### The review record
 
-The record is one file per case, `work/<session>/notes/<slug>.md`
+The record is one file per case, `work/<session>/notes/<slug>.md` in the main checkout
 ([session layout](session-close.md#session-identity-and-working-area)), unless
 the operator names another place. A review which waits for the operator or for
 its second stage is a paused task. Its notes are lost when any session is
