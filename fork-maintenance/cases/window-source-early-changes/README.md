@@ -3,6 +3,8 @@
 Code: the `Fork-Case: window-source-early-changes` commit on `develop`
 (`make -C fork-maintenance case-show CASE=window-source-early-changes`).
 
+Second review passed: 2027-01-01, on the upstream base `fca5591657`.
+
 ## Boundary
 
 The constructor of `WindowSource` first connects to `notify::content-types`, and only much later sets `_current_speed`. On X11 the type of the content is guessed in another
