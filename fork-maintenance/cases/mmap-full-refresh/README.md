@@ -3,6 +3,8 @@
 Code: the `Fork-Case: mmap-full-refresh` commit on `develop`
 (`make -C fork-maintenance case-show CASE=mmap-full-refresh`).
 
+Second review passed: 2027-01-01, on the upstream base `fca5591657`.
+
 ## Boundary
 
 `WindowSource.full_quality_refresh()` is the last resort of the server: for an update which could not be sent for 7.5 seconds, for an update which the client could not
