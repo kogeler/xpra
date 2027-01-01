@@ -3,10 +3,13 @@
 Code: the `Fork-Case: opengl-window-transparency` commit on `develop`
 (`make -C fork-maintenance case-show CASE=opengl-window-transparency`).
 
+Second review passed: 2027-01-01, on the upstream base `fca5591657`.
+
 ## Boundary
 
 `GLXContext(alpha=True)` asks GLX for a framebuffer with 8 bits of alpha and takes the first match. An alpha channel in the framebuffer is not enough:
-X11 shows a window as transparent only if its visual has 32 bits. Mesa lists the matches with a visual of 24 bits first.
+X11 shows a window as transparent only if its visual has 32 bits. Mesa lists the matches with a visual of 24 bits first: the X server puts
+those of its 32-bit visual into a later group on purpose, and Mesa sorts by this group before anything else.
 
 ## What breaks without the case
 
@@ -14,7 +17,7 @@ With OpenGL, the native client on X11 shows every transparent window as opaque: 
 and dialogs with round corners or shadows, and any program with a transparent background. Without OpenGL the same windows are right.
 
 It was found when the live suite got the profile `live-wayland-programs-opengl`, whose client has `--opengl=force:native`. A window with a transparent, a half
-transparent and an opaque column had all pixels opaque in both runs. The opaque windows, the menu and the changes of the size in the same run were exact.
+transparent and an opaque column had all pixels opaque, every time. The opaque windows, the menu and the changes of the size in the same run were exact.
 
 The order of the matches was the same wherever it was listed with the attributes of `GLXContext`, on Debian 13 and on Ubuntu 26.04:
 
@@ -24,12 +27,22 @@ The order of the matches was the same wherever it was listed with the attributes
 | Xwayland, AMD GPU, Ubuntu 26.04 | 50 | 41st |
 | Xvfb, software OpenGL, both | 16 | 9th |
 
-Other drivers and a display server of Xorg were not tried. The default `--opengl=auto` uses the same class, but not for small windows, tooltips and windows with a parent.
+A display server of Xorg was not tried. It has the same code for the order as Xwayland, so the same failure is expected there with Mesa. The order of the NVIDIA driver is not known: if its
+first match has 32 bits, nothing changes.
+
+The packaged default `opengl=probe` uses the same class first when the client has no `WAYLAND_DISPLAY`, but not for small windows, tooltips and windows with a parent. This follows from the code, only
+`force:native` was run.
 
 ## Embedded-source context
 
 The cause is the same in the current upstream `master`. `set_visual()` already gives the drawing area exactly the visual of the framebuffer, so that both match; before, GTK's own
-RGBA visual was used.
+RGBA visual was used. This is `fd98ba3481` ([#4954](https://github.com/Xpra-org/xpra/issues/4954)), and since then the order of the matches decides about the transparency. The case keeps
+its direction: GLX chooses, and GTK follows. That 32 bits mean alpha is upstream's own rule on X11, in `get_rgba_visualid()` and for the property `has-alpha`.
+
+Two other solutions were rejected. Looking for the framebuffer of GTK's RGBA visual turns this direction around, and needs GTK in a module which has none. Asking XRender for the alpha
+mask of a visual needs a new binding, for what its depth already says.
+
+The case can go when the context of a window with alpha has a visual of 32 bits in upstream, the drawing area has the same one, and `program-windows` passes without the case.
 
 ## Surrounding code and ownership map
 
@@ -60,8 +73,8 @@ One file, and a test in the module of the OpenGL contexts. No dependency.
 
 ## Durable live or package boundary
 
-`program-windows` of [`live-wayland-programs-opengl`](../../docs/runbooks/live-tests.md#windows-which-the-client-paints-with-opengl), on a real GPU. Without the case the checks
-of the transparent window fail, and all others pass.
+`program-windows` of [`live-wayland-programs-opengl`](../../docs/runbooks/live-tests.md#windows-which-the-client-paints-with-opengl), on a real GPU. Without the case only
+`transparency_exact` fails.
 
 ## Invariants not to simplify
 
