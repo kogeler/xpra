@@ -6375,6 +6375,14 @@ def _saved_packet_bucket_locations(
     return locations
 
 
+def _edges_of_cancelled_video(group: list[dict[str, Any]]) -> bool:
+    """
+    The edges of a video frame which the server has cancelled after it has sent them, when the whole window is refreshed.
+    They announce one more packet with their `flush`, so they never are a complete group.
+    """
+    return bool(group) and all(_lossless_rgb_edge_kind(packet) is not None for packet in group)
+
+
 def _ordered_saved_damage_groups(
     packets: list[dict[str, Any]],
     window_id: int,
@@ -6400,11 +6408,12 @@ def _ordered_saved_damage_groups(
         if len(group_packets) != group_length:
             return None
         directory = locations[offset][0]
-        if any(
-            location[0] != directory
-            for location in locations[offset:offset + group_length]
-        ):
-            return None
+        own = [packet for packet, location in zip(group_packets, locations[offset:offset + group_length])
+               if location[0] == directory]
+        if own != group_packets:
+            if own != group_packets[:len(own)] or not _edges_of_cancelled_video(own):
+                return None
+            group_packets, group_length = own, len(own)
         if not _packet_sequence_range_valid(group_packets):
             return None
         flushes: list[int] = []
@@ -6414,7 +6423,7 @@ def _ordered_saved_damage_groups(
             if flush is None or flush < 0:
                 return None
             flushes.append(flush)
-        if flushes != list(range(len(group_packets) - 1, -1, -1)):
+        if flushes != list(range(first_flush, first_flush - len(group_packets), -1)):
             return None
         ordered_groups.append(group_packets)
         offset += group_length
@@ -6604,17 +6613,22 @@ def adaptive_h264_frame_readiness_valid(
     groups = _ordered_saved_damage_groups(packets, window_id)
     if groups is None:
         return False
-    h264_group_seen = False
+    h264_group_seen = edges_without_video = False
     for group in groups:
         group_encodings = {packet.get("encoding") for packet in group}
         if group_encodings <= {"webp", "rgb32"}:
             if not all(_alpha_safe_packet(packet) for packet in group):
                 return False
             continue
+        if _edges_of_cancelled_video(group):
+            # the refresh which has cancelled the video still has to arrive:
+            edges_without_video = True
+            continue
         if not _h264_readiness_group_valid(group):
             return False
         h264_group_seen = True
-    return h264_group_seen
+        edges_without_video = False
+    return h264_group_seen and not edges_without_video
 
 
 def _h264_damage_groups_valid(updates: dict[str, Any]) -> bool:
@@ -6958,6 +6972,7 @@ def hardware_h264_history_valid(updates: dict[str, Any] | None) -> bool:
                     return False
         if int(group[-1]["sequence"]) < first_sequence and not (
             all(_alpha_safe_packet(packet) for packet in group)
+            or _edges_of_cancelled_video(group)
             or _h264_readiness_group_valid(group)
         ):
             return False
@@ -15921,8 +15936,8 @@ def classify_boundaries(
             })
             presentation_checks = {
                 "opengl_presented": log_evidence["opengl_presentations"] > 0,
-                # the driver of the GPU, its name alone can also be the one of a processor:
-                "hardware_opengl_renderer": "radeonsi" in renderer,
+                "hardware_opengl_renderer": bool(renderer) and not any(
+                    name in renderer.lower() for name in ("llvmpipe", "softpipe", "swrast", "software rasterizer")),
                 "hardware_desktop_renderer": bool(codec_hardware.get("client_desktop", {}).get("hardware_renderer")),
             }
             paint_boundary = "opengl_rgb_paint"
