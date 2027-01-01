@@ -976,11 +976,30 @@ class CiCheckoutValidationTest(unittest.TestCase):
         self.assertEqual(command("git", "rev-parse", "HEAD", cwd=self.repo), self.head)
         self.assertEqual(command("git", "branch", "--show-current", cwd=self.repo), "develop")
 
-    def test_rejects_a_non_develop_push(self) -> None:
-        environment = {**self.environment, "GITHUB_REF": "refs/heads/master"}
+    def pushed(self, ref: str) -> dict[str, str]:
+        workflow = f"{contrib.FORK_REPOSITORY}/{contrib.ACTIVE_FORK_WORKFLOW}"
+        return {**self.environment, "GITHUB_REF": ref, "GITHUB_WORKFLOW_REF": f"{workflow}@{ref}"}
+
+    def test_accepts_a_push_of_any_own_branch(self) -> None:
+        for branch in ("case-review", "review/one-case"):
+            command("git", "switch", "-q", "-c", branch, cwd=self.repo)
+            with self.subTest(branch=branch), patch.dict(contrib.os.environ, self.pushed(f"refs/heads/{branch}")):
+                contrib.validate_ci_checkout(self.repo)
+
+    def test_rejects_a_ref_which_is_not_the_checkout(self) -> None:
+        for ref in ("refs/heads/other", "refs/tags/develop"):
+            with (
+                self.subTest(ref=ref),
+                patch.dict(contrib.os.environ, self.pushed(ref)),
+                self.assertRaisesRegex(contrib.ContribError, "unexpected GITHUB_REF"),
+            ):
+                contrib.validate_ci_checkout(self.repo)
+
+    def test_rejects_master(self) -> None:
+        command("git", "switch", "-q", "-c", "master", cwd=self.repo)
         with (
-            patch.dict(contrib.os.environ, environment),
-            self.assertRaisesRegex(contrib.ContribError, "unexpected GITHUB_REF"),
+            patch.dict(contrib.os.environ, self.pushed("refs/heads/master")),
+            self.assertRaisesRegex(contrib.ContribError, "refusing to work on master"),
         ):
             contrib.validate_ci_checkout(self.repo)
 

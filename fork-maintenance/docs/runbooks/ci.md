@@ -5,8 +5,8 @@
 GitHub Actions is only a hosted launcher for the tracked container automation.
 The executable workflows are `.github/workflows/develop.yml`,
 `.github/workflows/master-sync.yml`, and
-`.github/workflows/standalone-release.yml`. The develop workflow runs only for pushes
-to `develop` on `ubuntu-26.04` with a six-hour job timeout. Its fixed matrix
+`.github/workflows/standalone-release.yml`. The develop workflow runs for pushes
+to any branch, not for tags, on `ubuntu-26.04` with a six-hour job timeout. Its fixed matrix
 contains `full`, `full-cython`, and `full-no-compat`. Each matrix job checks out
 full history without persisting credentials, exports its leg as
 `XPRA_CI_TARGET`, and calls the same command:
@@ -82,7 +82,7 @@ source commit, selection digests, image inputs, entrypoint, and test commands
 did not change; the matrix has no coverage of a guard that has already returned.
 
 The CI target uses the checkout's cached `origin/master` only to locate the
-merge base already embedded in pushed `develop`. It freezes that exact commit
+merge base already embedded in the pushed branch. It freezes that exact commit
 without querying moving live master refs, validates `XPRA_CI_TARGET`, the
 selection, and the source bundle before building or verifying the input-keyed,
 label-verified Ubuntu 26.04 container image, applies the frozen diffs of all

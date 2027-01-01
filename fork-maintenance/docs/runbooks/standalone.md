@@ -75,7 +75,7 @@ version provably breaks Xpra.
 
 ### Downloads which GitHub keeps between the runs
 
-The release and the CI of `develop` keep what they download in the cache of
+The release and the CI of every branch keep what they download in the cache of
 GitHub Actions: packages of APT, files of `uv.lock`, pinned archives and base
 images. `tools/downloads.py` describes the directory. A release must not trust a
 cache, so the name of a file is its SHA-256, and it is compared before every use
