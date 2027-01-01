@@ -181,7 +181,7 @@ SCENARIOS = {
     )),
     "program-mmap": ProgramScenario("burst", (
         *COMMON_CHECKS, "client_stopped_while_drawing", "last_pictures_exact", "other_windows_exact", "shared_memory_used",
-        "unread_pictures_kept",
+        "wrapped_while_unread", "unread_pictures_kept",
     )),
     "program-windows": ProgramScenario("windows", (
         *COMMON_CHECKS, "every_window_painted_with_opengl", "first_pictures_exact", "transparency_exact",
@@ -432,10 +432,14 @@ def client_draws(log: bytes, bounds: Any, wid: int) -> int:
     return sum(int(match["wid"]) == wid for match in CLIENT_DRAW_RE.finditer(log[bounds[0]:bounds[1]]))
 
 
-def overwritten_pictures(log: bytes) -> list[list[list[int]]]:
-    """The updates (window, sequence) which use memory of an earlier one that the client has not painted yet, with that one."""
+def shared_memory_updates(log: bytes) -> tuple[list[list[list[int]]], int]:
+    """
+    The updates (window, sequence) which use memory of an earlier one that the client has not painted yet, with that one,
+    and how many updates wrapped around the end of the area while the client still had to paint an earlier one from there.
+    """
     unread: dict[tuple[int, int], list[tuple[int, int]]] = {}
     found = []
+    wrapped = 0
     for line in log.splitlines():
         if match := DRAW_ACK_RE.search(line):
             unread.pop((int(match["wid"]), int(match["sequence"])), None)
@@ -444,8 +448,10 @@ def overwritten_pictures(log: bytes) -> list[list[list[int]]]:
             chunks = [(int(start), int(start) + int(size)) for start, size in re.findall(rb"([0-9]+), ([0-9]+)", match["chunks"])]
             found += [[list(update), list(earlier)] for earlier, others in unread.items()
                       if any(start < other_end and other < end for start, end in chunks for other, other_end in others)]
+            # the client copies an update of several chunks, it only paints the others from the area:
+            wrapped += len(chunks) > 1 and any(len(others) == 1 for others in unread.values())
             unread[update] = chunks
-    return found
+    return found, wrapped
 
 
 def evaluate(name: str, directory: Path, wid: int, *, gpu: bool = True) -> dict[str, Any]:
@@ -542,12 +548,14 @@ def evaluate(name: str, directory: Path, wid: int, *, gpu: bool = True) -> dict[
                 for index in range(fixture.OTHER_WINDOWS)),
         })
         if PROGRAM_SCENARIOS[name] == "mmap":
-            overwritten = overwritten_pictures(client_log)
+            overwritten, wrapped = shared_memory_updates(client_log)
             checks.update({
                 "shared_memory_used": mmap_draws == sum(1 for _ in CLIENT_DRAW_RE.finditer(client_log)) > 0,
+                # without this order of events the next check proves nothing:
+                "wrapped_while_unread": wrapped > 0,
                 "unread_pictures_kept": not overwritten,
             })
-            evidence["overwritten"] = overwritten
+            evidence.update({"overwritten": overwritten, "wrapped_while_unread": wrapped})
         else:
             checks["shared_memory_not_used"] = mmap_draws == 0
         evidence["stalls"] = [{"frame": event["frame"], "exact": same} for event, same in zip(paused, exact)]

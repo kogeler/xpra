@@ -380,11 +380,13 @@ class ProgramVerdictTest(unittest.TestCase):
                 b" using   mmap encoding with options=typedict({'rgb_format': 'BGRX', 'chunks': (%s), 'flush': 0})\n")
         ack = b"2026-12-22 10:00:00,000 sending ack: ('window-ack', %i, 3840, 2160, %i, 10437, \"''\")\n"
 
-        def log(*, late: bool = False, more: bytes = b"") -> None:
-            # the update of the second window wraps around the end, into the memory of the first one:
-            draws = (line % (3, 1, b"(8, 100),"), line % (4, 1, b"(108, 100), (8, 50)"))
-            painted = (ack % (3, 1), ack % (4, 1))
-            order = (*draws, *painted) if late else (draws[0], painted[0], draws[1], painted[1])
+        # the update of the third window wraps around the end, into the memory of the first one:
+        draws = (line % (3, 1, b"(8, 100),"), line % (4, 1, b"(108, 100),"), line % (5, 1, b"(208, 100), (8, 50)"))
+        painted = tuple(ack % (wid, 1) for wid in (3, 4, 5))
+
+        def log(*order: bytes, more: bytes = b"") -> None:
+            # the second window waits to be painted, the first one does not:
+            order = order or (draws[0], painted[0], *draws[1:], *painted[1:])
             self.write("client.stdout", b"".join(order) + more)
 
         picture = programs.gtk_picture("burst", 7, 0)
@@ -422,9 +424,12 @@ class ProgramVerdictTest(unittest.TestCase):
                 self.write(programs.STALLS_ARTIFACT, json.dumps(stalls))
                 events()
                 if name == "program-mmap":
-                    log(late=True)
-                    self.assertEqual(programs.evaluate(name, self.root, WID)["overwritten"], [[[4, 1], [3, 1]]])
+                    log(*draws, *painted)
+                    self.assertEqual(programs.evaluate(name, self.root, WID)["overwritten"], [[[5, 1], [3, 1]]])
                     self.assertEqual(self.failed(name), {"unread_pictures_kept"})
+                    # nothing waits when the update wraps around:
+                    log(*(part for pair in zip(draws, painted) for part in pair))
+                    self.assertEqual(self.failed(name), {"wrapped_while_unread"})
                     log(more=DRAW % WID)
                     self.assertEqual(self.failed(name), {"shared_memory_used"})
                 else:
