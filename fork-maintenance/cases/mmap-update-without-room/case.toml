@@ -1,7 +1,7 @@
 schema = 3
 slug = "mmap-update-without-room"
 kind = "production"
-title = "Send an update again which found no room in the mmap area"
+title = "Refresh a window whose update found no room in the mmap area"
 dependencies = []
 
 [upstream]
