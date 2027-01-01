@@ -491,10 +491,38 @@ order which covers both stages, or several cases, is carried out to its end
 without asking again, one case at a time and in the given order. Stage 2 of a
 case starts when the questions of its stage 1 are answered.
 
+| Stage | Who does it |
+| --- | --- |
+| 1, judge | a new subagent with a clean context, on Fable 5.2 with extra high effort |
+| 2, implement | as a rule the main thread, the session which talks to the operator |
+
 ### Stage 1: judge
 
 The code, the tests and the README on `develop` are the same after this stage
 as before it.
+
+**Who judges.** The main thread starts one new subagent for each case and does
+not judge the case itself: whoever wrote a case, or followed its development,
+repeats its own reasons.
+
+- The model is Fable 5.2 (`claude-fable-5-2`, `fable` in the agent tool) with
+  extra high effort. This is one level with two names: "Extra" in the
+  application and its chats, `xhigh` in the agent tool and the CLI. Set both
+  explicitly. When they are not available, tell the operator; do not take
+  another model or level instead.
+- The context is clean: no fork of the current session, and no subagent which
+  has already worked on the case. The task names the case, this runbook, the
+  path of the record and the limits which the operator has set. It contains no
+  verdict or expected result of the main thread; a hint where to look is marked
+  as a hint.
+- The subagent carries out the steps below, writes the
+  [review record](#the-review-record) and returns the results: the outcome of
+  each part, the proposals, the questions to the operator, and the path of the
+  record.
+- The main thread checks that the record is complete and that the tree is
+  unchanged, and passes the questions and the recommended result to the
+  operator. It does not change a verdict silently: an objection goes into the
+  record as its own, next to the verdict.
 
 1. **Entry.** Product paths are clean (`isolated-start-check`). Record the
    `develop` SHA, the commit of the case, the embedded base and the size of the
