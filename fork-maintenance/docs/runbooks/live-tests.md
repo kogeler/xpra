@@ -1307,7 +1307,9 @@ frames equal transmitted H.264 packets. When the program closes its window
 while the server encodes the last post-stimulus frame, that frame reaches a
 client which has already closed the window: its log must show the closing, then
 the packet, then the refusal `window not found`, and exactly this frame is
-missing in the decoder. Ordered shutdown may also leave one additional
+missing in the decoder. If the window was resized just before, this frame can be
+the only one of a new encoder, for which the client then has no decoder; such a
+stream never serves as the proof of decoding. Ordered shutdown may also leave one additional
 completed server encode untransmitted. Both exceptions require an
 otherwise exact complete packet sequence; larger or in-production differences
 fail.
