@@ -38,7 +38,7 @@ Rejected:
 - To send the first frame as a picture when the masks change: it turns into a lossy picture, and there may be no encoding for it.
 - Even masks alone, without the change of `do_video_encode()`. This was the first form of the case, and broke the encoders which accept odd sizes: see below.
 
-Retire the case when the first video frame of upstream has its edges, and both scenarios pass without the case.
+Retire the case when the first video frame of upstream has its edges, and the three scenarios pass without the case.
 
 ## Surrounding code and ownership map
 
@@ -58,13 +58,17 @@ An encoder which accepts odd sizes (VP8, VP9, x264 with 4:4:4, NVENC with an RGB
 `check_pipeline()` uses the masks from before. `do_video_encode()` therefore keeps these masks as well: the frame has the size of its pipeline, and fits between the edges which were sent.
 With the new masks alone the packet had the odd size, and the client stretched the picture by one pixel over the right edges.
 
+WebP, JPEG and NVENC can take the place of a video encoder without a colour conversion. WebP and JPEG encode the image which they are given, not the size of the pipeline, so such a frame is cut to the
+size in its packet before it is encoded. Otherwise the client refuses it (`webp image is 641x481, expected 640x480`), and the old picture stays. The encoders which need even
+sizes still get the whole image, without a copy: a GPU buffer would have to be read for the cut.
+
 The next frame of such a window is a whole one, for which the pipeline is created again. That happens once for each window, and the second key frame was there without the case too.
 
 Before there is a pipeline, a frame which is prepared for video but sent as a picture after all now also brings its edges. They are redundant, as they already were after the first pipeline.
 
 ## Case-commit and integration ownership
 
-Two values, and the use of the earlier masks in one function. No dependency.
+Two values, and the use of the earlier masks and the cut in one function. No dependency.
 
 ## Commit scope and non-goals
 
@@ -78,7 +82,7 @@ In the upstream module `video_compress_test`:
 
 - `test_first_video_frame_has_edges` takes a source with the values of `init_vars()`, and gives it an image of 65x67 pixels. The last column, the last row and the even part must be sent. On the clean
   source there is one update of 65x67, whose edges the encoder drops.
-- `test_video_frame_keeps_the_size_it_was_cut_to` runs the real `do_video_encode()` with an encoder which accepts odd sizes, after even masks. The packet must have 64x66 pixels; on the clean source it has 65x67.
+- `test_video_frame_keeps_the_size_it_was_cut_to` runs the real `do_video_encode()` with an encoder which accepts odd sizes, after even masks. The packet and the image which the encoder gets must have 64x66 pixels; on the clean source it is 65x67.
   The encoder and the pipeline are replaced.
 
 One line of an upstream test is adapted. `test_grayscale_conversion` builds its source without the masks, and expects that the pipeline fails. `do_video_encode()` now reads the masks before it asks
@@ -88,15 +92,16 @@ for the pipeline, so the fixture sets them, to the value which upstream starts w
 
 ## Durable live or package boundary
 
-`program-odd-h264` (x264) and `program-odd-vp9` (libvpx) of
+`program-odd-h264` (x264), `program-odd-vp9` (libvpx) and `program-odd-webp` of
 [`live-wayland-programs`](../../docs/runbooks/live-tests.md#ordinary-programs-on-native-wayland), without a GPU. They compare the last column and row of the client, and
-`one_first_video_frame` requires that the first video frame is the one in question and that no other one repairs it. The first scenario fails without the case, the second one with even masks alone.
+`one_first_video_frame` requires that the first video frame is the one in question and that no other one repairs it. The first scenario fails without the case, the second one with even masks alone, the third one when
+the image is not cut for the encoder.
 `live-h264` has a window of odd size from its first frame on, with a hardware encoder, but does not look at the edges. NVENC was not tried.
 
 ## Invariants not to simplify
 
 - The masks must never promise more than an encoder accepts: a row which is cut in the encode thread is lost.
-- The size in the packet is the size of the pipeline, unless the picture really is scaled.
+- The size in the packet is the size of the pipeline, unless the picture really is scaled, and no encoder gets more of the image than that, unless it needs even sizes.
 
 ## Required validation
 
