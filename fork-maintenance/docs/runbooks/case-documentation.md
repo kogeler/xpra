@@ -36,6 +36,17 @@ The case commit is the only place of the case's code. Refer to it by slug
 through this line and never write its SHA into the README (see
 [case identity](case-commits.md#case-identity)).
 
+A case which has passed its [review](case-review.md#review-a-case) carries one more
+line, after an empty line below the reference:
+
+```text
+Second review passed: <YYYY-MM-DD>, on the upstream base `<short SHA>`.
+```
+
+The main thread writes it as the [last step of the review](case-review.md#the-mark-in-the-readme).
+This is the only date and the only SHA of this kind in a README. A README without the
+line belongs to a case which has not been reviewed.
+
 Use this ordered structure for new production cases. Existing cases may keep
 equivalent headings and additional domain-specific sections. The following
 content is mandatory; headings, generic assurances and touched-file lists

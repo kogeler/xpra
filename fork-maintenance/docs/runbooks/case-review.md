@@ -708,7 +708,8 @@ upstream refresh.
 6. **Check** by [the checks of one case](validation.md#checks-of-one-case).
 7. **Documents.** The README and `case.toml` describe the result, and the
    record receives what was done, the size before and after, the runs and the
-   divergences.
+   divergences. When nothing of the review is left to do, the README gets
+   [its mark](#the-mark-in-the-readme).
 8. **Report** to the operator. A push follows its own
    [authority](publish-develop.md#authority) and
    [gate](publish-develop.md#no-known-defect-is-left-behind).
@@ -731,6 +732,24 @@ A case is **reviewed** when stage 2 is finished, when stage 1 ended with "keep"
 for everything, or when every proposal has a recorded decision and none remains
 to be carried out. The acceptance of the whole stack is a separate step which
 [`validation.md`](validation.md) defines.
+
+### The mark in the README
+
+As the last step of a review, the main thread adds the line
+[`Second review passed`](case-documentation.md#required-structure-and-depth) with the
+date and the embedded base to the README of the case, and sets the state in
+[the list](#the-list-of-cases). This is control work of this case.
+
+- It is written when the case is **reviewed** as defined above and the checks of step 6
+  have passed, also when stage 1 ended with "keep" for everything and there was no
+  stage 2. It is not written after stage 1 alone while a proposal or a question is open,
+  and never by the subagent.
+- It says nothing about the acceptance of the whole stack.
+- A later change of the product code or the tests of the case removes the line in the
+  same work, until the case is reviewed again. A rebase which leaves the diff unchanged
+  does not.
+- A new review replaces the line; there is no list of earlier ones.
+- A retired case has no README and needs no mark.
 
 ### The review record
 
