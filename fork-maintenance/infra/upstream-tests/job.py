@@ -760,7 +760,9 @@ def test_runtime_options(args: argparse.Namespace, selection_sha256: str) -> lis
         "k8s-file",
         *payload_environment(args, selection_sha256),
         "--volume",
-        f"{CCACHE_VOLUME}:/home/ubuntu/.cache/ccache:U",
+        # No ":U": it changes the owner of every file at each start, and fails when another
+        # container replaces one meanwhile. A new volume gets the owner from the image.
+        f"{CCACHE_VOLUME}:/home/ubuntu/.cache/ccache",
     ]
 
 
