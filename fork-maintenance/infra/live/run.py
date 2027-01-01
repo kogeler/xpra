@@ -8627,7 +8627,8 @@ def match_h264_production_stream(
         group_complete = bool(
             all(candidate["structurally_complete"] for candidate in grouped_candidates)
             and server_matches
-            and client_matches
+            # the client never made a decoder for a stream of which it refused the only frame:
+            and (client_matches or (after_close and expected_frames == 1))
             and server_frames_match
             and client_frames_match
         )
@@ -8648,7 +8649,7 @@ def match_h264_production_stream(
             candidate["client_frame_after_window_close"] = after_close and client_frames_match
     complete = [candidate for candidate in candidates if candidate["complete"]]
     selected = max(
-        complete,
+        (candidate for candidate in complete if candidate["client_contexts"]),
         key=lambda candidate: (
             int(candidate["packet_count"]),
             -int(candidate["first_sequence"]),

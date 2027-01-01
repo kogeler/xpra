@@ -11138,6 +11138,36 @@ class LiveTransportProfileTest(unittest.TestCase):
                 )
                 self.assertEqual(matched["all_streams_proven"], proven)
 
+        # the window was resized before it was closed: the late frame is the only one of a new encoder
+        resized = {**packet(6, "h264", 0, 0, 100), "w": 160}
+        resized_server = {**context("server", 1), "file": "server-va.resized", "width": 160}
+        resized_client = {**resized_server, "file": "client-va.resized", "entrypoint": "VAEntrypointVLD"}
+        for clients, sequence, proven in (
+            ([context("client", 4)], 6, True),
+            ([context("client", 4)], None, False),
+            ([context("client", 4)], 5, False),
+            ([context("client", 4), resized_client], 6, False),
+            ([context("client", 4), resized_client], None, True),
+        ):
+            with self.subTest(clients=len(clients), sequence=sequence):
+                matched = live_run.match_h264_production_stream(
+                    {**updates, "count": 5, "updates": [*packets, resized]},
+                    {"contexts": [context("server", 4), resized_server], "files": []},
+                    {"contexts": clients, "files": []},
+                    allow_window_resize_gaps=True,
+                    closed_window_sequence=sequence,
+                )
+                self.assertEqual(matched["all_streams_proven"], proven)
+                self.assertEqual(matched["production_proven"], sequence != 5)
+                if matched["matched_stream"]:
+                    self.assertEqual(matched["matched_stream"]["packet_count"], 4)
+        # a frame which nobody has decoded proves no production:
+        alone = live_run.match_h264_production_stream(
+            {**updates, "count": 1, "updates": [resized]}, {"contexts": [resized_server], "files": []},
+            {"contexts": [], "files": []}, closed_window_sequence=6,
+        )
+        self.assertFalse(alone["production_proven"])
+
     def test_adaptive_h264_requires_sustained_temporal_and_pixel_dominance(self) -> None:
         width, height = 800, 600
         warmup = {
