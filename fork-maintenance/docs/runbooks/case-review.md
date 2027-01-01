@@ -543,6 +543,16 @@ repeats its own reasons.
   path of the record and the limits which the operator has set. It contains no
   verdict or expected result of the main thread; a hint where to look is marked
   as a hint. A reviewer does not use the results of the others.
+- **The rules are read first.** The task orders the subagent, as its first step and before
+  it looks at the code of the case, to read the root `AGENTS.md` and this runbook
+  completely, and to carry out every step of stage 1 by them: the parts, the five
+  criteria with their verdicts, the outcome table, the constraints M1 to M12, the tests,
+  the live checks and the case as a whole. What is judged, and how, is defined here
+  only; the task does not retell or shorten it, and hints do not limit it. The documents
+  linked here are read where a step needs them.
+- The record names the rules which were read, with the commit of `develop` they were
+  read at. A review without this, or with a step or a verdict missing, is not accepted:
+  the main thread sends it back to the same subagent.
 - It only reads in the main checkout, and changes something only in
   [an own worktree](#a-worktree-for-changes).
 - The subagent carries out the steps below, writes the

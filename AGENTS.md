@@ -160,7 +160,8 @@ spelling do not gate local case work or this refresh.
 
 - The cases, their order and the results are in one temporary file in `local/`.
 - Stage 1, the judgement, runs in parallel, in batches of at most three cases: one new
-  subagent with a clean context on Fable 5.2 with extra high effort for each case.
+  subagent with a clean context on Fable 5.2 with extra high effort for each case. Its
+  task orders it to read this guide and the whole runbook before it judges anything.
 - A subagent only reads the main checkout. When it has to change something for a
   diagnostic run, it does so in an own temporary worktree, and removes that after it has
   delivered its report.
