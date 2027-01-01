@@ -4406,6 +4406,34 @@ class LiveRunnerCleanupTest(unittest.TestCase):
             self.assertEqual(proof["sway"]["after"], {"remaining": []})
             self.assertEqual(json.loads((Path(raw) / "sway.processes-after.json").read_text()), {"remaining": []})
 
+    def test_the_events_of_a_running_program_are_read_while_it_appends(self):
+        with tempfile.TemporaryDirectory() as raw:
+            path = Path(raw) / live_run.programs.EVENTS_ARTIFACT
+
+            def execute(_container, command, **_kwargs):
+                local = [str(path) if argument == f"/artifacts/{path.name}" else argument for argument in command]
+                result = subprocess.run(local, check=False, capture_output=True, text=True)
+                if command[0] == "cat":
+                    # the program records the next event at the worst moment:
+                    write(len(path.read_text().splitlines()))
+                return result
+
+            def write(seq, end="\n"):
+                with path.open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps({"schema": 1, "seq": seq, "monotonic_ns": seq, "event": "frames"}) + end)
+
+            with (patch.object(live_run, "podman_exec", side_effect=execute),
+                  patch.object(live_run, "pull_container_artifacts", side_effect=AssertionError("not an artifact yet"))):
+                self.assertEqual(live_run.read_program_events("server"), [])
+                path.touch()
+                self.assertEqual(live_run.read_program_events("server"), [])
+                for count in range(1, 4):
+                    self.assertEqual([event["seq"] for event in live_run.read_program_events("server")], list(range(count)))
+                # only a part of the next line has been written:
+                with path.open("a", encoding="utf-8") as stream:
+                    stream.write('{"schema": 1, "se')
+                self.assertEqual(len(live_run.read_program_events("server")), 4)
+
     def test_recovery_readiness_accepts_the_recovered_decoder(self):
         values = recovery_inputs()
         updates = {"count": len(values["packets"]), "encodings": ["h264", "rgb24"],

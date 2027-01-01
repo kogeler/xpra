@@ -211,8 +211,12 @@ def has_second_client(name: str) -> bool:
 
 
 def load_events(path: Path) -> list[dict[str, Any]]:
+    """Return the collected event stream of the fixture."""
+    return parse_events(path.read_bytes())
+
+
+def parse_events(raw: bytes) -> list[dict[str, Any]]:
     """Return the fixture's ordered event stream, or raise ValueError."""
-    raw = path.read_bytes()
     if not raw or len(raw) > MAX_EVENTS_BYTES or not raw.endswith(b"\n"):
         raise ValueError("program events are missing, truncated or too large")
     events = [json.loads(line) for line in raw.decode("utf-8").splitlines()]
