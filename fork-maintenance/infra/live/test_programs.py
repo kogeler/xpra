@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PIL import Image
 
@@ -457,6 +457,39 @@ class ProgramVerdictTest(unittest.TestCase):
                 live_run.convert_xwd(self.root, stem)
                 with programs.Image.open(self.root / f"{stem}.rgba.png") as image:
                     self.assertEqual(image.getpixel((0, 0)), pixel)
+
+    def test_both_states_of_a_continuous_subsurface_in_one_series(self) -> None:
+        """A computer which needs seconds to read a capture still sees states which last for a moment."""
+        pictures = {state: live_run.subsurface_expected_composites(
+            live_run.SUBSURFACE_CONTINUOUS_FINAL_PHASE, state)["primary"].convert("RGB") for state in (3, 4)}
+        start = 1_000
+        clock = iter((start + 1, start + 2, start + 9 * live_run.SUBSURFACE_CONTINUOUS_ACTIVE_DEADLINE_NS))
+        stem = "subsurface-client-primary-continuous-active"
+        listing = "".join(f"{index % 2}  /artifacts/{stem}-{index}.xwd\n" for index in range(8))
+        read = []
+
+        def convert(directory: Path, name: str) -> dict:
+            read.append(name)
+            image = pictures[3 if name.endswith("0") or name.endswith("6") else 4]
+            image.save(directory / f"{name}.rgb.png")
+            return {"image": {"width": image.width, "height": image.height}}
+        records = [{"monotonic_ns": start}] * (live_run.SUBSURFACE_CONTINUOUS_START_INDEX + 1)
+        with (patch.object(live_run, "podman_exec", return_value=Mock(stdout=listing)),
+              patch.object(live_run, "pull_container_artifacts"),
+              patch.object(live_run, "convert_xwd", side_effect=convert),
+              patch.object(live_run, "container_process_exists", return_value=True),
+              patch.object(live_run, "read_container_subsurface_events", return_value=records),
+              patch.object(live_run, "_subsurface_continuous_event_prefix", return_value=([], None)),
+              patch.object(live_run, "wait_for", side_effect=lambda _description, reached: reached()),
+              patch.object(live_run.time, "monotonic_ns", side_effect=lambda: next(clock))):
+            active = live_run._wait_subsurface_continuous_active(
+                "server", "client", 1, self.root, window_id="7", dimensions=list(pictures[3].size))
+        self.assertEqual(active["observed_monotonic_ns"], {"3": start + 2, "4": start + 2})
+        # equal captures are read once:
+        self.assertEqual(len(read), 2)
+        for state, image in pictures.items():
+            with programs.Image.open(self.root / live_run.subsurface_client_rgb_artifact("primary", f"continuous-lower-{state}")) as kept:
+                self.assertEqual(kept.convert("RGB").tobytes(), image.tobytes())
 
     def test_invalid_events_are_not_evidence(self) -> None:
         for raw in (b"", b"{}\n", b'{"schema": 1, "seq": 0, "monotonic_ns": 1, "event": "ready"}'):

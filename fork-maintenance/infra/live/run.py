@@ -149,6 +149,14 @@ SUBSURFACE_CONTINUOUS_MIN_GENERATIONS = 2
 SUBSURFACE_CONTINUOUS_MAX_GENERATIONS = 256
 SUBSURFACE_CONTINUOUS_MIN_INTERVAL_NS = 50_000_000
 SUBSURFACE_CONTINUOUS_ACTIVE_DEADLINE_NS = 5_000_000_000
+# reading one capture takes longer than several states last, so they are taken in series, and equal ones are read once:
+SUBSURFACE_CONTINUOUS_CAPTURES = """set -eu
+for index in 0 1 2 3 4 5 6 7; do
+    xwd -silent -id "$1" -out "$2-$index.xwd"
+    sleep 0.03
+done
+sha256sum "$2"-[0-7].xwd
+"""
 SUBSURFACE_LOWER_BUFFER_SCALE = 2
 SUBSURFACE_UPPER_BUFFER_TRANSFORM = "180"
 SUBSURFACE_PARENT_DIMENSIONS = {
@@ -13060,6 +13068,10 @@ def _capture_subsurface_parent(
     dimensions: list[int],
 ) -> Image.Image:
     capture_xwd(client, directory, f"{stem}.xwd", window_id=window_id, announce=False)
+    return _read_subsurface_parent(directory, stem, dimensions)
+
+
+def _read_subsurface_parent(directory: Path, stem: str, dimensions: list[int]) -> Image.Image:
     capture = convert_xwd(directory, stem)
     if [capture["image"]["width"], capture["image"]["height"]] != list(dimensions):
         raise LabFailure(f"subsurface client capture {stem} has invalid dimensions")
@@ -13620,19 +13632,27 @@ def _wait_subsurface_continuous_active(
     }
     observed: dict[int, int] = {}
     stem = "subsurface-client-primary-continuous-active"
+    read: set[str] = set()
     while time.monotonic_ns() < deadline_ns and len(observed) < len(expected):
-        capture = _capture_subsurface_parent(
-            client, directory, stem, window_id, dimensions,
-        ).tobytes()
+        listing = podman_exec(client, [
+            "env", f"DISPLAY={CLIENT_DISPLAY}", "sh", "-c", SUBSURFACE_CONTINUOUS_CAPTURES, "captures",
+            window_id, f"/artifacts/{stem}",
+        ], announce=False).stdout
+        # the last capture of the series is not younger than this:
         observed_ns = time.monotonic_ns()
-        for state, pixels in expected.items():
-            if state not in observed and capture == pixels:
-                (directory / f"{stem}.rgb.png").replace(
-                    directory / subsurface_client_rgb_artifact(
-                        "primary", f"continuous-lower-{state}",
+        captures = {digest: Path(path).stem for digest, path in map(str.split, listing.splitlines()) if digest not in read}
+        read.update(captures)
+        pull_container_artifacts(client, directory, tuple(f"{name}.xwd" for name in captures.values()))
+        for name in captures.values():
+            capture = _read_subsurface_parent(directory, name, dimensions).tobytes()
+            for state, pixels in expected.items():
+                if state not in observed and capture == pixels:
+                    (directory / f"{name}.rgb.png").replace(
+                        directory / subsurface_client_rgb_artifact(
+                            "primary", f"continuous-lower-{state}",
+                        )
                     )
-                )
-                observed[state] = observed_ns
+                    observed[state] = observed_ns
     records = read_container_subsurface_events(server)
     generations, _stop = _subsurface_continuous_event_prefix(records, stopped=False)
     return {
