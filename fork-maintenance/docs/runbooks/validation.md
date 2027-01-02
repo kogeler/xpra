@@ -326,19 +326,40 @@ same jobs independently. A failed or unexplained result still stops escalation.
 
 ## When a release is possible
 
-Only when all of this holds for one and the same commit of `develop`:
+Only when all of this holds for one and the same commit of `develop`, apart from later
+[changes of documentation](#changes-of-documentation-only):
 
 1. **Everything planned is in.** No task, fix or case review which was started is open, every unmerged branch has the
    operator's answer, and no known defect is left.
 2. **The complete local acceptance has passed** on that final state, as the next section describes. The checks of single
    cases and the live runs of a review are no part of it, however many there were.
-3. **The complete CI of this commit is green**, for both architectures.
+3. **The complete CI of this commit is green**, for both architectures. The commit counts, not the branch: when a branch
+   passed its CI and `develop` was moved to exactly that commit, this condition holds already. The run which the push of
+   `develop` starts repeats it, and nobody waits for it. Compare the full SHA of the green run with that of `develop`.
+   If a job of the repeated run fails nevertheless, its cause is found like that of every other failure.
 
-A change after that, also a small one, makes it open again: what the change touches is accepted once more, by the rules
+Any other change after that, also a small one, makes it open again: what the change touches is accepted once more, by the rules
 below, and the CI has to be green for the new commit. Work in an own branch is accepted there, and a release still needs it in `develop`.
 
 The operator starts the release. Before the three conditions hold, an agent does not offer, plan or announce one, does not ask about it, and
 does not give it as the time when a fix reaches the users; it says what is still open. When they hold, it says so at once.
+
+### Changes of documentation only
+
+A change of documentation does not invalidate the local acceptance or the green CI. Both stay valid for the new commit,
+a release included, and nobody waits for the CI which its push starts. This holds when every file changed since the accepted
+commit is a text of the fork which no build and no test run takes in: `AGENTS.md`, and the Markdown files below
+`fork-maintenance/`. List them, nothing else may appear:
+
+```bash
+git diff --name-only <accepted-commit> develop
+```
+
+One of these files is read by a check of the builds and published with each release: `fork-maintenance/docs/standalone.md`. After a
+change of it only the [tests of the builds](standalone.md) are repeated, locally or by the CI.
+
+The commit still has to pass `make -C fork-maintenance check`, which reads these files. Code, tests, workflows, scripts and
+configuration are not documentation, also when only a comment in them changes, and neither is the `docs/` directory of Xpra, which is a part of the product.
 
 ## Final acceptance phase
 
