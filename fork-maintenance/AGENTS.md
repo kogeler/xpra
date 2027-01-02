@@ -563,7 +563,7 @@ local refs or rebases, merges, commits, signs, or publishes `develop`.
 The thin `standalone-release.yml` workflow is manual-only, runs from `develop`,
 checks out the dispatched revision with full history and no persisted credentials
 and pins every action to its reviewed full SHA. It runs no tests: these belong to
-the CI of `develop`, which must be green for the same commit. Its four parallel build
+the CI, which must be green for the same commit, in `develop` or in the branch it came from. Its four parallel build
 jobs, one for each distribution and architecture, are read-only and invoke only
 `make -C fork-maintenance ci-standalone-build`. The CI invokes
 `ci-standalone-test`, `ci-standalone-throttled` and, for each gate of

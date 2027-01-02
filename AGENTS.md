@@ -179,7 +179,9 @@ belongs in, then run one complete acceptance on everything together
 
 **STRICT: no release before everything is in and accepted.** A release exists only after all of this, in this order:
 every planned change is made and every started case review is finished; then the complete local acceptance has
-passed on that final state, and the complete CI of the same commit is green. Until then an agent neither offers
+passed on that final state, and the complete CI of the same commit is green. A green CI of a branch counts for `develop`
+when both are the same commit, and a later change of documentation only invalidates neither the acceptance nor the CI
+([rule](fork-maintenance/docs/runbooks/validation.md#changes-of-documentation-only)). Until then an agent neither offers
 nor plans a release, and does not name one as the date of a fix. The operator starts it
 ([conditions](fork-maintenance/docs/runbooks/validation.md#when-a-release-is-possible)).
 

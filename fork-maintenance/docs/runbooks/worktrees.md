@@ -163,7 +163,8 @@ Only when the operator has explicitly asked for a branch before the refresh. The
    gh run list --repo kogeler/xpra --workflow develop.yml --commit "$(git rev-parse <branch>)"
    ```
 5. [Bring](#bring-a-branch-into-develop) it into `develop`. The commit is the same, so
-   neither acceptance is repeated.
+   neither acceptance is repeated: the green CI of the branch
+   [counts for `develop`](validation.md#when-a-release-is-possible).
 
 ## Bring a branch into develop
 
