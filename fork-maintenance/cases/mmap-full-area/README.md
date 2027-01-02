@@ -9,8 +9,8 @@ Second review passed: 2027-01-01, on the upstream base `fca5591657`.
 
 The server and a client on the same computer share one mmap area, a ring buffer. The header holds two positions: how far the client has read, and how far the
 server has written. Equal positions mean that the area is empty. An update which takes exactly the free space must therefore be refused like one which is too large,
-but it was written. This needs updates whose size divides the area well, for example of windows which always change completely, and a client which is behind by the whole
-area less one update. Without mmap nothing of this exists.
+but it was written. This needs a client which is behind by almost the whole area, and updates of one size, for example of a window which always changes completely. The size does not have to divide the
+area: while there is enough room the writer starts again at the beginning instead of wrapping around, so these updates always get the same places. Without mmap nothing of this exists.
 
 ## What breaks without the case
 
