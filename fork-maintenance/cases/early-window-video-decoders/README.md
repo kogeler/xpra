@@ -3,31 +3,47 @@
 Code: the `Fork-Case: early-window-video-decoders` commit on `develop`
 (`make -C fork-maintenance case-show CASE=early-window-video-decoders`).
 
+Second review passed: 2027-01-02, on the upstream base `fca5591657`.
+
 ## Boundary
 
 A client which attaches to a server that already has windows rejects every
 video frame, in every window, until some new window opens. Smallest sequence:
-start a video or a game in a seamless server, then run `xpra attach` with the
-default options. A window which opens after the client has loaded its codecs is
+start a video or a game in a seamless server, then run `xpra attach` with a
+client whose codecs take longer to load than its first window. A window which opens after the client has loaded its codecs is
 not affected, and repairs the others. A client whose decoders load before its
 first window appears is not affected either: on the test host that takes a
 client without a GPU, or `--video-decoders=openh264` alone. An explicit
 `--encoding=h264` is not affected: the client then waits for its codecs before
 it starts. Pictures (webp, png, jpeg, rgb) are not affected.
 
-The defect is in the client: it needs no other case of the fork, and also
-shows with an X11 server.
+Which client is that slow depends on its decoders. On the test host `libva` makes the
+difference. Since `e6ef1e7ae7` upstream does not load it under seccomp, so its client
+has the failure with `--seccomp=no` and a GPU, and not with the default options. The
+client of this fork loads it by default, because of
+`libva-decoder-display-lifetime`, and has the failure there. Clients for MS Windows
+and macOS, which have no seccomp, were not tested.
+
+The defect is in the client, and it also shows with an X11 server.
 
 ## What breaks without the case
 
-The moving picture stutters after every attach, and the client prints
-`Error: invalid encoding: 'h264'` for each frame. Observed with an animated
-640x480 window and default client options: 8 different pictures in 5 seconds
-instead of 220, with 382 of 440 updates rejected. The server only recovers a
+The moving picture stutters after the attach, and the client prints
+`Error: invalid encoding: 'h264'` for each frame. The server only recovers a
 little because it sends some of the updates as pictures after each decoding
-error. With a GPU in the client it happened in 51 of 51 attaches, with and
-without `--minimal`, and in none of 12 with the case; with an X11 server in 8
-of 9. In the scenario `program-attach` of `live-wayland-programs` the checks
+error. Measured on 2027-01-02 with the client and the server of upstream
+`fca5591657`, over TCP, with an AMD GPU and a 640x480 window of an X11 server which
+changes 50 times per second; pictures which the client showed in 6 seconds:
+
+| Client | Without the case | With the case |
+| --- | --- | --- |
+| `--seccomp=no` | 5 of 6 attaches failed: 8 to 11 pictures, 432 to 463 errors | 0 of 6 failed: 276 to 293 pictures |
+| default options | 0 of 6 failed: 274 to 289 pictures | |
+| default options, one processor | 0 of 5 failed: 224 to 261 pictures | |
+
+The client of the fork with a GPU had the order of events in 51 of 51 attaches with its
+default options (2026-12-22). In the scenario `program-attach` of
+`live-wayland-programs`, which forces this order, the checks
 `no_decode_error` and `picture_keeps_moving` fail.
 
 ## Embedded-source context
@@ -36,8 +52,11 @@ of 9. In the scenario `program-attach` of `live-wayland-programs` the checks
 the video helper into the module's `VIDEO_DECODERS`, which `draw_region()`
 consults for every update. It only runs when a backing is created.
 `fde8699338` made the client load its codecs in the background, and
-`6a6a642668` and `2638fb3762` moved that work to the decode thread, so a
-window can now be created before the decoders exist. `872f5c6a90` ("fix video
+`6a6a642668` and `2638fb3762` moved that work to the decode thread. Until
+`f538ec11ac` the `hello` still waited for the codecs; since then a
+window can be created before the decoders exist. `8a5bbedb4c` made the server send
+video to the windows which exist when the encodings arrive, which is the other half of
+the same problem. `872f5c6a90` ("fix video
 decoders not loaded when codecs init is deferred") handles the same race by
 trying again, but only for the next backing: the windows which exist when the
 client attaches are all created too early, and nothing runs the function
@@ -45,10 +64,9 @@ again. Meanwhile `Encodings.send_encoding_config()` tells the server that
 h264, vp9 and the others can be used.
 
 The maintainer made the loading asynchronous on purpose, so that the client
-connects faster, and planned to "send the updated encodings" afterwards
-([#4557](https://github.com/Xpra-org/xpra/issues/4557)). He accepted the retry
-without a remark
-([#4862](https://github.com/Xpra-org/xpra/pull/4862)); the windows which
+connects faster
+([#4557](https://github.com/Xpra-org/xpra/issues/4557)). In
+[#4862](https://github.com/Xpra-org/xpra/pull/4862), the retry, the windows which
 already exist were not discussed. `d679561917` requires `load_video()` to run on
 the main thread. `ff8f2636c9`
 ([#5198](https://github.com/Xpra-org/xpra/pull/5198)) handles the opposite

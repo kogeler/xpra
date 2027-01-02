@@ -3,29 +3,36 @@
 Code: the `Fork-Case: wayland-pointer-surface-target` commit on `develop`
 (`make -C fork-maintenance case-show CASE=wayland-pointer-surface-target`).
 
+Second review passed: 2027-01-02, on the upstream base `fca5591657`.
+
 ## Boundary
 
 The clients send the absolute position of the pointer, and put its position relative to the window in the
 `window-position` property (`split_pointer_position()` in `xpra/client/subsystem/pointer.py`). `WaylandPointerManager`
-still looks for a position of four elements, which only clients of an older protocol send. So it never tells the
-compositor that the pointer has entered a window, and moves it to the absolute coordinates. Every current client is
-affected, with the default options, in every window of a server with `--backend=wayland`.
+still looks for a position of four elements, which no client sends which this server accepts. So it never tells the
+compositor that the pointer has entered a window, and moves it to the absolute coordinates. Every client is
+affected, without any other option, in every window of a server with `--backend=wayland`.
 
 ## What breaks without the case
 
-Applications get no pointer events: clicks, the wheel and hover do nothing. It was caught by the live tests, whose user
-clicks and scrolls with a real client. The subsurface profile stops with `timed out waiting for subsurface upper sibling
+Applications get no pointer events: clicks, the wheel and hover do nothing. With the client and the server of upstream
+`fca5591657`, five clicks and five wheel steps in a GTK window gave no event at all, and with the case all of them
+(2027-01-02, the GTK client on X11). It was caught by the live tests, whose user
+clicks and scrolls with a real client. On an earlier base the subsurface profile stopped with `timed out waiting for subsurface upper sibling
 pointer release`, the detach and Vulkan hardware profiles with `timed out waiting for GTK pointer marker`, which is a click
-on an ordinary button, and the hardware profiles fail `scroll_application_displacement_exact`.
+on an ordinary button.
 
 ## Embedded-source context
+
+`7a666ad897` (#4971) added the property and the common helper, and converted the other servers. The old elements were still sent, so
+nothing was broken until `f538ec11ac` ("drop compatibility with versions older than 7.0") removed them.
 
 `37bc4a0bb4` of upstream finds the subsurface under the pointer each time it moves, and keeps the pointer on its surface
 while a button is held down. That code runs only once the pointer has entered a window. Its tests call
 `enter_surface()` themselves, so they do not show that `set_pointer_focus()` never does.
 
-The generic `PointerManager.get_pointer_window_position()` already reads the property, or the older four elements. The
-X11 server uses it in `_get_pointer_abs_coordinates()`.
+The generic `PointerManager.get_pointer_window_position()` already reads the property, or the older four elements. `PointerManager._get_pointer_abs_coordinates()`
+uses it, for all other servers.
 
 Rejected: to read the property in `_adjust_pointer()`, where upstream sets the focus. That method does not get the
 properties, and a new argument would change every server which overrides it.
@@ -36,7 +43,7 @@ Retire the case when `WaylandPointerManager` of upstream uses `window-position`.
 
 | Part | Owner |
 | --- | --- |
-| Admission of an event, readonly clients | `PointerManager.process_mouse_common()`, for motion, buttons, the wheel and `configure-window` |
+| Admission of an event, readonly clients | `PointerManager.process_mouse_common()`, for motion, buttons and the wheel |
 | Absolute position, for requests to move or resize a window | `WaylandPointerManager._adjust_pointer()`, which keeps it in `pointer_position` (`ab49c1e0a5`) |
 | Window under the pointer | `WaylandPointerManager.set_pointer_focus()`, called from `get_pointer_target()` |
 | Surface within the window | `WaylandPointer.update_focus()` of upstream |
@@ -55,7 +62,7 @@ the pointer out of it.
 
 ## Case-commit and integration ownership
 
-The commit changes `subsystem/pointer.py` and adds one test module. No dependency.
+The commit changes `subsystem/pointer.py` and adds one test to the upstream module `unit.wayland.window_test`. No dependency.
 
 ## Commit scope and non-goals
 
@@ -64,10 +71,10 @@ The commit changes `subsystem/pointer.py` and adds one test module. No dependenc
 
 ## Regression design and clean control
 
-`unit.wayland.pointer_test` gives a real `WaylandPointerManager` two motion events as the clients send them, through
-`process_mouse_common()`, with a recording device. The window must be entered once, at the position in the window, each move
-must have that position, and the absolute one must be kept. An event for no window must leave it. On the clean source no
-window is entered.
+`test_pointer_enters_window` of `unit.wayland.window_test` gives a real `WaylandPointerManager` a motion event as the
+clients send it, through `process_mouse_common()`, with a recording device and the real window subsystem. The window must be
+entered at the position in the window, and the move must have that position. An event for no window must leave it. On the
+clean source no window is entered. `test_moveresize_position` of upstream checks that the absolute position is kept.
 
 The device is a mock. That the event arrives in the application is shown by the live tests.
 
@@ -84,5 +91,5 @@ that surface at its local coordinates. The GTK and hardware fixtures of `live-xp
 
 ## Required validation
 
-Follow [validation](../../docs/runbooks/validation.md): the focused `unit.wayland.pointer_test` and the `wayland` gate in
+Follow [validation](../../docs/runbooks/validation.md): the focused `unit.wayland.window_test` and the `wayland` gate in
 `patched` and `tests-only` modes, the full legs, and the live gates of the manifest within the complete live suite.

@@ -3,12 +3,15 @@
 Code: the `Fork-Case: window-destroy-before-hello` commit on `develop`
 (`make -C fork-maintenance case-show CASE=window-destroy-before-hello`).
 
+Second review passed: 2027-01-02, on the upstream base `fca5591657`.
+
 ## Boundary
 
 A window which closes while a client is connecting is announced to that client
 before the server's `hello`. Before the `hello` the client accepts only the
-connection packets, so it treats `window-destroy` as invalid and disconnects.
-Any seamless server is concerned; the rest of the connection sequence is not
+connection packets, so the Python client treats `window-destroy` as invalid and
+disconnects. No option is needed for it. By the code any server which closes a window
+is concerned, it was observed with the Wayland server; the rest of the connection sequence is not
 changed.
 
 ## What breaks without the case
@@ -17,16 +20,19 @@ changed.
 `Connection failed` when an application closes a window at that moment.
 `live-xpra-detach` catches it in its churn scenarios, which open and close
 windows while clients attach: `client.churn-NN exited before descendant
-capture`. Observed once in 67 attaches on source `a07b426259`.
+capture`. Observed once in 67 attaches, while a program replaced a window every 50
+ms. How often it happens in ordinary use was not measured.
 
 ## Embedded-source context
 
-Every other window packet already waits for the `hello`: `new_window`,
+Most window packets already wait for the `hello`: `new_window`,
 `window_metadata`, the geometry and restacking packets go through
 `WindowsConnection.can_send_window()`, which tests `hello_sent`, and `bell`,
-`window_grab` and `window_ungrab` test it themselves. `lost_window()` has no
-test because it cannot use `can_send_window()`: the window is gone and the
-client's window filters no longer apply. Upstream `e59daacb39` fixed the same
+`window_grab` and `window_ungrab` test it themselves. `lost_window()` cannot use
+`can_send_window()`: the window is gone and the client's window filters no longer
+apply. `window-stacking` and `pointer-position` have no test either; no failure of
+them was observed. The order on the server is old. The client drops the connection
+since `efbf95436e`; before, it only logged the packet. Upstream `e59daacb39` fixed the same
 omission for the audio level and signal packets.
 
 ## Surrounding code and ownership map
@@ -49,8 +55,8 @@ no window can close between the `hello` and the initial windows.
 ## Case-commit and integration ownership
 
 The commit changes `lost_window()` and adds one test to the upstream module
-`unit.server.source.window_test`. No dependency; no other case changes these
-files.
+`unit.server.source.window_test`. No dependency. `quic-unsent-updates`
+changes other parts of `xpra/server/source/window.py`.
 
 ## Commit scope and non-goals
 
@@ -72,7 +78,7 @@ test does. The profile proves that attaching and detaching still work.
 ## Invariants not to simplify
 
 Do not replace the test with `can_send_window()`: it asks the window filters
-about a window which is already gone, and the client would keep it.
+about a window which is already gone.
 
 ## Required validation
 

@@ -9,7 +9,7 @@ promotion = "allowed"
 
 [tests]
 list = [
-  "unit.wayland.pointer_test",
+  "unit.wayland.window_test",
   "wayland",
   "full",
   "full-cython",

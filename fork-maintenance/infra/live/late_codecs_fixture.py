@@ -2,8 +2,8 @@
 # Copyright (C) 2026 kogeler
 """Load the video codecs of a client only after its first window exists.
 
-Only the scenario program-attach uses this launcher. A client on a slow or busy
-computer, or one with a GPU, has this order by itself. Everything else is the
+Only the scenario program-attach uses this launcher. A client with a decoder which
+takes long to load, for example libva, has this order by itself. Everything else is the
 production code, with the codecs of a default installation.
 """
 
