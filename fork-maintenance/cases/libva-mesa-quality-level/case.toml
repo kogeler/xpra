@@ -1,7 +1,7 @@
 schema = 3
 slug = "libva-mesa-quality-level"
 kind = "production"
-title = "Do not use the VA quality level of Mesa as a speed scale"
+title = "Do not use the VA quality level of radeonsi as a speed scale"
 dependencies = []
 
 [upstream]
