@@ -435,6 +435,7 @@ add or do differently is what our review had missed. A review looks for the same
 | The states of Wayland windows | `24f5e0b1e2` also reads the state from `window-map`, and does nothing for packets without a state | The other packets which carry the same information, and other clients, here HTML5 |
 | Windows which a client does not show | `550cee6ed9` also resumes them for readonly clients, and suspends the subsurfaces | Readonly clients, and every source which paints into the window |
 | Isolated helpers | `858d920dc9` has one helper for the flags, which also covers the fallbacks and macOS | One owner instead of two changed callers; the other platforms |
+| The Wayland keyboard released before the compositor | `80852732e3` also keeps `focus()` from using the seat after the cleanup, which crashed in the same way | Every other use of the object after its cleanup, not only the order of the cleanup |
 | The screen of `xpra top` | `525929d581` also quits if curses does not start | What becomes of an error which is now raised in another thread |
 | The end by a signal | `e135af4499` lets the main loop run between the two halves of the end, which solved one of our cases, and another one for every transport except QUIC | A common cause behind several cases |
 | Lost repaints of the client | `15520c9762` records the region again in the place where it is painted, without a new signature | The local change instead of a wider one |
